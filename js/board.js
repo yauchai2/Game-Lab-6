@@ -1,0 +1,1484 @@
+// Soft-Body Slime Physics Backpack Engine v2.0
+// Volume-based Squish-to-Fit, Shape-to-Skill Morphing, Pressure & Steam,
+// Delayed Jiggle-Impulse Resonance Waves (Pudding Amplifier / Rigid Metal Reflector),
+// Temperature Material Shifts, Transparent Swallowing & Jelly Knife / Fusion Capsule Surgery!
+
+class BoardEngine {
+  constructor(canvas, callbacks) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.callbacks = callbacks || {};
+
+    this.cols = GAME_DATA.GRID_COLS;
+    this.rows = GAME_DATA.GRID_ROWS;
+    this.cellSize = 52;
+    this.originX = 16;
+    this.originY = 16;
+
+    this.grid = [];
+    this.items = [];
+    this.nextUid = 1;
+
+    this.dragging = null;
+    this.selectedUid = null;
+    this.hoveredUid = null;
+    this.mouseX = 0;
+    this.mouseY = 0;
+
+    // Jiggle-Impulse Resonance Wave Queue & Visual Rings
+    this.impulseQueue = []; // { delay, targetUid, dirX, dirY, power, depth, fromX, fromY }
+    this.waveRings = [];    // { x, y, r, maxR, color, life, maxLife }
+    this.synergyLinks = [];
+    this.particles = [];
+    this.time = 0;
+    this.debugGridInfo = false;
+
+    this.RECOIL_DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // Right, Down, Left, Up
+    this.POLY_TEMPLATES = this.buildPolyominoTemplates();
+
+    this.initGrid(0);
+    this.bindEvents();
+    this.resize();
+  }
+
+  // Generate canonical connected shapes for volumes 1, 2, 3, 4 (ordered by clean usability)
+  buildPolyominoTemplates() {
+    const rotate = (pts) => pts.map(([x, y]) => [-y, x]);
+    const norm = (pts) => {
+      const mx = Math.min(...pts.map(p => p[0]));
+      const my = Math.min(...pts.map(p => p[1]));
+      return pts.map(([x, y]) => [x - mx, y - my]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    };
+    const key = (pts) => pts.map(([x, y]) => `${x},${y}`).join("|");
+    const expand = (bases) => {
+      const seen = new Set();
+      const out = [];
+      for (const b of bases) {
+        let cur = b;
+        for (let r = 0; r < 4; r++) {
+          const n = norm(cur);
+          const k = key(n);
+          if (!seen.has(k)) { seen.add(k); out.push(n); }
+          // Also include horizontal mirror for L & Z shapes
+          const mir = norm(cur.map(([x, y]) => [-x, y]));
+          const mk = key(mir);
+          if (!seen.has(mk)) { seen.add(mk); out.push(mir); }
+          cur = rotate(cur);
+        }
+      }
+      return out;
+    };
+
+    return {
+      1: [[[0, 0]]],
+      2: expand([[[0, 0], [1, 0]]]),
+      3: expand([[[0, 0], [1, 0], [2, 0]], [[0, 0], [1, 0], [0, 1]]]),
+      4: expand([
+        [[0, 0], [1, 0], [0, 1], [1, 1]],       // 2x2 Block (relaxed)
+        [[0, 0], [1, 0], [2, 0], [3, 0]],       // 1x4 Beam (high pressure!)
+        [[0, 0], [0, 1], [0, 2], [1, 2]],       // L Homing
+        [[0, 0], [1, 0], [2, 0], [1, 1]],       // T Overload
+        [[0, 0], [1, 0], [1, 1], [2, 1]]        // Z Overload
+      ])
+    };
+  }
+
+  // Classify any placed slime's current cells into a combat skill morph!
+  classifyShape(cells) {
+    const v = cells.length;
+    if (v <= 1) return { type: "orb", label: "圓珠態", skillLabel: "高頻靈巧", shapePressure: 0 };
+    const xs = cells.map(p => p[0]);
+    const ys = cells.map(p => p[1]);
+    const w = Math.max(...xs) - Math.min(...xs) + 1;
+    const h = Math.max(...ys) - Math.min(...ys) + 1;
+
+    if (v === 2) return { type: "capsule", label: "膠囊態", skillLabel: "快速連射", shapePressure: 18 };
+    if (w === 1 || h === 1) {
+      return { type: "beam", label: "高壓長條", skillLabel: "穿透光柱 (+35%傷)", shapePressure: 55 };
+    }
+    if (v === 4 && w === 2 && h === 2) {
+      return { type: "block", label: "放鬆方塊", skillLabel: "標準大範圍 AoE", shapePressure: 0 };
+    }
+    if (v === 3) {
+      return { type: "homing", label: "彎折 L 型", skillLabel: "轉彎追蹤彈", shapePressure: 38 };
+    }
+    // Distinguish L (4 cells, one corner has degree 2 and bounding 3x2/2x3 with 1 arm) vs T/Z
+    const degs = cells.map(([cx, cy]) =>
+      cells.filter(([ox, oy]) => Math.abs(cx - ox) + Math.abs(cy - oy) === 1).length
+    );
+    const maxDeg = Math.max(...degs);
+    if (maxDeg >= 3) {
+      return { type: "overload", label: "極限 T 型", skillLabel: "360° 過載爆漿", shapePressure: 75 };
+    }
+    // Check if L or Z (L has 3 cells on one line)
+    const rowCounts = new Map(), colCounts = new Map();
+    for (const [cx, cy] of cells) {
+      rowCounts.set(cy, (rowCounts.get(cy) || 0) + 1);
+      colCounts.set(cx, (colCounts.get(cx) || 0) + 1);
+    }
+    const maxLine = Math.max(...rowCounts.values(), ...colCounts.values());
+    if (maxLine >= 3) {
+      return { type: "homing", label: "彎折 L 型", skillLabel: "轉彎追蹤彈", shapePressure: 42 };
+    }
+    return { type: "overload", label: "扭曲 Z 型", skillLabel: "360° 過載爆漿", shapePressure: 75 };
+  }
+
+  initGrid(extraSlots = 0) {
+    this.grid = [];
+    for (let r = 0; r < this.rows; r++) {
+      const row = [];
+      for (let c = 0; c < this.cols; c++) {
+        const unlocked = c >= 1 && c <= 4 && r >= 1 && r <= 4;
+        row.push({ unlocked, bagType: null });
+      }
+      this.grid.push(row);
+    }
+    const extraOrder = [[5, 2], [5, 3], [0, 2], [0, 3], [2, 0], [3, 0]];
+    for (let i = 0; i < Math.min(extraSlots, extraOrder.length); i++) {
+      const [c, r] = extraOrder[i];
+      this.grid[r][c].unlocked = true;
+    }
+    this.items = [];
+    this.impulseQueue = [];
+    this.waveRings = [];
+    this.selectedUid = null;
+    this.dragging = null;
+    this.evaluateBoard();
+  }
+
+  resize() {
+    const rect = this.canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.max(280, Math.floor(rect.width * dpr));
+    this.canvas.height = Math.max(220, Math.floor(rect.height * dpr));
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const w = rect.width, h = rect.height;
+    this.cellSize = Math.floor(Math.min((w - 24) / this.cols, (h - 24) / this.rows));
+    this.originX = Math.floor((w - this.cellSize * this.cols) / 2);
+    this.originY = Math.floor((h - this.cellSize * this.rows) / 2);
+  }
+
+  createItemInstance(defId, gx, gy, customCells = null, options = {}) {
+    const def = GAME_DATA.ITEMS[defId];
+    const volume = options.volume || def.volume || def.cells.length;
+    const relCells = customCells
+      ? customCells.map(([x, y]) => [x, y])
+      : (this.POLY_TEMPLATES[volume]?.[0] || def.cells).map(([x, y]) => [x, y]);
+
+    return {
+      uid: this.nextUid++,
+      defId,
+      gx,
+      gy,
+      relCells, // Dynamic soft-body relative cells!
+      volume,
+      recoilIdx: options.recoilIdx ?? 0, // 0:Right, 1:Down, 2:Left, 3:Up
+      secondColor: options.secondColor || null,
+      secondElement: options.secondElement || null,
+      isHybrid: Boolean(options.isHybrid),
+      swallowed: options.swallowed ? [...options.swallowed] : [], // Array of defIds inside belly!
+      // Physics & Combat Charge
+      sx: 1.26,
+      sy: 0.76,
+      vsx: 0,
+      vsy: 0,
+      tilt: 0,
+      jigglePhase: Math.random() * Math.PI * 2,
+      castFlash: 0,
+      charge: 0, // 0..1 driven by base breath + Jiggle Impulses!
+      castCount: 0,
+      bubbleCharge: 0,
+      // Evaluated runtime fields
+      shapeInfo: this.classifyShape(relCells),
+      pressure: 0,
+      effectiveRigidity: def.baseRigidity || "jelly",
+      mood: "neutral",
+      moodReasons: [],
+      computed: null,
+      def
+    };
+  }
+
+  getUnlockedCount() {
+    let count = 0;
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) if (this.grid[r][c].unlocked) count++;
+    }
+    return count;
+  }
+
+  getMaxStomach(item) {
+    if (!item.def.isSlime) return 0;
+    const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
+    const base = Math.floor(item.volume / 2);
+    return base + (hero?.id === "hero_dango" ? 1 : 0);
+  }
+
+  canSwallow(slime, hardDef) {
+    if (!slime || !slime.def.isSlime || !hardDef.swallowable) return false;
+    const maxS = this.getMaxStomach(slime);
+    return slime.swallowed.length + (hardDef.volume || 1) <= maxS;
+  }
+
+  getItemAtCell(cx, cy, ignoreUid = null) {
+    for (const item of this.items) {
+      if (item.uid === ignoreUid) continue;
+      for (const [dx, dy] of item.relCells) {
+        if (item.gx + dx === cx && item.gy + dy === cy) return item;
+      }
+    }
+    return null;
+  }
+
+  canPlaceCells(gx, gy, relCells, ignoreUid = null) {
+    for (const [dx, dy] of relCells) {
+      const cx = gx + dx, cy = gy + dy;
+      if (cx < 0 || cx >= this.cols || cy < 0 || cy >= this.rows) return false;
+      if (!this.grid[cy][cx].unlocked) return false;
+      if (this.getItemAtCell(cx, cy, ignoreUid)) return false;
+    }
+    return true;
+  }
+
+  // === CORE SOFT-BODY SOLVER: Find all valid Squish-to-Fit shapes containing (anchorX, anchorY)! ===
+  findValidSquishPlacements(volume, anchorX, anchorY, ignoreUid = null) {
+    const templates = this.POLY_TEMPLATES[volume] || [[[0, 0]]];
+    const results = [];
+    const seenAbs = new Set();
+
+    for (const tpl of templates) {
+      for (const [ox, oy] of tpl) {
+        const gx = anchorX - ox;
+        const gy = anchorY - oy;
+        if (!this.canPlaceCells(gx, gy, tpl, ignoreUid)) continue;
+        const absKey = tpl.map(([dx, dy]) => `${gx + dx},${gy + dy}`).sort().join("|");
+        if (!seenAbs.has(absKey)) {
+          seenAbs.add(absKey);
+          results.push({ gx, gy, relCells: tpl.map(([x, y]) => [x, y]) });
+        }
+      }
+    }
+    return results;
+  }
+
+  canPlaceBag(bagDef, gx, gy, relCells) {
+    let touchesUnlocked = false;
+    for (const [dx, dy] of relCells) {
+      const cx = gx + dx, cy = gy + dy;
+      if (cx < 0 || cx >= this.cols || cy < 0 || cy >= this.rows) return false;
+      if (this.grid[cy][cx].unlocked) return false;
+      for (const [ox, oy] of this.RECOIL_DIRS) {
+        const nx = cx + ox, ny = cy + oy;
+        if (nx >= 0 && nx < this.cols && ny >= 0 && ny < this.rows && this.grid[ny][nx].unlocked) touchesUnlocked = true;
+      }
+    }
+    return touchesUnlocked;
+  }
+
+  placeBag(bagDef, gx, gy, relCells) {
+    if (!this.canPlaceBag(bagDef, gx, gy, relCells)) return false;
+    for (const [dx, dy] of relCells) {
+      const cx = gx + dx, cy = gy + dy;
+      this.grid[cy][cx].unlocked = true;
+      this.grid[cy][cx].bagType = bagDef.bagType;
+      this.spawnSparkles(this.originX + (cx + 0.5) * this.cellSize, this.originY + (cy + 0.5) * this.cellSize, bagDef.color, 6);
+    }
+
+    const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
+    if (hero?.id === "hero_bobo") {
+      outer: for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          if (this.grid[r][c].unlocked) continue;
+          if (this.RECOIL_DIRS.some(([ox, oy]) => this.grid[r + oy]?.[c + ox]?.unlocked)) {
+            this.grid[r][c].unlocked = true;
+            this.grid[r][c].bagType = bagDef.bagType;
+            break outer;
+          }
+        }
+      }
+    }
+
+    SFX.playSynthesize();
+    this.evaluateBoard();
+    if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+    return true;
+  }
+
+  tryAutoPlace(defId, options = {}) {
+    const def = GAME_DATA.ITEMS[defId];
+    if (!def || def.category === "tool" || def.category === "bag") return null;
+    const vol = options.volume || def.volume || def.cells.length;
+
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        if (!this.grid[r][c].unlocked || this.getItemAtCell(c, r)) continue;
+        if (def.isSlime) {
+          const fits = this.findValidSquishPlacements(vol, c, r);
+          if (fits.length > 0) {
+            const inst = this.createItemInstance(defId, fits[0].gx, fits[0].gy, fits[0].relCells, options);
+            this.items.push(inst);
+            this.evaluateBoard();
+            if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+            return inst;
+          }
+        } else {
+          if (this.canPlaceCells(c, r, def.cells)) {
+            const inst = this.createItemInstance(defId, c, r, def.cells, options);
+            this.items.push(inst);
+            this.evaluateBoard();
+            if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+            return inst;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // === Surgery Tools: Jelly Knife (Slice!) & Fusion Capsule (Dual-Color Hybrid!) ===
+  tryCutSlime(target) {
+    if (!target || !target.def.isSlime || target.volume < 2) return false;
+    const halfA = Math.floor(target.volume / 2);
+    const halfB = target.volume - halfA;
+    const absCells = target.relCells.map(([dx, dy]) => [target.gx + dx, target.gy + dy]);
+
+    // Split absCells into two connected halves
+    const groupA = [absCells[0]];
+    const rest = absCells.slice(1);
+    while (groupA.length < halfA && rest.length > 0) {
+      const idx = rest.findIndex(([rx, ry]) => groupA.some(([ax, ay]) => Math.abs(rx - ax) + Math.abs(ry - ay) === 1));
+      if (idx === -1) break;
+      groupA.push(rest.splice(idx, 1)[0]);
+    }
+    const groupB = rest;
+    if (groupA.length === 0 || groupB.length === 0) return false;
+
+    const toInst = (pts, recoilIdx, swallowed) => {
+      const mx = Math.min(...pts.map(p => p[0]));
+      const my = Math.min(...pts.map(p => p[1]));
+      const rel = pts.map(([x, y]) => [x - mx, y - my]);
+      return this.createItemInstance(target.defId, mx, my, rel, {
+        volume: pts.length,
+        recoilIdx,
+        secondColor: target.secondColor,
+        secondElement: target.secondElement,
+        isHybrid: target.isHybrid,
+        swallowed
+      });
+    };
+
+    const center = this.getItemCenterPx(target);
+    this.items = this.items.filter(i => i.uid !== target.uid);
+    const s1 = toInst(groupA, target.recoilIdx, target.swallowed.slice(0, Math.floor(halfA / 2)));
+    const s2 = toInst(groupB, (target.recoilIdx + 2) % 4, []);
+    this.items.push(s1, s2);
+    this.spawnSparkles(center.x, center.y, "#ffffff", 18);
+    SFX.playSlice();
+    this.evaluateBoard();
+    if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+    return true;
+  }
+
+  tryFuseSlime(target) {
+    if (!target || !target.def.isSlime) return false;
+    const adj = this.getAdjacentItems(target).filter(nb => nb.def.isSlime && target.volume + nb.volume <= 4);
+    if (adj.length === 0) return false;
+    const partner = adj[0];
+
+    const mergedAbs = [
+      ...target.relCells.map(([dx, dy]) => [target.gx + dx, target.gy + dy]),
+      ...partner.relCells.map(([dx, dy]) => [partner.gx + dx, partner.gy + dy])
+    ];
+    const mx = Math.min(...mergedAbs.map(p => p[0]));
+    const my = Math.min(...mergedAbs.map(p => p[1]));
+    const rel = mergedAbs.map(([x, y]) => [x - mx, y - my]);
+
+    const baseDefId = target.def.category === "active" ? target.defId : partner.defId;
+    const other = baseDefId === target.defId ? partner : target;
+    const center = this.getItemCenterPx(target);
+
+    this.items = this.items.filter(i => i.uid !== target.uid && i.uid !== partner.uid);
+    const hybrid = this.createItemInstance(baseDefId, mx, my, rel, {
+      volume: mergedAbs.length,
+      recoilIdx: target.recoilIdx,
+      secondColor: other.def.color,
+      secondElement: other.def.element,
+      isHybrid: true,
+      swallowed: [...target.swallowed, ...partner.swallowed].slice(0, Math.floor(mergedAbs.length / 2) + 1)
+    });
+    this.items.push(hybrid);
+    this.selectedUid = hybrid.uid;
+    this.spawnSparkles(center.x, center.y, "#ffd95a", 24);
+    SFX.playSynthesize();
+    this.evaluateBoard();
+    if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+    return true;
+  }
+
+  spitSelectedItem() {
+    if (this.selectedUid == null) return false;
+    const slime = this.items.find(i => i.uid === this.selectedUid);
+    if (!slime || !slime.swallowed || slime.swallowed.length === 0) return false;
+    const poppedId = slime.swallowed[slime.swallowed.length - 1];
+    const placed = this.tryAutoPlace(poppedId);
+    if (placed) {
+      slime.swallowed.pop();
+      this.squishItem(slime, 1.3, 0.72);
+      SFX.playDrop(false, false);
+      this.evaluateBoard();
+      if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+      return true;
+    }
+    SFX.playShiver();
+    return false;
+  }
+
+  getAdjacentItems(item) {
+    const out = new Set();
+    for (const [dx, dy] of item.relCells) {
+      for (const [ox, oy] of this.RECOIL_DIRS) {
+        const nb = this.getItemAtCell(item.gx + dx + ox, item.gy + dy + oy, item.uid);
+        if (nb) out.add(nb);
+      }
+    }
+    return [...out];
+  }
+
+  squishItem(item, sx = 1.28, sy = 0.72) {
+    item.sx = sx;
+    item.sy = sy;
+  }
+
+  getItemCenterPx(item) {
+    let sx = 0, sy = 0;
+    for (const [dx, dy] of item.relCells) { sx += item.gx + dx + 0.5; sy += item.gy + dy + 0.5; }
+    return {
+      x: this.originX + (sx / item.relCells.length) * this.cellSize,
+      y: this.originY + (sy / item.relCells.length) * this.cellSize
+    };
+  }
+
+  // === JIGGLE-IMPULSE RESONANCE ENGINE (Duang -> Duang -> Duang!) ===
+  fireRecoil(sourceItem, forceAll4 = false) {
+    const dirsToFire = forceAll4 ? this.RECOIL_DIRS : [this.RECOIL_DIRS[sourceItem.recoilIdx]];
+    // Swallowed brass gear adds perpendicular recoil kicks!
+    if (!forceAll4 && sourceItem.swallowed.includes("item_gear")) {
+      dirsToFire.push(this.RECOIL_DIRS[(sourceItem.recoilIdx + 1) % 4]);
+      dirsToFire.push(this.RECOIL_DIRS[(sourceItem.recoilIdx + 3) % 4]);
+    }
+
+    const srcCenter = this.getItemCenterPx(sourceItem);
+    sourceItem.castFlash = 1.0;
+
+    for (const [dx, dy] of dirsToFire) {
+      // Visual recoil squash along kick axis
+      this.squishItem(sourceItem, Math.abs(dx) ? 0.72 : 1.28, Math.abs(dy) ? 0.72 : 1.28);
+      const hitNeighbors = new Set();
+      for (const [cx, cy] of sourceItem.relCells) {
+        const nb = this.getItemAtCell(sourceItem.gx + cx + dx, sourceItem.gy + cy + dy, sourceItem.uid);
+        if (nb && nb.def.isSlime && !hitNeighbors.has(nb.uid)) {
+          hitNeighbors.add(nb.uid);
+          this.impulseQueue.push({
+            delay: 0.075,
+            targetUid: nb.uid,
+            dirX: dx,
+            dirY: dy,
+            power: 1.0,
+            depth: 1,
+            fromX: srcCenter.x,
+            fromY: srcCenter.y
+          });
+        }
+      }
+    }
+  }
+
+  processImpulse(imp) {
+    const target = this.items.find(i => i.uid === imp.targetUid);
+    if (!target) return;
+
+    const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
+    const boboBoost = hero?.id === "hero_bobo" ? 1.25 : 1.0;
+    const center = this.getItemCenterPx(target);
+
+    // Physical jelly impact squash!
+    this.squishItem(target, Math.abs(imp.dirX) ? 0.68 : 1.34, Math.abs(imp.dirY) ? 0.68 : 1.34);
+    target.castFlash = 0.85;
+
+    this.waveRings.push({
+      x: center.x, y: center.y,
+      r: 8, maxR: this.cellSize * 0.75,
+      color: target.effectiveRigidity === "rigid" ? "#b8e6ff" : target.effectiveRigidity === "pudding" ? "#ffe066" : "#ffffff",
+      life: 0.28, maxLife: 0.28
+    });
+
+    // Advance skill charge!
+    if (target.def.category === "active") {
+      target.charge = Math.min(1.05, target.charge + 0.22 * imp.power * boboBoost);
+    }
+
+    // Bubble slime stores resonance pulses -> bursts at 4!
+    if (target.def.isBubble) {
+      target.bubbleCharge = (target.bubbleCharge || 0) + 1;
+      if (target.bubbleCharge >= 4) {
+        target.bubbleCharge = 0;
+        if (this.callbacks.onBubbleBurst) this.callbacks.onBubbleBurst();
+        this.spawnSparkles(center.x, center.y, "#e4b3ff", 14);
+      }
+    }
+
+    // Material response & chain propagation!
+    if (imp.depth >= 6 || imp.power < 0.35) return;
+
+    const rig = target.effectiveRigidity;
+    if (rig === "rigid") {
+      // Rigid Metal / Frozen Wall -> 180° Reflect back at 1.4x + Hero Shield!
+      SFX.playClang();
+      if (this.callbacks.onImpulseShield) this.callbacks.onImpulseShield(6);
+      this.spawnSparkles(center.x, center.y, "#cceeff", 6);
+      this.queueDirectionalHops(target, -imp.dirX, -imp.dirY, imp.power * 1.35, imp.depth + 1, center);
+    } else if (rig === "pudding") {
+      // Ultra-soft Pudding -> Amplify 1.5x & radiate in ALL 4 directions!
+      SFX.playBoing(imp.depth);
+      for (const [ox, oy] of this.RECOIL_DIRS) {
+        this.queueDirectionalHops(target, ox, oy, imp.power * 1.15, imp.depth + 1, center);
+      }
+    } else {
+      // Standard Jelly -> pass forward at 0.85x
+      SFX.playBoing(imp.depth);
+      this.queueDirectionalHops(target, imp.dirX, imp.dirY, imp.power * 0.85, imp.depth + 1, center);
+    }
+  }
+
+  queueDirectionalHops(fromItem, dx, dy, power, depth, fromCenter) {
+    const sent = new Set();
+    for (const [cx, cy] of fromItem.relCells) {
+      const nb = this.getItemAtCell(fromItem.gx + cx + dx, fromItem.gy + cy + dy, fromItem.uid);
+      if (nb && nb.def.isSlime && !sent.has(nb.uid)) {
+        sent.add(nb.uid);
+        this.impulseQueue.push({
+          delay: 0.08,
+          targetUid: nb.uid,
+          dirX: dx,
+          dirY: dy,
+          power,
+          depth,
+          fromX: fromCenter.x,
+          fromY: fromCenter.y
+        });
+      }
+    }
+  }
+
+  // === Full Soft-Body Evaluator: Shape Morph, Pressure, Temperature Rigidity, Swallowed Enchants ===
+  evaluateBoard(metaBonuses = {}, activeCore = null) {
+    this.synergyLinks = [];
+    const core = activeCore || (this.callbacks.getCore ? this.callbacks.getCore() : null);
+    const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
+    const meta = this.callbacks.getMetaBonuses ? this.callbacks.getMetaBonuses() : metaBonuses;
+
+    let cloverLuck = 0, cloverCrit = 0, heroAtkBonus = 0, heroShieldStart = 0, staminaHpBonus = 0;
+    let reflectProjectiles = false;
+    let heroEnchantElement = null;
+
+    // 1. Collect global passives (including swallowed clovers & swords!)
+    for (const item of this.items) {
+      if (item.def.luckBonus) cloverLuck += item.def.luckBonus;
+      if (item.def.critAll) cloverCrit += item.def.critAll;
+      if (item.def.heroAtkBonus) heroAtkBonus += item.def.heroAtkBonus;
+      if (item.def.heroShieldStart) heroShieldStart += item.def.heroShieldStart;
+      if (item.def.reflectProjectiles) reflectProjectiles = true;
+
+      for (const swId of item.swallowed) {
+        const swDef = GAME_DATA.ITEMS[swId];
+        if (!swDef) continue;
+        if (swDef.luckBonus) cloverLuck += swDef.luckBonus;
+        if (swDef.critAll) cloverCrit += swDef.critAll;
+        if (swDef.heroAtkBonus) {
+          heroAtkBonus += swDef.heroAtkBonus;
+          heroEnchantElement = item.def.element;
+        }
+      }
+    }
+
+    // 2. Evaluate each item's Shape, Temperature Rigidity, Pressure & Final Combat Stats
+    for (const item of this.items) {
+      item.shapeInfo = this.classifyShape(item.relCells);
+      item.mood = "neutral";
+      item.moodReasons = [];
+      item.effectiveRigidity = item.def.baseRigidity || "jelly";
+
+      const adj = this.getAdjacentItems(item);
+
+      // Tile buffs
+      let onHaste = false, onStamina = false, onPressureBag = false;
+      for (const [dx, dy] of item.relCells) {
+        const tile = this.grid[item.gy + dy]?.[item.gx + dx];
+        if (tile?.bagType === "haste") onHaste = true;
+        if (tile?.bagType === "stamina") onStamina = true;
+        if (tile?.bagType === "pressure") onPressureBag = true;
+      }
+      if (onStamina) staminaHpBonus += 18;
+
+      if (item.def.isSlime) {
+        // Temperature Rigidity Shift (Fire heats neighbors -> Pudding; Frost freezes neighbors -> Rigid Wall!)
+        const nearFire = adj.some(nb => nb.def.element === "fire" || nb.secondElement === "fire");
+        const nearFrost = adj.some(nb => nb.def.element === "frost" || nb.secondElement === "frost");
+        if (item.def.baseRigidity !== "rigid") {
+          if (nearFrost && !nearFire) {
+            item.effectiveRigidity = "rigid";
+            item.moodReasons.push("❄ 結冰硬化：轉為反彈壁（180°反彈震動＋護盾）");
+          } else if (nearFire && !nearFrost && item.effectiveRigidity !== "pudding") {
+            item.effectiveRigidity = "pudding";
+            item.moodReasons.push("🔥 受熱軟化：轉為超軟布丁（四向放大震動）");
+          }
+        }
+
+        // Compute Pressure (0..100) from Shape Distortion + Hard Squeezing Neighbors / Walls + Chili!
+        let hardPressSides = 0;
+        for (const [dx, dy] of item.relCells) {
+          for (const [ox, oy] of this.RECOIL_DIRS) {
+            const nx = item.gx + dx + ox, ny = item.gy + dy + oy;
+            const isSelf = item.relCells.some(([sx, sy]) => item.gx + sx === nx && item.gy + sy === ny);
+            if (isSelf) continue;
+            const outOrLocked = nx < 0 || nx >= this.cols || ny < 0 || ny >= this.rows || !this.grid[ny][nx].unlocked;
+            const nb = outOrLocked ? null : this.getItemAtCell(nx, ny, item.uid);
+            if (outOrLocked || nb?.def.isHard || nb?.effectiveRigidity === "rigid") {
+              hardPressSides++;
+            }
+          }
+        }
+        const pressPerSide = hero?.id === "hero_ding" ? 16 : 9;
+        const chiliPress = item.swallowed.filter(id => id === "item_chili").length * 35;
+        item.pressure = Math.min(100, item.shapeInfo.shapePressure + Math.min(48, hardPressSides * pressPerSide) + (onPressureBag ? 25 : 0) + chiliPress);
+
+        if (item.pressure >= 75) {
+          item.mood = "pressured";
+          item.moodReasons.push(`💨 極限高壓 ${item.pressure}%（傷害 +${Math.round(item.pressure * 0.6)}%，每 3 次爆漿！）`);
+        } else if (item.pressure >= 35 || item.swallowed.length > 0 || item.isHybrid) {
+          item.mood = "happy";
+        }
+
+        // Show recoil link preview
+        const [rdx, rdy] = this.RECOIL_DIRS[item.recoilIdx];
+        const recoilTargets = new Set();
+        for (const [dx, dy] of item.relCells) {
+          const nb = this.getItemAtCell(item.gx + dx + rdx, item.gy + dy + rdy, item.uid);
+          if (nb && nb.def.isSlime && !recoilTargets.has(nb.uid)) {
+            recoilTargets.add(nb.uid);
+            const c1 = this.getItemCenterPx(item), c2 = this.getItemCenterPx(nb);
+            this.synergyLinks.push({ fromUid: item.uid, toUid: nb.uid, kind: "recoil", x1: c1.x, y1: c1.y, x2: c2.x, y2: c2.y });
+          }
+        }
+      }
+
+      // Compute final combat stats for Active Slimes
+      if (item.def.category === "active") {
+        const volScale = 0.55 + item.volume * 0.14;
+        const shapeDmgBonus = item.shapeInfo.type === "beam" ? 0.35 : item.shapeInfo.type === "overload" ? 0.25 : 0;
+        const pressDmg = item.pressure * (0.006 + (core?.pressureDmgBonus || 0) * 0.004);
+        const hybridBonus = item.isHybrid ? (0.28 + (meta.synthMastery || 0)) : 0;
+
+        // Swallowed item enchant bonuses!
+        let swDmg = 0, swHeal = 0, swCrit = 0, hasSword = false;
+        for (const swId of item.swallowed) {
+          if (swId === "item_sword") { swDmg += 0.28 + (hero?.id === "hero_green" ? 0.2 : 0); hasSword = true; }
+          if (swId === "item_chili") swDmg += 0.35;
+          if (swId === "item_onigiri") swHeal += 7;
+          if (swId === "item_clover") swCrit += 0.25;
+        }
+        if (item.swallowed.length > 0) {
+          item.moodReasons.push(`🫧 透明吞噬：${item.swallowed.map(id => GAME_DATA.ITEMS[id]?.name).join("、")}`);
+        }
+
+        const totalMult = 1.0 + (meta.synergyPower || 0) + shapeDmgBonus + pressDmg + hybridBonus + swDmg;
+        const cd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (item.volume <= 1 ? 0.82 : 1.0);
+
+        item.computed = {
+          finalDamage: Math.max(5, Math.round((item.def.damage || 15) * volScale * totalMult)),
+          cooldown: Math.max(0.55, cd),
+          shapeType: item.shapeInfo.type,
+          pressure: item.pressure,
+          projectiles: item.def.projectiles || 1,
+          aoe: Math.round((item.def.aoe || 40) * (0.75 + item.volume * 0.12)),
+          slow: (item.def.slow || 0) + (core?.frostSlowBonus && item.def.element === "frost" ? core.frostSlowBonus : 0),
+          chains: item.def.chains || 0,
+          bounces: item.def.bounces || 0,
+          heal: (item.def.heal || 0) + swHeal,
+          crit: 0.08 + cloverCrit + swCrit,
+          hasSword
+        };
+      } else {
+        item.computed = null;
+      }
+    }
+
+    this.boardStats = {
+      cloverLuck,
+      cloverCrit,
+      heroAtkBonus,
+      heroShieldStart,
+      staminaHpBonus,
+      reflectProjectiles,
+      heroEnchantElement,
+      activeSlimes: this.items.filter(i => i.def.category === "active"),
+      foodItems: this.items.filter(i => i.def.subType === "food")
+    };
+    return this.boardStats;
+  }
+
+  startShopDrag(shopItem, shopIndex, clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    const mx = clientX - rect.left, my = clientY - rect.top;
+    const isBag = shopItem.category === "bag";
+    const isTool = shopItem.category === "tool";
+    const tempItem = (isBag || isTool)
+      ? { uid: -1, def: shopItem, relCells: shopItem.cells.map(p => [...p]), rot: 0, sx: 1, sy: 1, tilt: 0, swallowed: [] }
+      : this.createItemInstance(shopItem.id, 0, 0);
+
+    this.dragging = {
+      item: tempItem,
+      isFromShop: true,
+      shopIndex,
+      isBag,
+      isTool,
+      squishVariant: 0,
+      origGx: -1,
+      origGy: -1,
+      origRelCells: null,
+      mouseX: mx,
+      mouseY: my,
+      lastMouseX: mx,
+      lastMouseY: my,
+      vx: 0,
+      vy: 0
+    };
+    SFX.playPickup();
+  }
+
+  rotateActive() {
+    if (this.dragging) {
+      const d = this.dragging;
+      if (d.item.def.isSlime) {
+        // Cycle squish fit variant AND recoil direction!
+        d.squishVariant = (d.squishVariant || 0) + 1;
+        d.item.recoilIdx = (d.item.recoilIdx + 1) % 4;
+      } else if (d.item.relCells) {
+        // Rotate rigid item or bag 90 deg
+        const rotPts = d.item.relCells.map(([x, y]) => [-y, x]);
+        const mx = Math.min(...rotPts.map(p => p[0])), my = Math.min(...rotPts.map(p => p[1]));
+        d.item.relCells = rotPts.map(([x, y]) => [x - mx, y - my]);
+      }
+      d.item.sx = 0.82;
+      d.item.sy = 1.2;
+      SFX.playRotate();
+      return true;
+    }
+    if (this.selectedUid != null) {
+      const item = this.items.find(i => i.uid === this.selectedUid);
+      if (item && item.def.isSlime) {
+        // Rotate Recoil Direction arrow!
+        item.recoilIdx = (item.recoilIdx + 1) % 4;
+        this.squishItem(item, 0.82, 1.2);
+        SFX.playRotate();
+        this.evaluateBoard();
+        if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  sellSelected() {
+    if (this.selectedUid == null) return 0;
+    const idx = this.items.findIndex(i => i.uid === this.selectedUid);
+    if (idx === -1) return 0;
+    const item = this.items[idx];
+    const refund = Math.max(2, Math.floor(item.def.price * 0.65) + item.swallowed.length * 2);
+    this.items.splice(idx, 1);
+    this.selectedUid = null;
+    SFX.playCoin();
+    this.evaluateBoard();
+    if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+    return refund;
+  }
+
+  spawnSparkles(x, y, color, count = 8) {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.5;
+      const spd = 25 + Math.random() * 65;
+      this.particles.push({
+        x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 15,
+        life: 0.45 + Math.random() * 0.3, maxLife: 0.75, size: 3 + Math.random() * 3.5, color
+      });
+    }
+  }
+
+  bindEvents() {
+    this.canvas.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      this.rotateActive();
+    });
+
+    this.canvas.addEventListener("pointerdown", (e) => {
+      if (e.button === 2) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      this.mouseX = mx; this.mouseY = my;
+
+      if (this.dragging && this.dragging.isFromShop) {
+        this.finishDrop(mx, my);
+        return;
+      }
+
+      const cx = Math.floor((mx - this.originX) / this.cellSize);
+      const cy = Math.floor((my - this.originY) / this.cellSize);
+      const hit = this.getItemAtCell(cx, cy);
+      if (hit) {
+        this.selectedUid = hit.uid;
+        if (this.callbacks.onSelect) this.callbacks.onSelect(hit);
+        if (this.callbacks.isLocked && this.callbacks.isLocked()) {
+          // Battle mode: poke slime for juicy bounce!
+          this.squishItem(hit, 1.28, 0.74);
+          SFX.playBoing(0);
+          return;
+        }
+        this.items = this.items.filter(i => i.uid !== hit.uid);
+        this.dragging = {
+          item: hit,
+          isFromShop: false,
+          isBag: false,
+          isTool: false,
+          squishVariant: 0,
+          origGx: hit.gx,
+          origGy: hit.gy,
+          origRelCells: hit.relCells.map(p => [...p]),
+          mouseX: mx,
+          mouseY: my,
+          lastMouseX: mx,
+          lastMouseY: my,
+          vx: 0,
+          vy: 0
+        };
+        hit.sx = 0.82; hit.sy = 1.25;
+        SFX.playPickup();
+      } else {
+        this.selectedUid = null;
+        if (this.callbacks.onSelect) this.callbacks.onSelect(null);
+      }
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      this.mouseX = mx; this.mouseY = my;
+
+      if (this.dragging) {
+        this.dragging.vx = mx - this.dragging.lastMouseX;
+        this.dragging.vy = my - this.dragging.lastMouseY;
+        this.dragging.lastMouseX = mx; this.dragging.lastMouseY = my;
+        this.dragging.mouseX = mx; this.dragging.mouseY = my;
+        return;
+      }
+
+      if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
+        const cx = Math.floor((mx - this.originX) / this.cellSize);
+        const cy = Math.floor((my - this.originY) / this.cellSize);
+        const hit = this.getItemAtCell(cx, cy);
+        if (hit && hit.uid !== this.hoveredUid) {
+          this.hoveredUid = hit.uid;
+          hit.vsx += 1.8; hit.vsy -= 1.8;
+          if (this.callbacks.onHover) this.callbacks.onHover(hit, e.clientX, e.clientY);
+        } else if (!hit && this.hoveredUid !== null) {
+          this.hoveredUid = null;
+          if (this.callbacks.onHover) this.callbacks.onHover(null);
+        } else if (hit && this.callbacks.onHover) {
+          this.callbacks.onHover(hit, e.clientX, e.clientY);
+        }
+      } else if (this.hoveredUid !== null) {
+        this.hoveredUid = null;
+        if (this.callbacks.onHover) this.callbacks.onHover(null);
+      }
+    });
+
+    window.addEventListener("pointerup", (e) => {
+      if (!this.dragging) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      if (this.dragging.isFromShop && (mx < 0 || my < 0 || mx > rect.width || my > rect.height)) return;
+      this.finishDrop(mx, my);
+    });
+  }
+
+  getDragTargetPlacement(d) {
+    const cx = Math.floor((d.mouseX - this.originX) / this.cellSize);
+    const cy = Math.floor((d.mouseY - this.originY) / this.cellSize);
+
+    // 1. Surgery Tools (Knife / Fusion) target an existing Slime
+    if (d.isTool) {
+      const target = this.getItemAtCell(cx, cy);
+      if (!target || !target.def.isSlime) return null;
+      if (d.item.def.toolType === "cut" && target.volume >= 2) return { mode: "cut", target };
+      if (d.item.def.toolType === "fuse" && this.getAdjacentItems(target).some(nb => nb.def.isSlime && nb.volume + target.volume <= 4)) {
+        return { mode: "fuse", target };
+      }
+      return null;
+    }
+
+    // 2. Transparent Swallow: Swallowable hard item hovered directly over a Slime with stomach room!
+    if (!d.isBag && d.item.def.swallowable) {
+      const targetSlime = this.getItemAtCell(cx, cy);
+      if (targetSlime && this.canSwallow(targetSlime, d.item.def)) {
+        return { mode: "swallow", target: targetSlime };
+      }
+    }
+
+    // 3. Container Bag placement
+    if (d.isBag) {
+      const valid = this.canPlaceBag(d.item.def, cx, cy, d.item.relCells);
+      return valid ? { mode: "bag", gx: cx, gy: cy, relCells: d.item.relCells } : null;
+    }
+
+    // 4. Soft-Body Slime: Dynamic Squish-to-Fit Solver!
+    if (d.item.def.isSlime) {
+      const fits = this.findValidSquishPlacements(d.item.volume, cx, cy);
+      if (fits.length > 0) {
+        const chosen = fits[(d.squishVariant || 0) % fits.length];
+        return { mode: "place", gx: chosen.gx, gy: chosen.gy, relCells: chosen.relCells };
+      }
+      return null;
+    }
+
+    // 5. Rigid Hard Item standard placement
+    if (this.canPlaceCells(cx, cy, d.item.relCells)) {
+      return { mode: "place", gx: cx, gy: cy, relCells: d.item.relCells };
+    }
+    return null;
+  }
+
+  finishDrop(mx, my) {
+    const d = this.dragging;
+    if (!d) return;
+    d.mouseX = mx; d.mouseY = my;
+    const plan = this.getDragTargetPlacement(d);
+
+    if (plan) {
+      if (d.isFromShop) {
+        if (this.callbacks.onShopPurchase && !this.callbacks.onShopPurchase(d.shopIndex, d.item.def.price)) {
+          this.dragging = null;
+          return;
+        }
+      }
+
+      if (plan.mode === "cut") {
+        this.tryCutSlime(plan.target);
+      } else if (plan.mode === "fuse") {
+        this.tryFuseSlime(plan.target);
+      } else if (plan.mode === "swallow") {
+        plan.target.swallowed.push(d.item.defId);
+        this.squishItem(plan.target, 1.38, 0.68);
+        const pos = this.getItemCenterPx(plan.target);
+        this.spawnSparkles(pos.x, pos.y, "#9ee8ff", 12);
+        SFX.playSwallow();
+        this.selectedUid = plan.target.uid;
+        this.evaluateBoard();
+        if (this.callbacks.onSelect) this.callbacks.onSelect(plan.target);
+        if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+      } else if (plan.mode === "bag") {
+        this.placeBag(d.item.def, plan.gx, plan.gy, plan.relCells);
+      } else if (plan.mode === "place") {
+        d.item.gx = plan.gx;
+        d.item.gy = plan.gy;
+        d.item.relCells = plan.relCells;
+        this.squishItem(d.item, 1.34, 0.68);
+        this.items.push(d.item);
+        this.selectedUid = d.item.uid;
+        this.evaluateBoard();
+        SFX.playDrop(d.item.pressure >= 35, false);
+        const center = this.getItemCenterPx(d.item);
+        this.spawnSparkles(center.x, center.y, d.item.pressure >= 50 ? "#ff9e70" : "#ffd95a", 9);
+        if (this.callbacks.onSelect) this.callbacks.onSelect(d.item);
+        if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+      }
+      this.dragging = null;
+    } else {
+      // Snap back if dragged from board
+      if (!d.isFromShop) {
+        d.item.gx = d.origGx;
+        d.item.gy = d.origGy;
+        d.item.relCells = d.origRelCells;
+        this.squishItem(d.item, 1.2, 0.82);
+        this.items.push(d.item);
+        this.evaluateBoard();
+        SFX.playDrop(false, false);
+      } else {
+        SFX.playShiver();
+      }
+      this.dragging = null;
+    }
+  }
+
+  update(dt) {
+    this.time += dt;
+
+    // 1. Process Delayed Jiggle-Impulse Resonance Queue!
+    for (let i = this.impulseQueue.length - 1; i >= 0; i--) {
+      this.impulseQueue[i].delay -= dt;
+      if (this.impulseQueue[i].delay <= 0) {
+        const imp = this.impulseQueue.splice(i, 1)[0];
+        this.processImpulse(imp);
+      }
+    }
+
+    // 2. Spring-damper squishy jelly physics
+    const stiffness = 200, damping = 11.5;
+    for (const item of this.items) {
+      const fx = (1 - item.sx) * stiffness;
+      const fy = (1 - item.sy) * stiffness;
+      item.vsx = (item.vsx + fx * dt) * Math.exp(-damping * dt);
+      item.vsy = (item.vsy + fy * dt) * Math.exp(-damping * dt);
+      item.sx += item.vsx * dt;
+      item.sy += item.vsy * dt;
+      item.castFlash = Math.max(0, item.castFlash - dt * 2.8);
+
+      // Rising steam puffs on high-pressure slimes!
+      if (item.def.isSlime && item.pressure >= 70 && Math.random() < dt * 2.8) {
+        const pos = this.getItemCenterPx(item);
+        this.particles.push({
+          x: pos.x + (Math.random() - 0.5) * 18,
+          y: pos.y - 10,
+          vx: (Math.random() - 0.5) * 12,
+          vy: -32 - Math.random() * 18,
+          life: 0.5, maxLife: 0.5, size: 4, color: "rgba(255,255,255,0.85)"
+        });
+      }
+    }
+
+    if (this.dragging) {
+      const d = this.dragging;
+      const speed = Math.hypot(d.vx, d.vy);
+      const targetSy = Math.min(1.3, 1.06 + speed * 0.014);
+      const targetSx = 1 / Math.sqrt(targetSy);
+      const targetTilt = Math.max(-0.28, Math.min(0.28, d.vx * 0.018));
+      d.item.sx += (targetSx - d.item.sx) * Math.min(1, dt * 16);
+      d.item.sy += (targetSy - d.item.sy) * Math.min(1, dt * 16);
+      d.item.tilt += (targetTilt - d.item.tilt) * Math.min(1, dt * 14);
+      d.vx *= 0.82; d.vy *= 0.82;
+    }
+
+    for (let i = this.waveRings.length - 1; i >= 0; i--) {
+      const wr = this.waveRings[i];
+      wr.life -= dt;
+      wr.r = wr.maxR * (1 - wr.life / wr.maxLife);
+      if (wr.life <= 0) this.waveRings.splice(i, 1);
+    }
+
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
+  }
+
+  render() {
+    const ctx = this.ctx;
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.fillStyle = "#e6d6b8";
+    ctx.fillRect(0, 0, w, h);
+
+    // 1. Grid Cells
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        const cell = this.grid[r][c];
+        const x = this.originX + c * this.cellSize;
+        const y = this.originY + r * this.cellSize;
+        const pad = 3;
+
+        if (cell.unlocked) {
+          this.roundRect(ctx, x + pad, y + pad, this.cellSize - pad * 2, this.cellSize - pad * 2, 10);
+          ctx.fillStyle = "#f7efe0";
+          ctx.fill();
+          if (cell.bagType) {
+            const bagDef = GAME_DATA.CONTAINERS.find(b => b.bagType === cell.bagType);
+            ctx.fillStyle = bagDef ? bagDef.tileTint : "rgba(255,215,120,0.22)";
+            ctx.fill();
+          }
+          ctx.strokeStyle = cell.bagType ? "#b5854b" : "#cbb48f";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          if (cell.bagType) {
+            ctx.fillStyle = "rgba(111, 66, 40, 0.38)";
+            ctx.font = "11px sans-serif";
+            ctx.textAlign = "right";
+            ctx.fillText(cell.bagType === "haste" ? "⚡" : cell.bagType === "stamina" ? "♥" : "🔥", x + this.cellSize - 6, y + 15);
+          }
+        } else {
+          this.roundRect(ctx, x + pad + 2, y + pad + 2, this.cellSize - pad * 2 - 4, this.cellSize - pad * 2 - 4, 8);
+          ctx.fillStyle = "rgba(138, 104, 68, 0.14)";
+          ctx.fill();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = "rgba(138, 104, 68, 0.35)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+    }
+
+    // 2. Drag Squish / Swallow / Surgery Preview!
+    if (this.dragging) {
+      const plan = this.getDragTargetPlacement(this.dragging);
+      if (plan) {
+        if (plan.mode === "place" || plan.mode === "bag") {
+          const shapeInfo = this.classifyShape(plan.relCells);
+          for (const [dx, dy] of plan.relCells) {
+            const x = this.originX + (plan.gx + dx) * this.cellSize + 3;
+            const y = this.originY + (plan.gy + dy) * this.cellSize + 3;
+            this.roundRect(ctx, x, y, this.cellSize - 6, this.cellSize - 6, 12);
+            ctx.fillStyle = shapeInfo.type === "beam" || shapeInfo.type === "overload"
+              ? "rgba(245, 165, 66, 0.52)"
+              : "rgba(120, 198, 86, 0.48)";
+            ctx.fill();
+          }
+          // Floating morph hint above preview!
+          if (this.dragging.item.def.isSlime) {
+            const px = this.originX + (plan.gx + 0.5) * this.cellSize;
+            const py = this.originY + plan.gy * this.cellSize - 6;
+            ctx.fillStyle = "rgba(56, 38, 24, 0.9)";
+            this.roundRect(ctx, px - 42, py - 14, 84, 18, 6);
+            ctx.fill();
+            ctx.fillStyle = "#ffe58f";
+            ctx.font = "bold 10.5px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(shapeInfo.label, px, py - 2);
+          }
+        } else if (plan.mode === "swallow" || plan.mode === "cut" || plan.mode === "fuse") {
+          const pos = this.getItemCenterPx(plan.target);
+          ctx.save();
+          ctx.strokeStyle = plan.mode === "swallow" ? "#4cc9f0" : "#ffd95a";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, this.cellSize * 0.62, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = "rgba(38, 28, 20, 0.9)";
+          this.roundRect(ctx, pos.x - 42, pos.y - 36, 84, 18, 6);
+          ctx.fill();
+          ctx.fillStyle = "#fff5d6";
+          ctx.font = "bold 11px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(plan.mode === "swallow" ? "🫧 吞進肚裡!" : plan.mode === "cut" ? "🔪 一刀切半!" : "✨ 融合混種!", pos.x, pos.y - 23);
+          ctx.restore();
+        }
+      }
+    }
+
+    // 3. Recoil Link Lines
+    for (const link of this.synergyLinks) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(244, 188, 52, 0.52)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(link.x1, link.y1);
+      ctx.lineTo(link.x2, link.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Placed Pieces
+    for (const item of this.items) this.drawPiece(ctx, item, false);
+
+    // 5. Jiggle-Impulse Shockwave Rings!
+    for (const wr of this.waveRings) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, wr.life / wr.maxLife);
+      ctx.strokeStyle = wr.color;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(wr.x, wr.y, wr.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 6. Dragged Piece
+    if (this.dragging) this.drawPiece(ctx, this.dragging.item, true, this.dragging.mouseX, this.dragging.mouseY);
+
+    // 7. Sparkles & Steam
+    for (const p of this.particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 8. Debug Grid Info
+    if (this.debugGridInfo) {
+      ctx.save();
+      ctx.font = "9px monospace";
+      for (const item of this.items) {
+        if (!item.computed) continue;
+        const pos = this.getItemCenterPx(item);
+        ctx.fillStyle = "rgba(26, 18, 12, 0.84)";
+        ctx.fillRect(pos.x - 28, pos.y + 10, 56, 13);
+        ctx.fillStyle = "#ffe58f";
+        ctx.textAlign = "center";
+        ctx.fillText(`P${item.pressure}% D${item.computed.finalDamage}`, pos.x, pos.y + 20);
+      }
+      ctx.restore();
+    }
+  }
+
+  unlockAllSlots() {
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) this.grid[r][c].unlocked = true;
+    }
+    this.evaluateBoard();
+    if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+  }
+
+  drawPiece(ctx, item, isFloating, floatX = 0, floatY = 0) {
+    const cells = item.relCells || item.def.cells;
+    const cs = this.cellSize;
+    const maxX = Math.max(...cells.map(p => p[0]));
+    const maxY = Math.max(...cells.map(p => p[1]));
+
+    let baseX, baseY;
+    if (isFloating) {
+      baseX = floatX - ((maxX + 1) * cs) / 2;
+      baseY = floatY - ((maxY + 1) * cs) / 2;
+    } else {
+      baseX = this.originX + item.gx * cs;
+      baseY = this.originY + item.gy * cs;
+    }
+
+    const centerX = baseX + ((maxX + 1) * cs) / 2;
+    const centerY = baseY + ((maxY + 1) * cs) / 2;
+    const isSlime = Boolean(item.def.isSlime);
+
+    let breathX = 1, breathY = 1, shiverX = 0, bobY = 0;
+    if (!isFloating && isSlime) {
+      if (item.pressure >= 75) {
+        // High-pressure straining tremble!
+        shiverX = Math.sin(this.time * 46 + item.jigglePhase) * 2.1;
+        breathX = 1.04; breathY = 0.96;
+      } else {
+        const spd = item.effectiveRigidity === "pudding" ? 6.5 : item.effectiveRigidity === "rigid" ? 1.5 : 3.4;
+        const amp = item.effectiveRigidity === "pudding" ? 0.06 : item.effectiveRigidity === "rigid" ? 0.01 : 0.032;
+        const b = Math.sin(this.time * spd + item.jigglePhase);
+        breathX = 1 + b * amp;
+        breathY = 1 - b * amp;
+        bobY = -Math.abs(b) * (amp * 35);
+      }
+    }
+
+    ctx.save();
+    ctx.translate(centerX + shiverX, centerY + bobY);
+    ctx.rotate(item.tilt || 0);
+    ctx.scale(item.sx * breathX, item.sy * breathY);
+
+    ctx.shadowColor = isFloating ? "rgba(68, 49, 35, 0.28)" : "rgba(68, 49, 35, 0.14)";
+    ctx.shadowBlur = isFloating ? 14 : 5;
+    ctx.shadowOffsetY = isFloating ? 8 : 3;
+
+    const pad = 4;
+    const cellSet = new Set(cells.map(([dx, dy]) => `${dx},${dy}`));
+    const cornerRad = isSlime ? (item.effectiveRigidity === "rigid" ? 9 : 16) : 9;
+
+    // Dual-color gradient for fused hybrid slimes, semi-transparent jelly look!
+    if (item.secondColor) {
+      const grad = ctx.createLinearGradient(-cs, -cs, cs, cs);
+      grad.addColorStop(0, item.def.color);
+      grad.addColorStop(1, item.secondColor);
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = item.def.color;
+    }
+
+    ctx.save();
+    if (isSlime) ctx.globalAlpha = 0.86; // Translucent jelly body!
+    for (const [dx, dy] of cells) {
+      const rx = dx * cs - ((maxX + 1) * cs) / 2;
+      const ry = dy * cs - ((maxY + 1) * cs) / 2;
+      const extR = cellSet.has(`${dx + 1},${dy}`) ? pad + 3 : 0;
+      const extB = cellSet.has(`${dx},${dy + 1}`) ? pad + 3 : 0;
+
+      let squishL = 0, squishR = 0, squishT = 0, squishB = 0;
+      if (!isFloating && isSlime) {
+        if (!cellSet.has(`${dx - 1},${dy}`) && this.getItemAtCell(item.gx + dx - 1, item.gy + dy, item.uid)) squishL = 2.6;
+        if (!cellSet.has(`${dx + 1},${dy}`) && this.getItemAtCell(item.gx + dx + 1, item.gy + dy, item.uid)) squishR = 2.6;
+        if (!cellSet.has(`${dx},${dy - 1}`) && this.getItemAtCell(item.gx + dx, item.gy + dy - 1, item.uid)) squishT = 2.6;
+        if (!cellSet.has(`${dx},${dy + 1}`) && this.getItemAtCell(item.gx + dx, item.gy + dy + 1, item.uid)) squishB = 2.6;
+      }
+
+      this.roundRect(ctx, rx + pad - squishL, ry + pad - squishT, cs - pad * 2 + extR + squishL + squishR, cs - pad * 2 + extB + squishT + squishB, cornerRad);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.shadowColor = "transparent";
+
+    // === TRANSPARENT SWALLOW VISUAL: Render swallowed items floating inside the jelly belly! ===
+    if (isSlime && item.swallowed && item.swallowed.length > 0) {
+      item.swallowed.forEach((swId, idx) => {
+        const cellPt = cells[Math.min(cells.length - 1, idx + (cells.length > 1 ? 1 : 0))];
+        const srx = cellPt[0] * cs - ((maxX + 1) * cs) / 2 + cs * 0.5;
+        const sry = cellPt[1] * cs - ((maxY + 1) * cs) / 2 + cs * 0.5 + Math.sin(this.time * 4 + idx) * 2.5;
+        ctx.save();
+        ctx.globalAlpha = 0.88;
+        ctx.font = `${Math.round(cs * 0.42)}px sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const iconMap = { item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀" };
+        ctx.fillText(iconMap[swId] || "✨", srx, sry);
+        ctx.restore();
+      });
+    }
+
+    // Material / Pressure / Selection Rim
+    if (!isFloating) {
+      let strokeCol = null, lw = 2.5;
+      if (item.castFlash > 0) { strokeCol = `rgba(255, 248, 195, ${item.castFlash})`; lw = 4; }
+      else if (item.uid === this.selectedUid) { strokeCol = "#443123"; lw = 2.8; }
+      else if (isSlime && item.effectiveRigidity === "rigid") { strokeCol = "rgba(185, 232, 255, 0.9)"; lw = 3; }
+      else if (isSlime && item.pressure >= 70) { strokeCol = "rgba(255, 110, 72, 0.92)"; lw = 3; }
+      if (strokeCol) {
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = lw;
+        for (const [dx, dy] of cells) {
+          const rx = dx * cs - ((maxX + 1) * cs) / 2;
+          const ry = dy * cs - ((maxY + 1) * cs) / 2;
+          this.roundRect(ctx, rx + pad, ry + pad, cs - pad * 2, cs - pad * 2, cornerRad - 1);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Face / Equipment Icon on first cell
+    const [fx, fy] = cells[0];
+    const hrx = fx * cs - ((maxX + 1) * cs) / 2;
+    const hry = fy * cs - ((maxY + 1) * cs) / 2;
+    const faceX = hrx + cs * 0.5, faceY = hry + cs * 0.52;
+
+    if (isSlime) {
+      // Glossy translucent jelly highlight
+      ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
+      ctx.beginPath();
+      ctx.ellipse(hrx + cs * 0.34, hry + cs * 0.27, cs * 0.16, cs * 0.085, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      this.drawDiegeticSlimeFace(ctx, faceX, faceY, item, isFloating);
+
+      // Subtle Recoil Direction Arrow Pip on Active Slimes!
+      if (item.def.category === "active") {
+        const [rdx, rdy] = this.RECOIL_DIRS[item.recoilIdx || 0];
+        const ax = faceX + rdx * (cs * 0.36);
+        const ay = faceY + rdy * (cs * 0.36);
+        ctx.fillStyle = "#fff8d6";
+        ctx.strokeStyle = "#5c3b16";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(ax, ay, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Charge fill arc during battle
+      if (!isFloating && item.def.category === "active" && item.charge > 0) {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(faceX, faceY, cs * 0.33, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, item.charge));
+        ctx.stroke();
+      }
+    } else {
+      const iconMap = {
+        item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️",
+        item_clover: "🍀", item_shield: "🛡️", tool_knife: "🔪", tool_fuse: "💊"
+      };
+      ctx.font = `${Math.round(cs * 0.46)}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(item.def.category === "bag" ? "🎒" : (iconMap[item.def.id] || "✨"), 0, 1);
+    }
+
+    ctx.restore();
+  }
+
+  drawDiegeticSlimeFace(ctx, x, y, item, isFloating) {
+    const pressured = !isFloating && item.pressure >= 65;
+    const happy = !isFloating && !pressured && (item.mood === "happy" || item.effectiveRigidity === "pudding");
+
+    // Rosy cheeks (turns deeper flushed red under high pressure!)
+    ctx.fillStyle = pressured ? "rgba(255, 65, 55, 0.72)" : "rgba(255, 130, 120, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(x - 11, y + 4, pressured ? 5 : 3.8, pressured ? 3 : 2.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 11, y + 4, pressured ? 5 : 3.8, pressured ? 3 : 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (pressured) {
+      // Straining high-pressure > < eyes + puffed cheeks!
+      ctx.strokeStyle = "#3c281b";
+      ctx.lineWidth = 2.3;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x - 10, y - 4); ctx.lineTo(x - 5, y); ctx.lineTo(x - 10, y + 3);
+      ctx.moveTo(x + 10, y - 4); ctx.lineTo(x + 5, y); ctx.lineTo(x + 10, y + 3);
+      ctx.stroke();
+      // Puffed tight mouth
+      ctx.beginPath();
+      ctx.arc(x, y + 5, 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (happy) {
+      ctx.strokeStyle = "#3c281b";
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(x - 7, y - 1, 4, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x + 7, y - 1, 4, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y + 3, 3.6, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(x - 7, y - 1, 5.2, 0, Math.PI * 2);
+      ctx.arc(x + 7, y - 1, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#3c281b";
+      ctx.beginPath();
+      ctx.arc(x - 7, y - 1, 2.7, 0, Math.PI * 2);
+      ctx.arc(x + 7, y - 1, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#3c281b";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(x, y + 4.5, 2.3, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.stroke();
+    }
+  }
+
+  roundRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+}
+
+window.BoardEngine = BoardEngine;
