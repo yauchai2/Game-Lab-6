@@ -459,33 +459,33 @@ class BoardEngine {
     };
   }
 
-  // === JIGGLE-IMPULSE RESONANCE ENGINE (Duang -> Duang -> Duang!) ===
+  // === JIGGLE-IMPULSE RESONANCE ENGINE (Controlled, Rhythmic Duang -> Duang -> Ding!) ===
   fireRecoil(sourceItem, forceAll4 = false) {
+    if (this.impulseQueue.length >= 16) return;
     const dirsToFire = forceAll4 ? this.RECOIL_DIRS : [this.RECOIL_DIRS[sourceItem.recoilIdx]];
-    // Swallowed brass gear adds perpendicular recoil kicks!
     if (!forceAll4 && sourceItem.swallowed.includes("item_gear")) {
       dirsToFire.push(this.RECOIL_DIRS[(sourceItem.recoilIdx + 1) % 4]);
-      dirsToFire.push(this.RECOIL_DIRS[(sourceItem.recoilIdx + 3) % 4]);
     }
 
     const srcCenter = this.getItemCenterPx(sourceItem);
-    sourceItem.castFlash = 1.0;
+    sourceItem.castFlash = 0.5;
+    const visited = new Set([sourceItem.uid]);
 
     for (const [dx, dy] of dirsToFire) {
-      // Visual recoil squash along kick axis
-      this.squishItem(sourceItem, Math.abs(dx) ? 0.72 : 1.28, Math.abs(dy) ? 0.72 : 1.28);
+      this.squishItem(sourceItem, Math.abs(dx) ? 0.82 : 1.18, Math.abs(dy) ? 0.82 : 1.18);
       const hitNeighbors = new Set();
       for (const [cx, cy] of sourceItem.relCells) {
         const nb = this.getItemAtCell(sourceItem.gx + cx + dx, sourceItem.gy + cy + dy, sourceItem.uid);
-        if (nb && nb.def.isSlime && !hitNeighbors.has(nb.uid)) {
+        if (nb && nb.def.isSlime && !hitNeighbors.has(nb.uid) && !visited.has(nb.uid)) {
           hitNeighbors.add(nb.uid);
           this.impulseQueue.push({
-            delay: 0.075,
+            delay: 0.09,
             targetUid: nb.uid,
             dirX: dx,
             dirY: dy,
-            power: 1.0,
+            power: 0.9,
             depth: 1,
+            visited,
             fromX: srcCenter.x,
             fromY: srcCenter.y
           });
@@ -497,73 +497,81 @@ class BoardEngine {
   processImpulse(imp) {
     const target = this.items.find(i => i.uid === imp.targetUid);
     if (!target) return;
+    // Per-slime refractory window (0.42s) prevents strobe flashing & infinite loops!
+    if (target.lastImpulseAt && this.time - target.lastImpulseAt < 0.42) return;
+    target.lastImpulseAt = this.time;
+    if (imp.visited) imp.visited.add(target.uid);
 
     const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
-    const boboBoost = hero?.id === "hero_bobo" ? 1.25 : 1.0;
+    const boboBoost = hero?.id === "hero_bobo" ? 1.2 : 1.0;
     const center = this.getItemCenterPx(target);
+    const rig = target.effectiveRigidity;
 
-    // Physical jelly impact squash!
-    this.squishItem(target, Math.abs(imp.dirX) ? 0.68 : 1.34, Math.abs(imp.dirY) ? 0.68 : 1.34);
-    target.castFlash = 0.85;
+    // Rigid Metal / Frozen slimes do a crisp subtle knock instead of flattening like pancakes!
+    if (rig === "rigid") {
+      this.squishItem(target, 1.07, 0.94);
+    } else {
+      this.squishItem(target, Math.abs(imp.dirX) ? 0.78 : 1.22, Math.abs(imp.dirY) ? 0.78 : 1.22);
+    }
+    target.castFlash = 0.42;
 
-    this.waveRings.push({
-      x: center.x, y: center.y,
-      r: 8, maxR: this.cellSize * 0.75,
-      color: target.effectiveRigidity === "rigid" ? "#b8e6ff" : target.effectiveRigidity === "pudding" ? "#ffe066" : "#ffffff",
-      life: 0.28, maxLife: 0.28
-    });
-
-    // Advance skill charge!
-    if (target.def.category === "active") {
-      target.charge = Math.min(1.05, target.charge + 0.22 * imp.power * boboBoost);
+    if (this.waveRings.length < 6) {
+      this.waveRings.push({
+        x: center.x, y: center.y,
+        r: 10, maxR: this.cellSize * 0.62,
+        color: rig === "rigid" ? "#9edbff" : rig === "pudding" ? "#f5d061" : "#fff6dc",
+        life: 0.24, maxLife: 0.24
+      });
     }
 
-    // Bubble slime stores resonance pulses -> bursts at 4!
+    if (target.def.category === "active") {
+      const gain = (rig === "pudding" ? 0.22 : 0.16) * imp.power * boboBoost;
+      target.charge = Math.min(1.0, target.charge + gain);
+    }
+
     if (target.def.isBubble) {
       target.bubbleCharge = (target.bubbleCharge || 0) + 1;
       if (target.bubbleCharge >= 4) {
         target.bubbleCharge = 0;
         if (this.callbacks.onBubbleBurst) this.callbacks.onBubbleBurst();
-        this.spawnSparkles(center.x, center.y, "#e4b3ff", 14);
+        this.spawnSparkles(center.x, center.y, "#e4b3ff", 10);
       }
     }
 
-    // Material response & chain propagation!
-    if (imp.depth >= 6 || imp.power < 0.35) return;
+    // Strict energy decay & max 3 hops per chain
+    if (imp.depth >= 3 || imp.power < 0.35 || this.impulseQueue.length >= 16) return;
 
-    const rig = target.effectiveRigidity;
     if (rig === "rigid") {
-      // Rigid Metal / Frozen Wall -> 180° Reflect back at 1.4x + Hero Shield!
       SFX.playClang();
-      if (this.callbacks.onImpulseShield) this.callbacks.onImpulseShield(6);
-      this.spawnSparkles(center.x, center.y, "#cceeff", 6);
-      this.queueDirectionalHops(target, -imp.dirX, -imp.dirY, imp.power * 1.35, imp.depth + 1, center);
+      if (this.callbacks.onImpulseShield) this.callbacks.onImpulseShield(5);
+      this.spawnSparkles(center.x, center.y, "#cceeff", 4);
+      this.queueDirectionalHops(target, -imp.dirX, -imp.dirY, imp.power * 0.82, imp.depth + 1, center, imp.visited);
     } else if (rig === "pudding") {
-      // Ultra-soft Pudding -> Amplify 1.5x & radiate in ALL 4 directions!
       SFX.playBoing(imp.depth);
       for (const [ox, oy] of this.RECOIL_DIRS) {
-        this.queueDirectionalHops(target, ox, oy, imp.power * 1.15, imp.depth + 1, center);
+        this.queueDirectionalHops(target, ox, oy, imp.power * 0.72, imp.depth + 1, center, imp.visited);
       }
     } else {
-      // Standard Jelly -> pass forward at 0.85x
       SFX.playBoing(imp.depth);
-      this.queueDirectionalHops(target, imp.dirX, imp.dirY, imp.power * 0.85, imp.depth + 1, center);
+      this.queueDirectionalHops(target, imp.dirX, imp.dirY, imp.power * 0.65, imp.depth + 1, center, imp.visited);
     }
   }
 
-  queueDirectionalHops(fromItem, dx, dy, power, depth, fromCenter) {
+  queueDirectionalHops(fromItem, dx, dy, power, depth, fromCenter, visited) {
+    if (this.impulseQueue.length >= 16) return;
     const sent = new Set();
     for (const [cx, cy] of fromItem.relCells) {
       const nb = this.getItemAtCell(fromItem.gx + cx + dx, fromItem.gy + cy + dy, fromItem.uid);
-      if (nb && nb.def.isSlime && !sent.has(nb.uid)) {
+      if (nb && nb.def.isSlime && !sent.has(nb.uid) && (!visited || !visited.has(nb.uid))) {
         sent.add(nb.uid);
         this.impulseQueue.push({
-          delay: 0.08,
+          delay: 0.09,
           targetUid: nb.uid,
           dirX: dx,
           dirY: dy,
           power,
           depth,
+          visited,
           fromX: fromCenter.x,
           fromY: fromCenter.y
         });
@@ -1194,12 +1202,12 @@ class BoardEngine {
     // 4. Placed Pieces
     for (const item of this.items) this.drawPiece(ctx, item, false);
 
-    // 5. Jiggle-Impulse Shockwave Rings!
+    // 5. Subtle Jiggle-Impulse Ripple Rings
     for (const wr of this.waveRings) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, wr.life / wr.maxLife);
+      ctx.globalAlpha = Math.max(0, (wr.life / wr.maxLife) * 0.42);
       ctx.strokeStyle = wr.color;
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(wr.x, wr.y, wr.r, 0, Math.PI * 2);
       ctx.stroke();

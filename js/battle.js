@@ -201,8 +201,10 @@ class BattleEngine {
     this.hero.classAbilityTimer = 2.6;
 
     this.clearTransientBattleState();
+    this.board.impulseQueue = [];
+    this.board.waveRings = [];
     this.foodTimers.clear();
-    for (const it of this.board.items) { it.charge = 0; it.castCount = 0; it.bubbleCharge = 0; }
+    for (const it of this.board.items) { it.charge = 0; it.castLockout = 0; it.lastImpulseAt = 0; it.castCount = 0; it.bubbleCharge = 0; }
 
     this.spawnQueue = [];
     let idx = 0;
@@ -281,15 +283,18 @@ class BattleEngine {
 
     this.updateHeroClassAbility(dt);
 
-    // === JIGGLE-DRIVEN CASTING: Base breath + Jiggle Impulses fill item.charge (0..1)! ===
-    const rate = this.hero.overdriveTimer > 0 ? 2.3 : (this.hero.whistleBuffTimer > 0 ? 1.35 : 1.0);
+    // === JIGGLE-DRIVEN CASTING with Per-Slime Minimum Cast Interval (No Machine-Gun Loops!) ===
+    const rate = this.hero.overdriveTimer > 0 ? 1.85 : (this.hero.whistleBuffTimer > 0 ? 1.3 : 1.0);
+    const minCastGap = this.hero.overdriveTimer > 0 ? 0.42 : 0.62;
     const stats = this.board.boardStats || this.board.evaluateBoard();
     for (const item of stats.activeSlimes) {
       const c = item.computed;
       if (!c) continue;
-      item.charge += (dt * rate) / c.cooldown;
-      if (item.charge >= 1.0 && this.enemies.length > 0) {
+      item.castLockout = Math.max(0, (item.castLockout || 0) - dt);
+      item.charge = Math.min(1.0, item.charge + (dt * rate) / c.cooldown);
+      if (item.charge >= 1.0 && item.castLockout <= 0 && this.enemies.length > 0) {
         item.charge = 0;
+        item.castLockout = minCastGap;
         this.castShapeMorphedSkill(item);
       }
     }
@@ -1072,7 +1077,7 @@ class BattleEngine {
       ctx.save(); ctx.globalAlpha = a;
       if (ef.type === "ring") { ctx.strokeStyle = ef.color; ctx.lineWidth = 4 * a; ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.radius * (1.2 - a * 0.4), 0, Math.PI * 2); ctx.stroke(); }
       else if (ef.type === "lightning") { ctx.strokeStyle = "#fff078"; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.lineTo((ef.x1 + ef.x2) / 2, (ef.y1 + ef.y2) / 2 - 12); ctx.lineTo(ef.x2, ef.y2); ctx.stroke(); }
-      else if (ef.type === "bridge") { ctx.strokeStyle = ef.color; ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.lineTo(ef.x2, ef.y2); ctx.stroke(); }
+      else if (ef.type === "bridge") { ctx.globalAlpha = a * 0.32; ctx.strokeStyle = ef.color; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.lineTo(ef.x2, ef.y2); ctx.stroke(); }
       else if (ef.type === "puff") { ctx.fillStyle = ef.color; ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.radius * (1.4 - a * 0.6), 0, Math.PI * 2); ctx.fill(); }
       else if (ef.type === "slash") { ctx.strokeStyle = "#fff8dc"; ctx.lineWidth = 5; ctx.beginPath(); if (ef.facing < 0) ctx.arc(ef.x, ef.y, 26, Math.PI - 0.9, Math.PI + 0.9); else ctx.arc(ef.x, ef.y, 26, -0.9, 0.9); ctx.stroke(); }
       ctx.restore();
