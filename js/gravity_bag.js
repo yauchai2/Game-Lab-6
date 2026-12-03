@@ -17,7 +17,7 @@ class GravityBagEngine {
     this.hoveredUid = null;
     this.sellChuteHighlight = false;
     this.pendingDrops = []; // staggered drop queue { delay, def, free }
-    this.maxCapacity = 14;
+    this.maxCapacity = 5; // v6.2 Strict Scarcity: small precious satchel!
 
     this.bindEvents();
     this.resize();
@@ -43,6 +43,12 @@ class GravityBagEngine {
     this.hoveredUid = null;
   }
 
+  // v6.2 Scarcity: Clear unbought shop offers on new wave / reroll, keeping stashed & earned rewards!
+  clearUnboughtOffers() {
+    this.bodies = this.bodies.filter(b => b.stashed || b.earned);
+    this.pendingDrops = this.pendingDrops.filter(d => d.earned);
+  }
+
   // Enqueue one or more items to fall from the top of the satchel with staggered timing
   dropItems(entries = []) {
     entries.forEach((entry, idx) => {
@@ -52,6 +58,7 @@ class GravityBagEngine {
         delay: idx * 0.14,
         def,
         free: entry.free !== undefined ? Boolean(entry.free) : true,
+        earned: Boolean(entry.earned),
         shapeCells: entry.shapeCells || null,
         isShiny: entry.isShiny !== undefined ? entry.isShiny : null,
         tier: Math.max(1, Math.min(3, entry.tier || 1))
@@ -59,16 +66,16 @@ class GravityBagEngine {
     });
   }
 
-  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null, isShiny = null, tier = 1) {
-    // Keep satchel tidy if over capacity by popping oldest non-rare body
+  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null, isShiny = null, tier = 1, earned = false) {
+    // Keep satchel tidy if over capacity by popping oldest unbought shop offer
     while (this.bodies.length >= this.maxCapacity) {
-      const dropIdx = this.bodies.findIndex(b => b.def.rarity !== "rare" && !b.stashed && (b.tier || 1) < 2);
+      const dropIdx = this.bodies.findIndex(b => !b.stashed && !b.earned && b.def.rarity !== "rare" && (b.tier || 1) < 2);
       this.bodies.splice(dropIdx >= 0 ? dropIdx : 0, 1);
     }
     const resolvedCells = shapeCells
       ? shapeCells.map(p => [...p])
       : (def.isSlime && this.callbacks.rollShapeCells ? this.callbacks.rollShapeCells(def) : (def.cells || [[0, 0]]).map(p => [...p]));
-    const resolvedShiny = isShiny !== null ? Boolean(isShiny) : (def.isSlime && !stashed && Math.random() < 0.08);
+    const resolvedShiny = isShiny !== null ? Boolean(isShiny) : (def.isSlime && !stashed && Math.random() < 0.06);
     const resolvedTier = Math.max(1, Math.min(3, Number(tier) || 1));
     const vol = def.volume || resolvedCells.length || 1;
     const r = def.isSlime ? (vol >= 4 ? 23 : vol === 3 ? 20 : vol === 2 ? 18 : 15) : 16;
@@ -93,7 +100,8 @@ class GravityBagEngine {
       sy: 1.14,
       free,
       stashed,
-      price: (free || stashed) ? 0 : (def.price || 3),
+      earned: Boolean(earned),
+      price: (free || stashed || earned) ? 0 : (def.price || 3),
       landedOnce: false
     };
     this.bodies.push(body);
@@ -103,7 +111,7 @@ class GravityBagEngine {
   // Compute effective gold cost respecting per-wave free pick quota
   getEffectivePrice(body) {
     if (!body) return 0;
-    if (body.stashed) return 0;
+    if (body.stashed || body.earned) return 0;
     const freeLeft = this.callbacks.getFreePicksLeft ? this.callbacks.getFreePicksLeft() : 0;
     if (body.free && freeLeft > 0) return 0;
     return body.def.price || 3;
@@ -219,7 +227,7 @@ class GravityBagEngine {
       this.pendingDrops[i].delay -= clampedDt;
       if (this.pendingDrops[i].delay <= 0) {
         const drop = this.pendingDrops.splice(i, 1)[0];
-        this.spawnBody(drop.def, drop.free, null, null, false, drop.shapeCells || null, drop.isShiny, drop.tier || 1);
+        this.spawnBody(drop.def, drop.free, null, null, false, drop.shapeCells || null, drop.isShiny, drop.tier || 1, Boolean(drop.earned));
         if (typeof SFX !== "undefined" && SFX.playPickup) SFX.playPickup();
       }
     }
@@ -558,19 +566,41 @@ class GravityBagEngine {
         ctx.restore();
       }
 
-      // Dynamic price pill (respects per-wave free pick quota)
+      // v6.2 Diegetic Merge Hint Badge if this item can merge with a slime/gem already on the board!
+      const canMerge = this.callbacks.canMergeWithBoard && this.callbacks.canMergeWithBoard(b);
+      if (canMerge) {
+        const mp = 0.55 + 0.45 * Math.sin(this.time * 7 + b.uid);
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 212, 71, ${0.65 + mp * 0.35})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r + 3.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(92, 58, 22, 0.92)";
+        ctx.beginPath();
+        ctx.roundRect(b.x - 19, b.y + b.r - 4, 38, 13, 6);
+        ctx.fill();
+        ctx.fillStyle = "#ffe570";
+        ctx.font = "900 9px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("✨合成", b.x, b.y + b.r + 2.5);
+        ctx.restore();
+      }
+
+      // Dynamic Gold Coin Price Pill (💰4 instead of 4G so it never looks like 4G/5G telecom!)
       const effPrice = this.getEffectivePrice(b);
       if (effPrice > 0) {
         ctx.save();
-        ctx.fillStyle = "rgba(68, 49, 35, 0.86)";
+        ctx.fillStyle = "rgba(68, 49, 35, 0.9)";
         ctx.beginPath();
-        ctx.roundRect(b.x + b.r * 0.35 - 10, b.y - b.r - 4, 22, 13, 6);
+        ctx.roundRect(b.x + b.r * 0.35 - 14, b.y - b.r - 5, 28, 14, 7);
         ctx.fill();
         ctx.fillStyle = "#ffe680";
         ctx.font = "800 9.5px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(`${effPrice}G`, b.x + b.r * 0.35 + 1, b.y - b.r + 3);
+        ctx.fillText(`💰${effPrice}`, b.x + b.r * 0.35, b.y - b.r + 2);
         ctx.restore();
       }
     }

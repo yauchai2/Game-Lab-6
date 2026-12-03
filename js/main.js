@@ -227,7 +227,7 @@
     },
     onCancelGravityDrag: (bagBody) => {
       if (typeof gravityBag !== "undefined" && bagBody && bagBody.def) {
-        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null, Boolean(bagBody.isShiny), bagBody.tier || 1);
+        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null, Boolean(bagBody.isShiny), bagBody.tier || 1, Boolean(bagBody.earned));
       }
     },
     onDropToGravityBag: (boardItem) => {
@@ -329,6 +329,11 @@
       showTooltip(body.def, previewInst, cx, cy);
     },
     onTapBody: (body) => openBagMiniSheet(body),
+    canMergeWithBoard: (body) => {
+      if (!body || !body.def || battle.inBattle) return false;
+      const fakeSrc = { uid: -1, defId: body.def.id, def: body.def, tier: body.tier || 1 };
+      return board.items.some(it => board.canMergeItems && board.canMergeItems(fakeSrc, it));
+    },
     onSellBody: (body) => {
       if (battle.inBattle || !body) return;
       const refund = Math.max(1, Math.floor((body.def.price || 4) * 0.40));
@@ -359,7 +364,7 @@
     getHero: getActiveHero,
     onFieldGold: (amt) => { state.gold += amt; refreshUI(); },
     onFieldSlimeDrop: (def, shapeCells) => {
-      gravityBag.dropItems([{ def, free: true, shapeCells }]);
+      gravityBag.dropItems([{ def, free: true, earned: true, shapeCells }]);
       recordDiscoveredShape(def, shapeCells);
       SFX.playSynthesize();
     },
@@ -397,9 +402,9 @@
 
     gravityBag.clear();
     if (hero.starterItem && GAME_DATA.ITEMS[hero.starterItem]) {
-      gravityBag.dropItems([{ def: GAME_DATA.ITEMS[hero.starterItem], free: true }]);
+      gravityBag.dropItems([{ def: GAME_DATA.ITEMS[hero.starterItem], free: true, earned: true }]);
     }
-    rollShop(true, true, false, 2, true);
+    rollShop(true, true, false, 1, false);
     state.tutorialStep = state.save.tutorialDone ? 3 : 0;
     renderTutorialBubble();
     modalStart.classList.add("hidden");
@@ -411,7 +416,8 @@
   function getRareChance() {
     const meta = getMetaBonuses();
     const cloverLuck = board.boardStats?.cloverLuck || 0;
-    return Math.min(0.78, 0.22 + meta.shopLuck + cloverLuck + state.waveIndex * 0.035);
+    // v6.2 Strict Scarcity: Rare slimes & morph gems are truly scarce!
+    return Math.min(0.45, 0.10 + meta.shopLuck + cloverLuck + state.waveIndex * 0.025);
   }
 
   function getRerollCost() {
@@ -419,7 +425,7 @@
     return 4 + state.rerollCountThisWave * 2;
   }
 
-  function rollShop(ignoreLocks = false, animate = true, guaranteeRare = false, dropCount = 3, isFreeDrop = true) {
+  function rollShop(ignoreLocks = false, animate = true, guaranteeRare = false, dropCount = 2, isFreeDrop = false) {
     const core = getActiveCore();
     const rareChance = getRareChance();
 
@@ -433,6 +439,8 @@
 
     if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
     elShopTray.classList.add("hidden");
+    // v6.2 Scarcity: Clear old unbought shop offers so items never pile up in the bag!
+    if (gravityBag.clearUnboughtOffers) gravityBag.clearUnboughtOffers();
 
     const pool = Object.values(GAME_DATA.ITEMS).filter(it => isCardUnlocked(it));
     const rarePool = pool.filter(it => it.rarity === "rare" || it.isMorphGem || it.category === "tool");
@@ -725,7 +733,7 @@
         state.shopMode = "items";
         if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
         elShopTray.classList.add("hidden");
-        gravityBag.dropItems([{ def, free: true }]);
+        gravityBag.dropItems([{ def, free: true, earned: true }]);
         SFX.playSynthesize();
         showWaveBanner(`🎁 「${def.name}」已跌入重力背包！`, "normal");
         refreshUI();
@@ -791,12 +799,11 @@
     const clearedWaveDef = waveDef;
     state.waveIndex++;
     const meta = getMetaBonuses(), core = getActiveCore();
-    // v5.0 Scarcity: Free pick only on odd waves (W1/W3/W5/W7...); even waves require gold!
-    state.freeBagPicksLeft = (state.waveIndex % 2 === 0) ? 1 : 0;
+    state.freeBagPicksLeft = 0;
     state.freeRerollsLeft = meta.freeRerolls + (core.extraFreeReroll || 0);
     state.rerollCountThisWave = 0;
     state.shopMode = "items";
-    rollShop(false, true, false, 3, state.freeBagPicksLeft > 0);
+    rollShop(false, true, false, 2, false);
     refreshUI();
 
     const nextWave = GAME_DATA.WAVES[state.waveIndex];
@@ -849,13 +856,13 @@
           const morphGems = Object.values(GAME_DATA.ITEMS).filter(it => it.isMorphGem && it.rarity === "rare");
           const gem = morphGems[Math.floor(Math.random() * morphGems.length)] || GAME_DATA.ITEMS.gem_boomerang;
           if (gem) {
-            gravityBag.dropItems([{ def: gem, free: true }]);
+            gravityBag.dropItems([{ def: gem, free: true, earned: true }]);
             SFX.playSynthesize();
             showWaveBanner(`🧙 流浪商人贈送「${gem.name}」入袋！`, "trial");
           }
         } else if (enc.id === "enc_mold_pot") {
           const mold = GAME_DATA.ITEMS.tool_mold;
-          if (mold) gravityBag.dropItems([{ def: mold, free: true }]);
+          if (mold) gravityBag.dropItems([{ def: mold, free: true, earned: true }]);
           state.gold += 2;
           SFX.playSynthesize();
           showWaveBanner("🍪 獲得「曲奇壓模」與 +2 金幣！", "normal");

@@ -1684,9 +1684,14 @@ class BoardEngine {
           ctx.strokeStyle = "#ffd95a";
           ctx.lineWidth = 4.5;
           ctx.beginPath(); ctx.arc(pos.x, pos.y, this.cellSize * 0.66, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-          ctx.font = "900 18px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillStyle = "#5c3b16";
-          ctx.fillText(m.recipe ? m.recipe.icon : (m.nextTier >= 3 ? "👑3" : "★2"), pos.x, pos.y - this.cellSize * 0.58);
+          const pillLabel = m.recipe ? `${m.recipe.icon} 放手進化` : `✨ 放手合成 ${m.nextTier >= 3 ? "👑3" : "★2"}`;
+          ctx.fillStyle = "rgba(74, 46, 18, 0.94)";
+          this.roundRect(ctx, pos.x - 48, pos.y - this.cellSize * 0.64 - 12, 96, 22, 11);
+          ctx.fill();
+          ctx.strokeStyle = "#ffe066"; ctx.lineWidth = 2; ctx.stroke();
+          ctx.font = "900 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = "#ffe680";
+          ctx.fillText(pillLabel, pos.x, pos.y - this.cellSize * 0.64 - 1);
           ctx.restore();
         } else if (plan.mode === "swallow" || plan.mode === "cut" || plan.mode === "fuse" || plan.mode === "mold") {
           const pos = this.getItemCenterPx(plan.target);
@@ -1694,8 +1699,13 @@ class BoardEngine {
           ctx.strokeStyle = plan.mode === "swallow" ? "#4cc9f0" : "#ffd95a";
           ctx.lineWidth = 4;
           ctx.beginPath(); ctx.arc(pos.x, pos.y, this.cellSize * 0.62, 0, Math.PI * 2); ctx.stroke();
-          ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillText(plan.mode === "swallow" ? "🫧" : plan.mode === "cut" ? "🔪" : plan.mode === "mold" ? "🍪" : "✨", pos.x, pos.y - this.cellSize * 0.55);
+          const actLabel = plan.mode === "swallow" ? "🫧 放手吞噬" : plan.mode === "cut" ? "🔪 切開" : plan.mode === "mold" ? "🍪 重壓形狀" : "✨ 融合";
+          ctx.fillStyle = "rgba(56, 38, 24, 0.92)";
+          this.roundRect(ctx, pos.x - 42, pos.y - this.cellSize * 0.62 - 11, 84, 20, 10);
+          ctx.fill();
+          ctx.font = "900 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = "#fff8e2";
+          ctx.fillText(actLabel, pos.x, pos.y - this.cellSize * 0.62 - 1);
           ctx.restore();
         }
       }
@@ -1803,7 +1813,43 @@ class BoardEngine {
       ctx.restore();
     }
 
-    // 8. v4.0 Textless Diegetic Onboarding Gesture Halo (Wave 1 Prep only, disappears after 1 interaction)
+    // 8. v6.2 Diegetic Idle Merge Cue: connect first mergeable pair on board with a pulsing golden arc!
+    if (!this.dragging && !(this.callbacks.isLocked && this.callbacks.isLocked())) {
+      let mergePair = null;
+      outerMerge: for (let i = 0; i < this.items.length; i++) {
+        for (let j = i + 1; j < this.items.length; j++) {
+          const mInfo = this.canMergeItems(this.items[i], this.items[j]);
+          if (mInfo) { mergePair = { a: this.items[i], b: this.items[j], mInfo }; break outerMerge; }
+        }
+      }
+      if (mergePair) {
+        const pA = this.getItemCenterPx(mergePair.a);
+        const pB = this.getItemCenterPx(mergePair.b);
+        const mx = (pA.x + pB.x) * 0.5;
+        const my = (pA.y + pB.y) * 0.5 - 16;
+        const pulse = 0.6 + 0.4 * Math.sin(this.time * 5.5);
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 224, 102, ${0.55 + pulse * 0.4})`;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 5]);
+        ctx.lineDashOffset = -this.time * 24;
+        ctx.beginPath();
+        ctx.moveTo(pA.x, pA.y);
+        ctx.quadraticCurveTo(mx, my, pB.x, pB.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(74, 46, 18, 0.92)";
+        this.roundRect(ctx, mx - 38, my - 10, 76, 20, 10);
+        ctx.fill();
+        ctx.strokeStyle = "#ffe066"; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = "#ffe680";
+        ctx.font = "900 10.5px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("✨拖曳疊合", mx, my);
+        ctx.restore();
+      }
+    }
+
+    // 8b. v4.0 Textless Diegetic Onboarding Gesture Halo (Wave 1 Prep only, disappears after 1 interaction)
     if (this.callbacks.getOnboardingCue) {
       const cue = this.callbacks.getOnboardingCue();
       if (cue) this.drawOnboardingCue(ctx, cue);
