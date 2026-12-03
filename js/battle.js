@@ -62,6 +62,8 @@ class BattleEngine {
     this.pendingEchoes = [];
     this.meteors = [];
     this.turrets = [];
+    this.windStrip = null;
+    this.runStats = { wallSlams: 0, bleeds: 0, ailments: 0, mimicsKilled: 0, totalDmgByUid: new Map() };
     this.spawnQueue = [];
     this.waveTimer = 0;
     this.foodTimers = new Map();
@@ -233,6 +235,7 @@ class BattleEngine {
     this.killsThisRun = 0;
     this.clearTransientBattleState();
     this.inBattle = false;
+    this.runStats = { wallSlams: 0, bleeds: 0, ailments: 0, mimicsKilled: 0, totalDmgByUid: new Map() };
   }
 
   spawnArenaBumpers(waveDef) {
@@ -290,6 +293,12 @@ class BattleEngine {
     this.rallyChargesLeft = waveDef.type === "boss" ? 3 : 2;
     this.rallyCooldown = 0;
     this.spawnArenaBumpers(waveDef);
+    // Biome Wind Strip (W1-W6) & Mimic Chest chance (W3-W7)
+    this.windStrip = waveDef.wave <= 6 ? {
+      y: (this.height || 420) * (0.28 + Math.random() * 0.42),
+      h: 46,
+      dir: Math.random() < 0.5 ? 1 : -1
+    } : null;
 
     if (this.gameMode === "defense") {
       this.base.active = true;
@@ -353,6 +362,12 @@ class BattleEngine {
       }
     }
     this.spawnQueue.sort((a, b) => a.time - b.time);
+    // 45% chance on W3-W7 to spawn a Golden Mimic Chest mid-wave!
+    if (waveDef.wave >= 3 && waveDef.wave <= 7 && Math.random() < 0.48) {
+      const mpt = this.pickEdgeSpawn("mimic", 99);
+      this.spawnQueue.push({ time: 20 + Math.random() * 18, kind: "mimic", ...mpt });
+      this.spawnQueue.sort((a, b) => a.time - b.time);
+    }
 
     if (this.gameMode === "time_attack") {
       this.timeAttackLimit = isBossWave ? 160 : 120;
@@ -395,6 +410,9 @@ class BattleEngine {
       kind: entry.kind, def, affix, x: entry.x, y: entry.y, vx: 0, vy: 0,
       facing: entry.x > this.width * 0.5 ? -1 : 1,
       hp: maxHp, maxHp, shield: 0, enraged: false, slowTimer: 0, slowFactor: 0, vulnTimer: 0,
+      igniteTimer: 0, igniteDps: 0, freezeGauge: 0, freezeTimer: 0, freezeImmunity: 0,
+      shockTimer: 0, poisonStacks: [], bleedTimer: 0, bleedDps: 0, ailmentTick: 0.5,
+      mimicLife: def.isMimic ? 20.0 : 0,
       atkTimer: 0.72, hitFlash: 0, wobble: 0, phase: Math.random() * Math.PI * 2, bossSkillTimer: 2.7
     });
   }
@@ -1419,6 +1437,51 @@ class BattleEngine {
     }
   }
 
+  getCurrentBiome() {
+    const w = this.currentWaveDef ? this.currentWaveDef.wave : 1;
+    const biomes = GAME_DATA.BIOMES || [];
+    return biomes.find(b => w >= b.minWave && w <= b.maxWave) || biomes[0] || { id: "meadow", bgTop: "#d7e8b8", bgBot: "#b7d392", bushA: "#8db86c", bushB: "#76a256", border: "#91b06c" };
+  }
+
+  applyAilment(enemy, element, baseDmg = 15, fromWallSlam = false) {
+    if (!enemy || enemy.hp <= 0) return;
+    const biome = this.getCurrentBiome();
+    if (element === "fire" || (fromWallSlam && biome.id === "caldera")) {
+      enemy.igniteTimer = Math.max(enemy.igniteTimer || 0, 3.5);
+      enemy.igniteDps = Math.max(enemy.igniteDps || 0, Math.max(4, Math.round(baseDmg * 0.28)));
+      if (this.runStats) this.runStats.ailments++;
+    } else if (element === "frost") {
+      if ((enemy.freezeTimer || 0) <= 0 && (enemy.freezeImmunity || 0) <= 0) {
+        const gain = 24 * (biome.id === "frostglass" ? 1.15 : 1.0);
+        enemy.freezeGauge = (enemy.freezeGauge || 0) + gain;
+        if (enemy.freezeGauge >= 100) {
+          enemy.freezeGauge = 0;
+          enemy.freezeTimer = enemy.def?.isBoss ? 0.85 : 2.0;
+          enemy.freezeImmunity = 4.5;
+          this.effects.push({ type: "ring", x: enemy.x, y: enemy.y, radius: enemy.def.radius + 16, color: "#9ee8ff", life: 0.35, maxLife: 0.35 });
+          this.floatingNums.push({ x: enemy.x, y: enemy.y - enemy.def.radius - 12, text: "❄️凍結!", color: "#a8ecff", scale: 1.05, life: 0.85 });
+          if (SFX.playClang) SFX.playClang();
+          if (this.runStats) this.runStats.ailments++;
+        }
+      }
+    } else if (element === "volt") {
+      enemy.shockTimer = Math.max(enemy.shockTimer || 0, 3.5);
+      if (this.runStats) this.runStats.ailments++;
+    } else if (element === "leaf") {
+      if (!enemy.poisonStacks) enemy.poisonStacks = [];
+      if (enemy.poisonStacks.length < 5) {
+        enemy.poisonStacks.push({ life: 4.0, dps: Math.max(3, Math.round(baseDmg * 0.14)) });
+      } else {
+        enemy.poisonStacks[0].life = 4.0;
+      }
+      if (this.runStats) this.runStats.ailments++;
+    } else if (element === "rock" || fromWallSlam) {
+      enemy.bleedTimer = Math.max(enemy.bleedTimer || 0, 3.5);
+      enemy.bleedDps = Math.max(enemy.bleedDps || 0, Math.max(4, Math.round(baseDmg * 0.20)));
+      if (this.runStats) this.runStats.ailments++;
+    }
+  }
+
   updateEnemies(dt) {
     const decoy = this.decoys[0] || null;
     const heroDef = this.getHeroDef();
@@ -1442,6 +1505,45 @@ class BattleEngine {
       e.wobble = Math.max(0, e.wobble - dt * 6);
       if (e.slowTimer > 0) e.slowTimer -= dt;
       if (e.vulnTimer > 0) e.vulnTimer -= dt;
+      if (e.shockTimer > 0) e.shockTimer = Math.max(0, e.shockTimer - dt);
+      if (e.freezeImmunity > 0) e.freezeImmunity = Math.max(0, e.freezeImmunity - dt);
+      if (e.freezeTimer > 0) e.freezeTimer = Math.max(0, e.freezeTimer - dt);
+      if (e.igniteTimer > 0) e.igniteTimer = Math.max(0, e.igniteTimer - dt);
+      if (e.bleedTimer > 0) e.bleedTimer = Math.max(0, e.bleedTimer - dt);
+      if (e.poisonStacks && e.poisonStacks.length > 0) {
+        for (let ps = e.poisonStacks.length - 1; ps >= 0; ps--) {
+          e.poisonStacks[ps].life -= dt;
+          if (e.poisonStacks[ps].life <= 0) e.poisonStacks.splice(ps, 1);
+        }
+      }
+      // PoE2 Ailment DoT Tick (every 0.5s)
+      e.ailmentTick = (e.ailmentTick ?? 0.5) - dt;
+      if (e.ailmentTick <= 0) {
+        e.ailmentTick = 0.5;
+        let dotDmg = 0;
+        let dotColor = "#ff9642";
+        if (e.igniteTimer > 0) { dotDmg += Math.round((e.igniteDps || 4) * 0.5); dotColor = "#ff8238"; }
+        if (e.poisonStacks && e.poisonStacks.length > 0) {
+          const pSum = e.poisonStacks.reduce((s, st) => s + st.dps, 0);
+          dotDmg += Math.round(pSum * 0.5);
+          dotColor = "#8ef060";
+        }
+        if (e.bleedTimer > 0) {
+          const moving = Math.hypot((e.vx || 0) + (e.kbx || 0), (e.vy || 0) + (e.kby || 0)) > 24;
+          dotDmg += Math.round((e.bleedDps || 4) * 0.5 * (moving ? 2.0 : 1.0));
+          dotColor = "#ff5e78";
+        }
+        if (dotDmg > 0) {
+          this.damageEnemy(e, dotDmg, false, dotColor, false, true);
+          if (e.hp <= 0) continue;
+        }
+      }
+      // Golden Mimic Chest flees across arena and vanishes after 20s if not killed!
+      if (e.def.isMimic) {
+        e.mimicLife -= dt;
+        if (e.mimicLife <= 0) { this.enemies.splice(i, 1); continue; }
+      }
+      if ((e.freezeTimer || 0) > 0) { e.vx = 0; e.vy = 0; continue; }
       if (e.def.isBoss && !e.enraged && e.hp <= e.maxHp * 0.5) {
         e.enraged = true;
         e.shield = Math.round(e.maxHp * 0.20);
@@ -1590,6 +1692,10 @@ class BattleEngine {
         }
       }
 
+      // Wind Strip accelerates passing projectiles (+35%!)
+      if (this.windStrip && Math.abs(p.y - this.windStrip.y) <= this.windStrip.h * 0.5) {
+        p.vx += this.windStrip.dir * 260 * dt;
+      }
       p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
 
       if (p.bouncesLeft > 0) {
@@ -1705,6 +1811,8 @@ class BattleEngine {
     this.physics.step(dt, this.enemies, fields, this.bumpers, this.getArenaBounds(), {
       onWallSlam: (e, impactSpeed) => {
         const slamDmg = Math.max(3, Math.round(impactSpeed * 0.055));
+        if (this.runStats) this.runStats.wallSlams++;
+        this.applyAilment(e, "rock", slamDmg, true);
         this.damageEnemy(e, slamDmg, false, "#fff0a8", true);
         this.floatingNums.push({ x: e.x, y: e.y - e.def.radius - 10, text: `💥撞牆 ${slamDmg}`, color: "#ffe478", scale: 0.95, life: 0.65 });
         this.effects.push({ type: "ring", x: e.x, y: e.y, radius: e.def.radius + 18, color: "#fff4c2", life: 0.24, maxLife: 0.24 });
@@ -1790,11 +1898,14 @@ class BattleEngine {
     }
   }
 
-  damageEnemy(enemy, rawDmg, isCrit, color, isAoeOrWall = false) {
-    let mult = enemy.vulnTimer > 0 ? 1.25 : 1;
+  damageEnemy(enemy, rawDmg, isCrit, color, isAoeOrWall = false, isDot = false) {
+    let mult = (enemy.vulnTimer > 0 ? 1.25 : 1) * ((enemy.shockTimer || 0) > 0 ? 1.25 : 1);
     if (isAoeOrWall && enemy.affix === "armored") mult *= 0.6;
     const caster = this._activeCastItem;
     const casterMorphs = caster?.computed?.morphs || [];
+    if (!isDot && caster && caster.def?.element) {
+      this.applyAilment(enemy, caster.def.element, rawDmg, false);
+    }
     // PoE2 Execute Support Gem: +65% dmg below 35% HP, instant cull non-Boss <= 12% HP!
     let executed = false;
     if (casterMorphs.includes("execute") && enemy.hp > 0) {
@@ -1808,6 +1919,9 @@ class BattleEngine {
     const dmg = executed ? enemy.hp + (enemy.shield || 0) : Math.max(1, Math.round(rawDmg * mult));
     if (this._activeCastUid != null) {
       this.waveDamageByUid.set(this._activeCastUid, (this.waveDamageByUid.get(this._activeCastUid) || 0) + dmg);
+      if (this.runStats) {
+        this.runStats.totalDmgByUid.set(this._activeCastUid, (this.runStats.totalDmgByUid.get(this._activeCastUid) || 0) + dmg);
+      }
     }
     // PoE2 Life Leech Support Gem (throttled 1.2s per slime)
     if (caster && casterMorphs.includes("leech") && (!caster.lastLeechAt || this.time - caster.lastLeechAt >= 1.2)) {
@@ -1835,7 +1949,15 @@ class BattleEngine {
         this.enemies.splice(idx, 1);
         this.killsThisRun++;
         this.effects.push({ type: "puff", x: enemy.x, y: enemy.y, color: "#fff8e7", radius: enemy.def.radius * 1.2, life: 0.35, maxLife: 0.35 });
-        if ((enemy.def.elite || enemy.def.isBoss || (this.waveTimer > 22 && Math.random() < 0.05)) && this.shapeEggsDroppedThisWave < 1) {
+        if (enemy.def.isMimic) {
+          if (this.runStats) this.runStats.mimicsKilled++;
+          const morphGems = Object.values(GAME_DATA.ITEMS).filter(it => it.isMorphGem);
+          const pick = morphGems[Math.floor(Math.random() * morphGems.length)];
+          if (pick && this.callbacks.onFieldSlimeDrop) {
+            this.callbacks.onFieldSlimeDrop(pick, pick.cells);
+            this.floatingNums.push({ x: enemy.x, y: enemy.y - 20, text: `🎁掉落 ${pick.name}!`, color: "#ffe570", scale: 1.25, life: 1.4 });
+          }
+        } else if ((enemy.def.elite || enemy.def.isBoss || (this.waveTimer > 22 && Math.random() < 0.05)) && this.shapeEggsDroppedThisWave < 1) {
           const multiSlimes = Object.values(GAME_DATA.ITEMS).filter(it => it.isSlime && (it.volume || 1) >= 2);
           if (multiSlimes.length > 0) {
             this.shapeEggsDroppedThisWave++;
@@ -1917,18 +2039,36 @@ class BattleEngine {
     if (this.screenShake > 0) ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     ctx.clearRect(-10, -10, w + 20, h + 20);
 
+    const biome = this.getCurrentBiome();
     const grassGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-    grassGrad.addColorStop(0, "#aed872"); grassGrad.addColorStop(0.7, "#8cc257"); grassGrad.addColorStop(1, "#6ea342");
+    grassGrad.addColorStop(0, biome.bgTop); grassGrad.addColorStop(1, biome.bgBot);
     ctx.fillStyle = grassGrad; ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = "#e8c88a";
+    ctx.fillStyle = "rgba(232, 200, 138, 0.42)";
     ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.52, w * 0.24, h * 0.22, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillRect(0, h * 0.52 - 34, w, 68);
     ctx.fillRect(w * 0.5 - 38, 0, 76, h);
 
-    this.drawBush(ctx, 24, 26, 26, "#5b9646"); this.drawBush(ctx, w - 26, 28, 28, "#568f44");
-    this.drawBush(ctx, 28, h - 26, 28, "#5b9646"); this.drawBush(ctx, w - 26, h - 24, 26, "#568f44");
+    this.drawBush(ctx, 24, 26, 26, biome.bushA); this.drawBush(ctx, w - 26, 28, 28, biome.bushB);
+    this.drawBush(ctx, 28, h - 26, 28, biome.bushA); this.drawBush(ctx, w - 26, h - 24, 26, biome.bushB);
     for (const f of this.flowers) { ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(f.x * w, f.y * h, f.size, 0, Math.PI * 2); ctx.fill(); }
+
+    // Wind Strip environmental mechanic (W1-W6)
+    if (this.windStrip) {
+      const ws = this.windStrip;
+      ctx.save();
+      ctx.fillStyle = "rgba(230, 255, 245, 0.16)";
+      ctx.fillRect(0, ws.y - ws.h * 0.5, w, ws.h);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([14, 16]);
+      ctx.lineDashOffset = -this.time * 55 * ws.dir;
+      ctx.beginPath();
+      ctx.moveTo(0, ws.y - 8); ctx.lineTo(w, ws.y - 8);
+      ctx.moveTo(0, ws.y + 8); ctx.lineTo(w, ws.y + 8);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Defense Mode Sanctuary Tree Base!
     if (this.base.active) {
@@ -2313,10 +2453,41 @@ class BattleEngine {
     ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-r * 0.14, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.arc(r * 0.32, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-r * 0.1, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.arc(r * 0.36, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.fill();
     if (1 - e.hp / e.maxHp > 0.45) { ctx.fillStyle = "#8ce0ff"; ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.4 + ((this.time * 14) % 6), 3.2, 0, Math.PI * 2); ctx.fill(); }
-    // Boss Dragon-Scale Shield Aura
+    // Boss Dragon-Scale Shield Aura & Diegetic PoE2 Ailment Visuals (no ugly text buff bars!)
     if ((e.shield || 0) > 0) {
       ctx.strokeStyle = "#ffe580"; ctx.lineWidth = 3.2;
       ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.stroke();
+    }
+    if ((e.freezeTimer || 0) > 0) {
+      ctx.fillStyle = "rgba(158, 232, 255, 0.52)";
+      ctx.strokeStyle = "#e8faff"; ctx.lineWidth = 2;
+      this.roundRect(ctx, -r - 3, -r - 3, (r + 3) * 2, (r + 3) * 2, 6);
+      ctx.fill(); ctx.stroke();
+    }
+    if ((e.shockTimer || 0) > 0) {
+      ctx.strokeStyle = "#fff078"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r, -4); ctx.lineTo(-r - 5, 0); ctx.lineTo(-r + 2, 5);
+      ctx.moveTo(r, -5); ctx.lineTo(r + 5, 1); ctx.lineTo(r - 2, 6);
+      ctx.stroke();
+    }
+    if ((e.igniteTimer || 0) > 0) {
+      ctx.fillStyle = "rgba(255, 110, 42, 0.72)";
+      ctx.beginPath(); ctx.arc(Math.sin(this.time * 18) * 5, -r - 2, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+    if (e.poisonStacks && e.poisonStacks.length > 0) {
+      ctx.fillStyle = "rgba(130, 235, 85, 0.78)";
+      for (let k = 0; k < Math.min(3, e.poisonStacks.length); k++) {
+        ctx.beginPath(); ctx.arc(-6 + k * 6, -r + 2 - ((this.time * 16 + k * 4) % 8), 2.8, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if ((e.bleedTimer || 0) > 0) {
+      ctx.fillStyle = "rgba(225, 48, 72, 0.85)";
+      ctx.beginPath(); ctx.arc(r * 0.45, ((this.time * 18) % 10), 3, 0, Math.PI * 2); ctx.fill();
+    }
+    if (e.def.isMimic) {
+      ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("🎁", 0, 1);
     }
     ctx.restore();
     // Elite Affix Diegetic Badge (upright, unflipped)

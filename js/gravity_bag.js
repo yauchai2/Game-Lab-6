@@ -52,12 +52,13 @@ class GravityBagEngine {
         delay: idx * 0.14,
         def,
         free: entry.free !== undefined ? Boolean(entry.free) : true,
-        shapeCells: entry.shapeCells || null
+        shapeCells: entry.shapeCells || null,
+        isShiny: entry.isShiny !== undefined ? entry.isShiny : null
       });
     });
   }
 
-  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null) {
+  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null, isShiny = null) {
     // Keep satchel tidy if over capacity by popping oldest non-rare body
     while (this.bodies.length >= this.maxCapacity) {
       const dropIdx = this.bodies.findIndex(b => b.def.rarity !== "rare" && !b.stashed);
@@ -66,6 +67,7 @@ class GravityBagEngine {
     const resolvedCells = shapeCells
       ? shapeCells.map(p => [...p])
       : (def.isSlime && this.callbacks.rollShapeCells ? this.callbacks.rollShapeCells(def) : (def.cells || [[0, 0]]).map(p => [...p]));
+    const resolvedShiny = isShiny !== null ? Boolean(isShiny) : (def.isSlime && !stashed && Math.random() < 0.08);
     const vol = def.volume || resolvedCells.length || 1;
     const r = def.isSlime ? (vol >= 4 ? 23 : vol === 3 ? 20 : vol === 2 ? 18 : 15) : 16;
     const pad = r + 14;
@@ -76,6 +78,7 @@ class GravityBagEngine {
       uid: this.nextUid++,
       def,
       shapeCells: resolvedCells,
+      isShiny: resolvedShiny,
       x,
       y,
       vx: (Math.random() - 0.5) * 95,
@@ -182,7 +185,22 @@ class GravityBagEngine {
         return;
       }
       if (this.callbacks.onGrab) {
+        this._tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), defId: hit.def.id, isTouch: e.pointerType === "touch" };
         this.callbacks.onGrab(hit, e.clientX, e.clientY, e.pointerType === "touch");
+      }
+    });
+
+    window.addEventListener("pointerup", (e) => {
+      if (!this._tapStart) return;
+      const s = this._tapStart;
+      this._tapStart = null;
+      const dist = Math.hypot(e.clientX - s.x, e.clientY - s.y);
+      const elapsed = performance.now() - s.t;
+      if (dist < 10 && elapsed < 260 && this.callbacks.onTapBody) {
+        setTimeout(() => {
+          const match = [...this.bodies].reverse().find(b => b.def.id === s.defId);
+          if (match) this.callbacks.onTapBody(match);
+        }, 0);
       }
     });
 
@@ -198,7 +216,7 @@ class GravityBagEngine {
       this.pendingDrops[i].delay -= clampedDt;
       if (this.pendingDrops[i].delay <= 0) {
         const drop = this.pendingDrops.splice(i, 1)[0];
-        this.spawnBody(drop.def, drop.free, null, null, false, drop.shapeCells || null);
+        this.spawnBody(drop.def, drop.free, null, null, false, drop.shapeCells || null, drop.isShiny);
         if (typeof SFX !== "undefined" && SFX.playPickup) SFX.playPickup();
       }
     }
@@ -408,6 +426,13 @@ class GravityBagEngine {
         ctx.beginPath();
         ctx.arc(0, 0, b.r + 4 + p * 2.5, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (b.isShiny) {
+        const sp = 0.55 + 0.45 * Math.sin(this.time * 7 + b.uid);
+        ctx.strokeStyle = `rgba(255, 215, 72, ${0.65 + sp * 0.35})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.r + 3, 0, Math.PI * 2);
+        ctx.stroke();
       } else if (b.def.rarity === "rare" || b.def.isMorphGem) {
         ctx.strokeStyle = "rgba(110, 166, 223, 0.75)";
         ctx.lineWidth = 2.5;
@@ -477,7 +502,7 @@ class GravityBagEngine {
           gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
           gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡",
           gem_boomerang: "🪃", gem_meteor: "☄️", gem_turret: "🗼", gem_trap_mine: "💣", gem_spiral: "🌪️", gem_beam_prism: "🔦",
-          relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊"
+          relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊", tool_mold: "🍪"
         };
         ctx.font = `${Math.round(b.r * 1.15)}px sans-serif`;
         ctx.textAlign = "center";
@@ -498,6 +523,16 @@ class GravityBagEngine {
           ctx.fillText(elIcon, b.x - b.r * 0.62, b.y - b.r * 0.62);
           ctx.restore();
         }
+      }
+
+      // B5: Shiny mutation star indicator
+      if (b.isShiny) {
+        ctx.save();
+        ctx.font = "11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("✨", b.x + b.r * 0.64, b.y + b.r * 0.56);
+        ctx.restore();
       }
 
       // Dynamic price pill (respects per-wave free pick quota)

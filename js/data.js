@@ -1028,6 +1028,18 @@ window.GAME_DATA = {
       cells: [[0, 0]],
       desc: "【手術耗材】拖到有相鄰史萊姆的目標身上，將兩隻搓合成「雙色漸層混種史萊姆」或觸發專屬配方進化！"
     },
+    tool_mold: {
+      id: "tool_mold",
+      name: "曲奇壓模",
+      category: "tool",
+      toolType: "mold",
+      rarity: "rare",
+      price: 5,
+      color: "#e6b873",
+      accent: "#fff5de",
+      cells: [[0, 0]],
+      desc: "【形狀重鑄工具】拖到棋盤任一多格史萊姆身上，將其重新壓製為另一種合法形狀（例如把 2×2 壓成 1×4 光柱或 L 型）！"
+    },
 
     // === v4.3 擴充新史萊姆 ===
     slime_honey_2: {
@@ -1164,8 +1176,25 @@ window.GAME_DATA = {
     mage: { name: "紫帽術士", hp: 140, speed: 48, dmg: 16, radius: 15, mass: 1.35, restitution: 0.56, drag: 4.7, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 215 },
     golem: { name: "遺跡巨像", hp: 660, speed: 31, dmg: 30, radius: 26, mass: 9.5, restitution: 0.24, drag: 6.5, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
     boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 4200, speed: 29, dmg: 30, radius: 42, mass: 18.0, restitution: 0.18, drag: 6.6, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 240, isBoss: true, elite: true },
-    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 5800, speed: 31, dmg: 32, radius: 44, mass: 20.0, restitution: 0.18, drag: 6.6, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 255, isBoss: true, elite: true, isFrostBoss: true }
+    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 5800, speed: 31, dmg: 32, radius: 44, mass: 20.0, restitution: 0.18, drag: 6.6, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 255, isBoss: true, elite: true, isFrostBoss: true },
+    mimic: { name: "黃金寶箱怪", hp: 260, speed: 62, dmg: 0, radius: 19, mass: 2.2, restitution: 0.7, drag: 4.5, color: "#e6a82e", accent: "#fff3b0", ranged: false, isMimic: true }
   },
+
+  // 5 大繪本地圖生態（依波次推進自動切換視覺與環境特性）
+  BIOMES: [
+    { id: "meadow", name: "翠綠微風草原", icon: "🌿", minWave: 1, maxWave: 2, bgTop: "#d7e8b8", bgBot: "#b7d392", bushA: "#8db86c", bushB: "#76a256", border: "#91b06c" },
+    { id: "honeywood", name: "琥珀蜂蜜林地", icon: "🍯", minWave: 3, maxWave: 4, bgTop: "#efdcb2", bgBot: "#d9b97e", bushA: "#c49452", bushB: "#a8793e", border: "#b8894c" },
+    { id: "frostglass", name: "寒霜水晶峽谷", icon: "❄️", minWave: 5, maxWave: 6, bgTop: "#d2ecf7", bgBot: "#a8d4e8", bushA: "#7eb8d4", bushB: "#649ec0", border: "#76b0cc" },
+    { id: "caldera", name: "熔岩黑曜祭壇", icon: "🌋", minWave: 7, maxWave: 8, bgTop: "#d4b3a3", bgBot: "#a87e6e", bushA: "#825547", bushB: "#693f33", border: "#c75838" },
+    { id: "rift", name: "冰火深淵裂隙", icon: "🌌", minWave: 9, maxWave: 12, bgTop: "#c4b6db", bgBot: "#8e7eb0", bushA: "#6b5a91", bushB: "#544578", border: "#9b7be0" }
+  ],
+
+  // 波間隨機奇遇（W2 / W5 / W7 備戰前觸發）
+  ENCOUNTERS: [
+    { id: "enc_smith", icon: "⚒️", title: "神秘果凍鐵匠", desc: "將場上一隻隨機史萊姆鍛造為「✨ 閃光變異」（傷害 +25%、生命 +20%）！" },
+    { id: "enc_gem_dealer", icon: "💎", title: "流浪寶石商人", desc: "直接贈送 1 顆隨機「質變型輔助寶石」跌入重力背包！" },
+    { id: "enc_mold_pot", icon: "🍪", title: "繪本點心師", desc: "贈送 1 個「🍪 曲奇壓模」與 +2 金幣，可重鑄任一多格史萊姆形狀！" }
+  ],
 
   // 局外永久星象天賦樹
   META_UPGRADES: [
@@ -1392,6 +1421,20 @@ window.GAME_DATA = {
         "【核心形態質變（改寫攻擊形式）】：🪃 迴力鏢（穿透折返雙重打擊）、☄️ 隕石天降（天降巨型爆破＋擊飛）、🗼 果凍砲台（部署自動索敵圖騰）、💣 連環地雷（拋灑感應炸彈）、🌪️ 螺旋風暴（6 發漩渦彈幕）、🔦 雷射轉化（強制轉為穿透掃射光柱）、🌀 護體星環、✴️ 十二向新星。",
         "【彈幕與施法輔助】：💎 分裂（+2 彈）、🔱 分岔（命中裂 2 彈）、⛓️ 連鎖、🟡 彈射（+4）、🧭 追蹤導引、🔁 施法迴響（重放一次）、⚡ 狂熱速射。",
         "【範圍與物理終結】：🎯 集中效應、🌐 範圍擴大、🥊 猛擊擊退（衝量 ×2.2）、💀 處決收割（≤12% 斬殺）、🩸 生命虹吸。"
+      ]
+    },
+    {
+      id: "mech_ailments",
+      icon: "🔥",
+      title: "PoE2 風格五大異常狀態（Ailments）",
+      tag: "異常狀態",
+      summary: "各元素與物理撞擊會在魔物身上施加去 UI 視覺化的異常狀態，可疊加聯動大幅拉高輸出！",
+      details: [
+        "🔥 點燃燒傷（火系／熔岩祭壇撞牆）：持續 3.5 秒燃燒 DoT。",
+        "❄️ 冰凍積累（冰系）：累積冰凍值滿 100 瞬間將魔物封進冰塊完全凍結 2 秒（Boss 0.85 秒）。",
+        "⚡ 感電（雷系）：3.5 秒內令魔物承受所有傷害 +25%。",
+        "☠️ 劇毒疊層（草／酸系）：最多疊加 5 層獨立 4 秒持續毒傷。",
+        "🩸 流血（岩石／撞牆）：3.5 秒流血，魔物移動或被擊飛時流血傷害翻倍（×2.0）！"
       ]
     },
     {

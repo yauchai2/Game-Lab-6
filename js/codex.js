@@ -182,6 +182,7 @@ class CodexController {
     }
 
     const unlockedSet = new Set(this.opts.getUnlockedCards ? this.opts.getUnlockedCards() : []);
+    const discoveredShapesSet = new Set(this.opts.getDiscoveredShapes ? this.opts.getDiscoveredShapes() : []);
     const getLv = this.opts.getCardLevel || (() => 1);
     const allEntries = [...Object.values(GAME_DATA.ITEMS), ...GAME_DATA.CONTAINERS];
 
@@ -214,11 +215,30 @@ class CodexController {
       if (def.heroAtkBonus) stats.push(`英雄攻 +${def.heroAtkBonus}`);
       if (def.heroShieldStart) stats.push(`開戰護盾 +${def.heroShieldStart}`);
 
-      const morphStrip = (def.category === "active" && def.volume === 4)
-        ? `<div class="codex-morph-strip">
-             <span>⬜ 2×2 標準 AoE</span><span>➖ 1×4 穿透光柱</span><span>📐 L 型追蹤彈</span><span>⚡ T/Z 360° 爆漿</span>
-           </div>`
-        : "";
+      // A1: Slime Shape Collection Progress (reads state.save.discoveredShapes)
+      let morphStrip = "";
+      if (def.isSlime && (def.volume || 1) >= 2) {
+        const shapeDefs = def.volume >= 4
+          ? [
+              { type: "block", glyph: "◎", label: "方塊" },
+              { type: "beam", glyph: "⟿", label: "長條" },
+              { type: "bent", glyph: "✦", label: "曲折" }
+            ]
+          : def.volume === 3
+            ? [
+                { type: "beam", glyph: "⟿", label: "長條" },
+                { type: "bent", glyph: "✦", label: "曲折" }
+              ]
+            : [{ type: "capsule", glyph: "••", label: "雙格" }];
+        const ownedCount = shapeDefs.filter(s => discoveredShapesSet.has(`${def.id}::${s.type}`)).length;
+        morphStrip = `<div class="codex-morph-strip">
+          <span style="font-weight:800;color:#7a4b06">形狀收集 ${ownedCount}/${shapeDefs.length}</span>
+          ${shapeDefs.map(s => {
+            const has = discoveredShapesSet.has(`${def.id}::${s.type}`);
+            return `<span style="${has ? "background:#fff3c4;border-color:#d9a438;color:#5c3b16;font-weight:700" : "opacity:0.45"}">${has ? "✓" : "🔒"} ${s.glyph} ${s.label}</span>`;
+          }).join("")}
+        </div>`;
+      }
 
       return `
         <div class="codex-card rarity-${def.rarity || "common"}">

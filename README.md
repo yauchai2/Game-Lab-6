@@ -1,6 +1,6 @@
 # Game-Lab-6：《史萊姆拼圖防衛戰》（Slime Grid Auto-Battler）
 
-- **目前版本**：`v5.0 Scarcity Economy + Non-One-Shot TTK + Hardcore Balance`
+- **目前版本**：`v5.1 PoE2 Ailments + 5-Biome Dynamic Atlas + Shiny/Mold/Encounters/Share`
 - **公開試玩連結**：`https://yauchai2.github.io/Game-Lab-6/`
 - **技術棧**：零建置純原生 HTML5 Canvas 2D + CSS3 + ES6 JS + 自研輕量 2D 物理模組（`js/physics.js`, `js/gravity_bag.js`）+ Web Audio API 程式合成音樂與音效
 - **視覺方向**：Amelicart 暖色水彩繪本風＋極簡去 UI 化（以動畫、果汁水位、水彩混色與表情傳達狀態）
