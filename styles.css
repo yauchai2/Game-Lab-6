@@ -3994,3 +3994,249 @@ body.portrait-storybook {
   grid-template-columns: 1fr !important;
   gap: 8px;
 }
+
+/* ==========================================================================
+   v6.6 FULL MULTI-DEVICE RESPONSIVE SYSTEM
+   (Mobile Portrait / Mobile Landscape / Tablet / Desktop Widescreen)
+   ========================================================================== */
+
+/* --- 1. Tablet Portrait / Medium Viewport (541px – 1099px, tall) --- */
+@media (min-width: 541px) and (max-width: 1099px) and (min-height: 521px) {
+  .storybook-shell {
+    width: min(600px, 95vw);
+    height: min(95dvh, 960px);
+  }
+  .sb-puzzle-stage {
+    grid-template-columns: 1.85fr 1fr;
+    gap: 12px;
+    padding: 8px 14px 14px;
+  }
+  .camp-hub-shell .mode-grid,
+  .camp-hub-shell .hero-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* --- 2. Mobile Landscape (short viewport <= 520px) --- */
+@media (max-height: 520px) and (orientation: landscape) {
+  .storybook-shell {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    border: none;
+    display: grid;
+    grid-template-columns: 46% 54%;
+    grid-template-rows: 1fr auto;
+  }
+  .sb-battle-pane {
+    grid-column: 1;
+    grid-row: 1;
+    flex: none !important;
+    min-height: 0;
+    height: 100%;
+  }
+  .sb-mid-ribbon {
+    grid-column: 1;
+    grid-row: 2;
+    padding: 4px 8px;
+  }
+  .sb-puzzle-stage {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    padding: 6px 8px;
+    gap: 6px;
+    grid-template-columns: 1.65fr 1fr;
+  }
+  .storybook-shell.in-battle .sb-battle-pane {
+    flex: none !important;
+  }
+  /* Camp Hub Landscape: Left icon sidebar + right scrollable canvas */
+  .camp-hub-shell {
+    display: grid;
+    grid-template-columns: 74px 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .camp-top-bar {
+    grid-column: 1 / span 2;
+    padding: 6px 12px;
+  }
+  .camp-bottom-nav {
+    grid-column: 1;
+    grid-row: 2;
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(5, 1fr);
+    border-top: none;
+    border-right: 3px solid #4e3525;
+    padding: 6px 4px;
+  }
+  .camp-page {
+    grid-column: 2;
+    grid-row: 2;
+    padding: 8px 12px;
+  }
+}
+
+/* --- 3. Desktop Widescreen Storybook Workbench (>= 1100px & >= 620px tall) --- */
+@media (min-width: 1100px) and (min-height: 620px) {
+  .storybook-shell {
+    width: min(1240px, 95vw);
+    height: min(92dvh, 840px);
+    display: grid;
+    grid-template-columns: 1.12fr 1fr;
+    grid-template-rows: 1fr auto;
+    border-radius: 26px;
+  }
+
+  /* Left: Full-height Side-View Diorama Battle Stage + Bottom Status Ribbon */
+  .sb-battle-pane {
+    grid-column: 1;
+    grid-row: 1;
+    flex: none !important;
+    min-height: 0;
+    height: 100%;
+    border-right: 4px solid #78553a;
+  }
+  .storybook-shell.in-battle .sb-battle-pane {
+    flex: none !important;
+  }
+
+  .sb-mid-ribbon {
+    grid-column: 1;
+    grid-row: 2;
+    padding: 10px 16px;
+    border-right: 4px solid #78553a;
+  }
+
+  /* Right: Vertical Workbench (Top 7x6 Dark Cocoa Board + Bottom Horizontal Satchel & Controls) */
+  .sb-puzzle-stage {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px 14px;
+    overflow: hidden;
+  }
+
+  .sb-board-col {
+    flex: 1.75 1 0;
+    min-height: 0;
+  }
+
+  .sb-side-col {
+    flex: 0 0 184px;
+    display: grid;
+    grid-template-columns: 1fr 142px;
+    grid-template-rows: auto 1fr;
+    gap: 8px 10px;
+    align-items: stretch;
+  }
+
+  .sb-next-card {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    height: 100%;
+  }
+
+  .sb-action-row {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .sb-place-cta {
+    grid-column: 2;
+    grid-row: 2;
+    height: 100%;
+    min-height: 56px;
+    font-size: 18px;
+  }
+
+  /* In-Battle Desktop Tactics Bar spans full right bottom cleanly */
+  .storybook-shell.in-battle .sb-side-col {
+    flex: 0 0 116px;
+    display: flex;
+    flex-direction: row;
+  }
+
+  .storybook-shell.in-battle .sb-battle-tactics {
+    display: grid;
+    grid-template-columns: 1fr 1fr 150px;
+    width: 100%;
+    gap: 10px;
+    align-items: stretch;
+  }
+
+  .sb-speed-cta {
+    height: 100%;
+    font-size: 16px;
+  }
+
+  /* Camp Hub Desktop: Left 200px Storybook Sidebar + Wide Multi-Column Canvas */
+  .camp-hub-shell {
+    display: grid;
+    grid-template-columns: 204px 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .camp-top-bar {
+    grid-column: 1 / span 2;
+    padding: 12px 20px;
+  }
+
+  .camp-bottom-nav {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 12px;
+    border-top: none;
+    border-right: 3px solid #4e3525;
+  }
+
+  .camp-nav-btn {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 14px;
+  }
+
+  .camp-nav-btn small {
+    font-size: 14px;
+  }
+
+  .camp-page {
+    grid-column: 2;
+    grid-row: 2;
+    padding: 18px 24px;
+    gap: 14px;
+  }
+
+  .camp-hub-shell .mode-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .camp-hub-shell .hero-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .camp-hub-shell .equip-slot-row {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .camp-start-cta {
+    max-width: 340px;
+    align-self: flex-end;
+  }
+
+  /* Core Draft Desktop: Side-by-side 3-column comparison! */
+  .modal-core-draft-card {
+    width: min(880px, 90vw) !important;
+  }
+
+  .modal-core-draft-card .core-grid {
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 12px;
+  }
+}

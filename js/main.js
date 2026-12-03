@@ -1798,9 +1798,27 @@
       if (e.key === "Escape" && codex.isOpen()) codex.close();
       return;
     }
-    if (e.key === "Escape" && codex.isOpen()) { codex.close(); return; }
+    if (e.key === "Escape") {
+      if (codex.isOpen()) { codex.close(); return; }
+      const mCore = document.getElementById("modal-core-draft");
+      if (mCore && !mCore.classList.contains("hidden")) { mCore.classList.add("hidden"); return; }
+      if (!modalUpgrades.classList.contains("hidden")) { modalUpgrades.classList.add("hidden"); return; }
+      if (modalDeck && !modalDeck.classList.contains("hidden")) { modalDeck.classList.add("hidden"); return; }
+      if (modalStart.classList.contains("hidden") && elTopSecondary) {
+        const willOpen = !elTopSecondary.classList.contains("open");
+        elTopSecondary.classList.toggle("open", willOpen);
+        if (battle.inBattle) battle.paused = willOpen;
+      }
+      return;
+    }
     if (e.key === "w" || e.key === "W") { codex.toggle(); return; }
     if (codex.isOpen()) return;
+    if (e.key === "1" || e.key === "2" || e.key === "3") {
+      battle.speedMult = e.key === "1" ? 1 : e.key === "2" ? 2 : 4;
+      btnSpeed.textContent = `⚡ ${battle.speedMult}x 倍速`;
+      SFX.playRotate();
+      return;
+    }
     if (e.key === "r" || e.key === "R") board.rotateActive();
     else if (e.key === "d" || e.key === "D") toggleDebugDrawer();
     else if (e.code === "Space" && modalStart.classList.contains("hidden") && modalUpgrades.classList.contains("hidden") && modalDeck.classList.contains("hidden") && modalMilestone.classList.contains("hidden") && modalTrialEvent.classList.contains("hidden") && modalGameOver.classList.contains("hidden")) {
@@ -1808,7 +1826,25 @@
     }
   });
 
-  window.addEventListener("resize", () => { board.resize(); battle.resize(); gravityBag.resize(); });
+  // v6.6 Pixel-Perfect Canvas & PhaserFX Sync via ResizeObserver (handles orientation & battle expand!)
+  let resizeRaf = 0;
+  function scheduleAllResizes() {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      board.resize();
+      battle.resize();
+      gravityBag.resize();
+    });
+  }
+  window.addEventListener("resize", scheduleAllResizes);
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(scheduleAllResizes);
+    ["battle-pane", "board-canvas-wrap", "gravity-bag-wrap"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) ro.observe(el);
+    });
+  }
 
   let lastTs = performance.now();
   function loop(ts) {
