@@ -15,6 +15,7 @@ class GravityBagEngine {
     this.height = 132;
     this.time = 0;
     this.hoveredUid = null;
+    this.sellChuteHighlight = false;
     this.pendingDrops = []; // staggered drop queue { delay, def, free }
     this.maxCapacity = 14;
 
@@ -25,7 +26,7 @@ class GravityBagEngine {
   resize() {
     if (!this.canvas || !this.canvas.parentElement) return;
     const rect = this.canvas.parentElement.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(220, Math.floor(rect.width));
     const h = Math.max(118, Math.floor(rect.height));
     this.width = w;
@@ -175,7 +176,7 @@ class GravityBagEngine {
         return;
       }
       if (this.callbacks.onGrab) {
-        this.callbacks.onGrab(hit, e.clientX, e.clientY);
+        this.callbacks.onGrab(hit, e.clientX, e.clientY, e.pointerType === "touch");
       }
     });
 
@@ -343,22 +344,23 @@ class GravityBagEngine {
       ctx.restore();
     }
 
-    // Bottom-right Coin Sell Chute (right-click or drop to sell!)
+    // Bottom-right Coin Sell Chute (right-click OR drag-and-drop to sell!)
+    const chuteHot = Boolean(this.sellChuteHighlight);
     ctx.save();
-    ctx.fillStyle = "rgba(122, 75, 6, 0.14)";
-    ctx.strokeStyle = "rgba(173, 114, 24, 0.65)";
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([4, 3]);
+    ctx.fillStyle = chuteHot ? "rgba(255, 217, 90, 0.45)" : "rgba(122, 75, 6, 0.14)";
+    ctx.strokeStyle = chuteHot ? "#e68a00" : "rgba(173, 114, 24, 0.65)";
+    ctx.lineWidth = chuteHot ? 2.8 : 1.8;
+    ctx.setLineDash(chuteHot ? [] : [4, 3]);
     ctx.beginPath();
-    ctx.roundRect(w - 56, h - 42, 50, 36, 9);
+    ctx.roundRect(w - (chuteHot ? 62 : 56), h - (chuteHot ? 46 : 42), chuteHot ? 56 : 50, chuteHot ? 40 : 36, 10);
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#7a4b06";
-    ctx.font = "800 11px sans-serif";
+    ctx.fillStyle = chuteHot ? "#5c2e00" : "#7a4b06";
+    ctx.font = chuteHot ? "900 12px sans-serif" : "800 11px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("💰回收", w - 31, h - 24);
+    ctx.fillText(chuteHot ? "💰放手賣" : "💰回收", w - (chuteHot ? 34 : 31), h - (chuteHot ? 26 : 24));
     ctx.restore();
 
     // Empty pouch subtle visual hint

@@ -2,7 +2,11 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#6f4b32" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
   <title>史萊姆拼圖防衛戰 — 軟物質物理版 (Game-Lab-6)</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -12,26 +16,29 @@
     <header id="top-bar">
       <div class="brand-group">
         <span class="brand-badge">SLIME</span>
-        <h1>史萊姆拼圖防衛戰 <small>v4.0</small></h1>
+        <h1>史萊姆拼圖防衛戰 <small>v4.5</small></h1>
       </div>
 
       <div class="status-pills">
         <div class="pill pill-wave" id="wave-indicator">🌿 1 / 8</div>
         <div class="pill pill-core" id="core-indicator" title="目前主角與核心">🧢 🔥</div>
-        <div class="pill pill-gold" id="gold-indicator">💰 12</div>
+        <div class="pill pill-gold" id="gold-indicator">💰 8</div>
         <div class="pill pill-crystal" id="crystal-indicator">💎 0</div>
       </div>
 
-      <div class="top-actions">
-        <button id="btn-codex" class="btn btn-codex" title="開啟《史萊姆編年史》圖鑑與數值百科 (W)">📖</button>
-        <button id="btn-deck" class="btn btn-soft" title="卡池抽包解鎖與卡牌升級">🃏</button>
+      <div class="top-actions" id="top-actions">
         <button id="btn-speed" class="btn btn-soft" title="切換戰鬥速度 (1x / 2x / 4x)">1x</button>
-        <button id="btn-ai-toggle" class="btn btn-ai" title="開啟/關閉 AI 自動玩">🤖</button>
-        <button id="btn-debug-toggle" class="btn btn-soft" title="開啟/關閉 Debug 面板">🛠</button>
-        <button id="btn-bgm" class="btn btn-soft" title="開關繪本背景音樂">🎵</button>
-        <button id="btn-mute" class="btn btn-soft" title="開關全部聲音">🔊</button>
-        <button id="btn-upgrades" class="btn btn-warm" title="星象天賦樹">🌳</button>
-        <button id="btn-restart" class="btn btn-soft" title="返回開局祭壇">↺</button>
+        <button id="btn-codex" class="btn btn-codex" title="開啟《史萊姆編年史》圖鑑與數值百科 (W)">📖</button>
+        <button id="btn-mobile-menu" class="btn btn-warm mobile-only-btn" title="展開更多功能">☰</button>
+        <div id="top-secondary-actions" class="top-secondary-actions">
+          <button id="btn-deck" class="btn btn-soft" title="卡池抽包解鎖與卡牌升級">🃏</button>
+          <button id="btn-upgrades" class="btn btn-warm" title="星象天賦樹">🌳</button>
+          <button id="btn-bgm" class="btn btn-soft" title="開關繪本背景音樂">🎵</button>
+          <button id="btn-mute" class="btn btn-soft" title="開關全部聲音">🔊</button>
+          <button id="btn-ai-toggle" class="btn btn-ai" title="開啟/關閉 AI 自動玩">🤖</button>
+          <button id="btn-debug-toggle" class="btn btn-soft" title="開啟/關閉 Debug 面板">🛠</button>
+          <button id="btn-restart" class="btn btn-soft" title="返回開局祭壇">↺</button>
+        </div>
       </div>
     </header>
 
@@ -79,6 +86,7 @@
 
           <div id="board-canvas-wrap" class="board-canvas-wrap">
             <canvas id="board-canvas"></canvas>
+            <button id="btn-touch-morph" type="button" class="touch-morph-fab hidden" title="切換史萊姆變形">⟳</button>
             <div id="synthesis-bar" class="hidden">
               <span id="synthesis-text">✨ 可合成進化</span>
               <button id="btn-synthesize" class="btn btn-gold btn-mini">合成 (3💰) ✨</button>
@@ -105,8 +113,20 @@
       </section>
     </main>
 
-    <!-- 浮動工具提示 -->
+    <!-- 浮動工具提示（桌機 Hover）與手機輕點迷你資訊卡 -->
     <div id="tooltip" class="tooltip hidden"></div>
+    <div id="mobile-mini-sheet" class="mobile-mini-sheet hidden">
+      <div class="mini-sheet-info">
+        <strong id="mini-sheet-name">史萊姆</strong>
+        <div id="mini-sheet-chips" class="mini-sheet-chips"></div>
+      </div>
+      <div class="mini-sheet-actions">
+        <button id="mini-btn-morph" type="button" class="btn btn-soft btn-mini">⟳</button>
+        <button id="mini-btn-spit" type="button" class="btn btn-soft btn-mini hidden">🫧</button>
+        <button id="mini-btn-sell" type="button" class="btn btn-danger btn-mini">💰</button>
+        <button id="mini-btn-close" type="button" class="btn btn-soft btn-mini">✕</button>
+      </div>
+    </div>
 
     <!-- 開局祭壇彈窗：模式、主角、永久裝備、核心 -->
     <div id="modal-start" class="modal-backdrop">
