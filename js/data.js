@@ -820,13 +820,13 @@ window.GAME_DATA = {
   ],
 
   ENEMIES: {
-    goblin: { name: "草叢哥布林", hp: 48, speed: 55, dmg: 9, radius: 15, color: "#589e52", accent: "#c9e67c", ranged: false },
-    bat: { name: "夜羽小蝠", hp: 34, speed: 94, dmg: 8, radius: 13, color: "#4d4559", accent: "#f2d679", ranged: false },
-    knight: { name: "圓盔騎士", hp: 125, speed: 40, dmg: 16, radius: 18, color: "#6889b0", accent: "#e4edf5", ranged: false },
-    mage: { name: "紫帽術士", hp: 74, speed: 46, dmg: 14, radius: 15, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 205 },
-    golem: { name: "遺跡巨像", hp: 340, speed: 28, dmg: 26, radius: 26, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
-    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 1850, speed: 26, dmg: 26, radius: 42, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 235, isBoss: true, elite: true },
-    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 2600, speed: 28, dmg: 28, radius: 44, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 250, isBoss: true, elite: true, isFrostBoss: true }
+    goblin: { name: "草叢哥布林", hp: 48, speed: 55, dmg: 9, radius: 15, mass: 1.0, restitution: 0.68, drag: 4.4, color: "#589e52", accent: "#c9e67c", ranged: false },
+    bat: { name: "夜羽小蝠", hp: 34, speed: 94, dmg: 8, radius: 13, mass: 0.75, restitution: 0.76, drag: 4.0, color: "#4d4559", accent: "#f2d679", ranged: false },
+    knight: { name: "圓盔騎士", hp: 125, speed: 40, dmg: 16, radius: 18, mass: 2.2, restitution: 0.48, drag: 5.0, color: "#6889b0", accent: "#e4edf5", ranged: false },
+    mage: { name: "紫帽術士", hp: 74, speed: 46, dmg: 14, radius: 15, mass: 1.15, restitution: 0.62, drag: 4.5, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 205 },
+    golem: { name: "遺跡巨像", hp: 340, speed: 28, dmg: 26, radius: 26, mass: 4.2, restitution: 0.34, drag: 5.8, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
+    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 1850, speed: 26, dmg: 26, radius: 42, mass: 14.0, restitution: 0.22, drag: 6.2, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 235, isBoss: true, elite: true },
+    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 2600, speed: 28, dmg: 28, radius: 44, mass: 15.0, restitution: 0.22, drag: 6.2, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 250, isBoss: true, elite: true, isFrostBoss: true }
   },
 
   // 局外永久星象天賦樹
