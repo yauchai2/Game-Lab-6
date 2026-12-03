@@ -1,11 +1,60 @@
-// Game Data v2.0 — Soft-Body Slime Physics Engine
-// Volume-based Squish-to-Fit Slimes, Rigidity Materials (Pudding / Jelly / Rigid Metal),
-// Transparent Swallowing Items, Surgery Consumables (Jelly Knife / Fusion Capsule),
-// 4 Protagonist Classes, 3 Cores, 8 Waves & Constellation Talent Tree
+// Game Data v3.0 — Soft-Body Slime Physics + Morph Gems + Empty-Space Archetype +
+// Hero Equipment + Card Pool & Leveling + 4 Progressive Modes + 12 Waves & Risk/Reward Events
 
 window.GAME_DATA = {
   GRID_COLS: 7,
   GRID_ROWS: 6,
+
+  // 3 階難度選擇（預設「困難」提供高壓戰術挑戰）
+  DIFFICULTIES: [
+    { id: "normal", name: "普通", icon: "🌿", hpMult: 1.0, dmgMult: 1.0, spdMult: 1.0, crystalMult: 1.0, desc: "標準魔物成長曲線" },
+    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.35, dmgMult: 1.25, spdMult: 1.1, crystalMult: 1.35, desc: "敵血 +35%、敵攻 +25%、結晶 ×1.35" },
+    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.75, dmgMult: 1.5, spdMult: 1.18, crystalMult: 1.85, desc: "敵血 +75%、敵攻 +50%、結晶 ×1.85" }
+  ],
+
+  // 4 種隨進度開放的遊戲模式（不同勝負規則）
+  MODES: [
+    {
+      id: "standard",
+      name: "標準冒險",
+      icon: "🌿",
+      maxWaves: 8,
+      crystalMult: 1.0,
+      unlockText: "初始開放",
+      isUnlocked: () => true,
+      desc: "通關 8 波並擊敗熔岩魔龍「赤鱗」即獲勝；英雄生命歸零則戰敗。"
+    },
+    {
+      id: "defense",
+      name: "防線守護",
+      icon: "🏰",
+      maxWaves: 8,
+      crystalMult: 1.25,
+      unlockText: "通關第 3 波或完成 1 場解鎖",
+      isUnlocked: (prog) => (prog.bestWave || 0) >= 3 || (prog.runsCompleted || 0) >= 1,
+      desc: "戰場中央出現「史萊姆聖樹基地」(160 HP)；魔物將衝擊基地，基地或英雄任一歸零即算戰敗！結晶獎勵 +25%。"
+    },
+    {
+      id: "time_attack",
+      name: "限時討伐",
+      icon: "⏱️",
+      maxWaves: 8,
+      crystalMult: 1.4,
+      unlockText: "通關第 6 波或通關標準模式解鎖",
+      isUnlocked: (prog) => (prog.bestWave || 0) >= 6 || (prog.victories || 0) >= 1,
+      desc: "每波限時 38 秒（Boss 波 65 秒）內全滅魔物，超時未清場即算戰敗！結晶獎勵 +40%。"
+    },
+    {
+      id: "endless",
+      name: "無盡深淵 (12波)",
+      icon: "🐉",
+      maxWaves: 12,
+      crystalMult: 1.65,
+      unlockText: "首次擊敗第 8 波赤鱗魔龍解鎖",
+      isUnlocked: (prog) => (prog.victories || 0) >= 1,
+      desc: "延伸至 12 波！迎接第 10 波「極寒冰龍·霜牙」與第 12 波「雙龍審判」！結晶獎勵 +65%。"
+    }
+  ],
 
   // 4 位可選繪本主角
   HEROES: [
@@ -17,7 +66,7 @@ window.GAME_DATA = {
       color: "#56a06e",
       tunic: "#4da2e8",
       boardRule: "透明史萊姆吞噬武器或裝備後，額外獲得 +20% 附魔傷害。",
-      battleRule: "吞噬同步：史萊姆肚內吞了劍或弓，主角即獲得對應元素武器！",
+      battleRule: "吞噬同步：史萊姆肚內吞了劍，主角即獲得對應元素附魔劍！",
       starterItem: "item_sword"
     },
     {
@@ -27,8 +76,8 @@ window.GAME_DATA = {
       icon: "🫧",
       color: "#5cb8e4",
       tunic: "#e88b5a",
-      boardRule: "擴張容器多送 1 格；全體史萊姆震動傳導充能額外 +25%。",
-      battleRule: "每 6 秒吹果凍口哨令全場史萊姆暴走加速；每隻史萊姆分擔 8% 傷害。",
+      boardRule: "擴張容器多送 1 格；全體史萊姆震動傳導充能額外 +25%、史萊姆最大生命 +25%。",
+      battleRule: "每 6 秒吹果凍口哨令全場史萊姆暴走加速並回復 15% 生命；每隻史萊姆分擔 8% 傷害。",
       starterItem: "slime_pudding"
     },
     {
@@ -66,7 +115,7 @@ window.GAME_DATA = {
       accent: "#ffd166",
       oddsLabel: "大體積＋火系 +45%",
       oddsPct: 80,
-      desc: "4 格大史萊姆與火系出現率大增，壓力傷害倍率額外 +20%。開局附贈 4 格火球史萊姆（試著硬塞成 1×4 變火柱！）。",
+      desc: "4 格大史萊姆與火系出現率大增，壓力傷害倍率額外 +20%。開局附贈 4 格赤焰史萊姆。",
       bias: { element: "fire", weightBonus: 1.65 },
       starterItem: "slime_fire_4",
       pressureDmgBonus: 0.2
@@ -92,14 +141,120 @@ window.GAME_DATA = {
       icon: "💎",
       color: "#55a9df",
       accent: "#dff6ff",
-      oddsLabel: "冰雷與可吞裝備 +45%",
+      oddsLabel: "冰雷與質變寶石 +45%",
       oddsPct: 76,
-      desc: "冰、雷、酸液史萊姆與可吞噬裝備出現率大增。開局附贈 4 格冰霜史萊姆（可直接把裝備拖進肚裡吞噬！）。",
+      desc: "冰、雷、質變輔助寶石與可吞裝備出現率大增。開局附贈 4 格寒晶史萊姆。",
       bias: { element: "frost", weightBonus: 1.6 },
       starterItem: "slime_frost_4",
       frostSlowBonus: 0.15
     }
   ],
+
+  // 主角永久裝備池（完成一場即可獲得，於開局祭壇穿戴，重複獲得自動強化等級！）
+  HERO_EQUIPMENT: {
+    eq_dew_blade: {
+      id: "eq_dew_blade",
+      name: "晨露短劍",
+      slot: "weapon",
+      slotLabel: "武器",
+      icon: "🗡️",
+      rarity: "common",
+      atk: 8,
+      crit: 0.05,
+      desc: "主角基礎攻擊 +8、全隊暴擊 +5%（每級額外 +3 攻擊）。"
+    },
+    eq_magma_axe: {
+      id: "eq_magma_axe",
+      name: "熔火戰斧",
+      slot: "weapon",
+      slotLabel: "武器",
+      icon: "🪓",
+      rarity: "rare",
+      atk: 14,
+      pressureBonus: 0.12,
+      desc: "主角攻擊 +14、全體史萊姆壓力傷害 +12%（每級額外 +4 攻擊）。"
+    },
+    eq_thunder_staff: {
+      id: "eq_thunder_staff",
+      name: "雷鳴法杖",
+      slot: "weapon",
+      slotLabel: "武器",
+      icon: "⚡",
+      rarity: "epic",
+      atk: 10,
+      slimeDmgPct: 0.15,
+      desc: "主角攻擊 +10、全體史萊姆技能傷害 +15%（每級額外 +5% 史萊姆傷害）。"
+    },
+    eq_oak_vest: {
+      id: "eq_oak_vest",
+      name: "橡木輕甲",
+      slot: "armor",
+      slotLabel: "護甲",
+      icon: "🦺",
+      rarity: "common",
+      maxHp: 28,
+      startShield: 12,
+      desc: "英雄最大生命 +28、每波開戰護盾 +12（每級額外 +10 生命）。"
+    },
+    eq_mercury_plate: {
+      id: "eq_mercury_plate",
+      name: "水銀板甲",
+      slot: "armor",
+      slotLabel: "護甲",
+      icon: "🛡️",
+      rarity: "rare",
+      maxHp: 35,
+      startShield: 24,
+      reflectBonus: true,
+      desc: "英雄生命 +35、開戰護盾 +24，並賦予 35% 敵方彈幕反彈能力！"
+    },
+    eq_jelly_cloak: {
+      id: "eq_jelly_cloak",
+      name: "Q彈果凍斗篷",
+      slot: "armor",
+      slotLabel: "護甲",
+      icon: "🧥",
+      rarity: "epic",
+      maxHp: 24,
+      slimeHpPct: 0.35,
+      agilityBonus: 0.12,
+      desc: "全體史萊姆同伴最大生命 +35%、英雄與史萊姆移速 +12%！"
+    },
+    eq_lucky_watch: {
+      id: "eq_lucky_watch",
+      name: "幸運懷錶",
+      slot: "trinket",
+      slotLabel: "飾品",
+      icon: "⏱️",
+      rarity: "common",
+      startGold: 4,
+      freeReroll: 1,
+      desc: "每局初始金幣 +4、每波免費抽獎重抽 +1。"
+    },
+    eq_resonance_bell: {
+      id: "eq_resonance_bell",
+      name: "共鳴銀鈴",
+      slot: "trinket",
+      slotLabel: "飾品",
+      icon: "🔔",
+      rarity: "rare",
+      impulseBoost: 0.22,
+      slimeHpPct: 0.2,
+      desc: "棋盤共振傳導充能 +22%、全體史萊姆最大生命 +20%。"
+    },
+    eq_pressure_badge: {
+      id: "eq_pressure_badge",
+      name: "高壓計徽章",
+      slot: "trinket",
+      slotLabel: "飾品",
+      icon: "🎖️",
+      rarity: "epic",
+      pressureBonus: 0.2,
+      slimeDmgPct: 0.12,
+      startGold: 3,
+      desc: "壓力傷害 +20%、全體史萊姆傷害 +12%、初始金幣 +3。"
+    }
+  },
 
   // 背包容器
   CONTAINERS: [
@@ -125,7 +280,7 @@ window.GAME_DATA = {
       color: "#76a85c",
       tileTint: "rgba(130, 196, 94, 0.28)",
       cells: [[0, 0], [1, 0]],
-      desc: "解鎖 2 格。格內每有 1 件史萊姆或食物，英雄最大生命 +18。"
+      desc: "解鎖 2 格。格內每有 1 件史萊姆或食物，英雄最大生命 +18、史萊姆生命 +20。"
     },
     {
       id: "bag_pressure",
@@ -141,15 +296,17 @@ window.GAME_DATA = {
     }
   ],
 
-  // 全部軟物質史萊姆、硬質可吞噬裝備與外科手術耗材
+  // 全部軟物質史萊姆、質變輔助寶石、留白空格流、硬質可吞裝備與手術耗材
+  // lockable: true 的卡片需在「🃏 卡池與強化」抽卡包解鎖進商店卡池！
   ITEMS: {
-    // === 軟物質主動史萊姆（支援體積硬塞變形＋共振後座力＋透明吞噬！） ===
+    // === 軟物質主動史萊姆 ===
     slime_fire_4: {
       id: "slime_fire_4",
       name: "赤焰史萊姆 (4格)",
       category: "active",
       isSlime: true,
       volume: 4,
+      baseHp: 95,
       baseRigidity: "jelly",
       element: "fire",
       rarity: "common",
@@ -161,7 +318,7 @@ window.GAME_DATA = {
       damage: 24,
       projectiles: 1,
       aoe: 46,
-      desc: "【4格軟史萊姆·升溫】2×2 射爆裂火球｜硬塞 1×4 變高壓噴火柱｜L 型變追蹤火蛇｜T/Z 型變 360° 爆漿！會加熱相鄰史萊姆使其變軟。"
+      desc: "【4格軟史萊姆·升溫】2×2 爆裂火球｜1×4 噴火柱｜L 型追蹤火蛇｜T/Z 360° 爆漿！會加熱相鄰史萊姆使其變軟。"
     },
     slime_frost_4: {
       id: "slime_frost_4",
@@ -169,6 +326,7 @@ window.GAME_DATA = {
       category: "active",
       isSlime: true,
       volume: 4,
+      baseHp: 105,
       baseRigidity: "jelly",
       element: "frost",
       rarity: "common",
@@ -189,6 +347,7 @@ window.GAME_DATA = {
       category: "active",
       isSlime: true,
       volume: 4,
+      baseHp: 90,
       baseRigidity: "jelly",
       element: "leaf",
       rarity: "rare",
@@ -208,10 +367,12 @@ window.GAME_DATA = {
       category: "active",
       isSlime: true,
       volume: 4,
+      baseHp: 100,
       baseRigidity: "jelly",
       element: "arcane",
       rarity: "rare",
       price: 6,
+      lockable: true,
       color: "#805ed6",
       accent: "#e4d4ff",
       cells: [[0, 0], [1, 0], [0, 1], [1, 1]],
@@ -219,7 +380,7 @@ window.GAME_DATA = {
       damage: 26,
       projectiles: 1,
       aoe: 92,
-      desc: "【4格軟史萊姆】2×2 張開聚怪黑洞｜1×4 重力穿透光束｜L 型引力追蹤球｜T/Z 360° 震飛爆破！"
+      desc: "【4格軟史萊姆·卡池解鎖】2×2 張開聚怪黑洞｜1×4 重力穿透光束｜L 型引力追蹤球｜T/Z 360° 震飛爆破！"
     },
     slime_orbit_2: {
       id: "slime_orbit_2",
@@ -227,6 +388,7 @@ window.GAME_DATA = {
       category: "active",
       isSlime: true,
       volume: 2,
+      baseHp: 98,
       baseRigidity: "jelly",
       element: "wind",
       rarity: "common",
@@ -237,7 +399,7 @@ window.GAME_DATA = {
       cooldown: 1.9,
       damage: 16,
       projectiles: 2,
-      desc: "【2格軟史萊姆】召喚發光果凍刀陣繞住主角高速旋轉，每次轉滿一圈向後座力方向撞擊傳導震動！"
+      desc: "【2格軟史萊姆】召喚發光果凍刀陣繞住主角高速旋轉，並持續向後座力方向撞擊傳導震動！"
     },
     slime_pinball_2: {
       id: "slime_pinball_2",
@@ -245,6 +407,7 @@ window.GAME_DATA = {
       category: "active",
       isSlime: true,
       volume: 2,
+      baseHp: 94,
       baseRigidity: "jelly",
       element: "volt",
       rarity: "common",
@@ -264,6 +427,7 @@ window.GAME_DATA = {
       category: "active",
       isSlime: true,
       volume: 2,
+      baseHp: 85,
       baseRigidity: "jelly",
       element: "leaf",
       rarity: "common",
@@ -275,7 +439,7 @@ window.GAME_DATA = {
       damage: 12,
       heal: 13,
       projectiles: 1,
-      desc: "【2格軟史萊姆】攻擊同時治療主角，可吞噬 1 格飯糰或辣椒強化回血與震動！"
+      desc: "【2格軟史萊姆】攻擊同時治療主角與受傷史萊姆同伴，可吞噬飯糰強化回血！"
     },
     slime_volt_1: {
       id: "slime_volt_1",
@@ -283,6 +447,7 @@ window.GAME_DATA = {
       category: "active",
       isSlime: true,
       volume: 1,
+      baseHp: 74,
       baseRigidity: "jelly",
       element: "volt",
       rarity: "common",
@@ -296,8 +461,30 @@ window.GAME_DATA = {
       chains: 3,
       desc: "【1格靈巧史萊姆】填縫神器！高頻連鎖閃電並向後座力方向敲擊鄰居啟動震動鏈。"
     },
+    slime_cloud_2: {
+      id: "slime_cloud_2",
+      name: "雲朵留白史萊姆 (2格)",
+      category: "active",
+      isSlime: true,
+      volume: 2,
+      baseHp: 80,
+      baseRigidity: "jelly",
+      element: "wind",
+      rarity: "rare",
+      price: 5,
+      lockable: true,
+      emptySpaceScaling: true,
+      color: "#9fd4f5",
+      accent: "#ffffff",
+      cells: [[0, 0], [1, 0]],
+      cooldown: 2.1,
+      damage: 16,
+      projectiles: 1,
+      aoe: 48,
+      desc: "【留白空格流·卡池解鎖】棋盤每有 1 個「已解鎖的空白格子」，傷害 +10%、爆破範圍 +4！盤面越留白越毀天滅地！"
+    },
 
-    // === 共振彈床核心材質史萊姆（布丁放大器 / 金屬反彈壁 / 泡泡蓄能） ===
+    // === 共振彈床核心材質史萊姆 ===
     slime_pudding: {
       id: "slime_pudding",
       name: "超軟布丁史萊姆",
@@ -311,7 +498,7 @@ window.GAME_DATA = {
       color: "#f7d070",
       accent: "#fff7d6",
       cells: [[0, 0], [1, 0]],
-      desc: "【超軟材質·震動放大器】任何震動傳經過佢，會被放大 1.6 倍向四面八方「Duang」彈射出去！極致共振引擎核心。"
+      desc: "【超軟材質·震動放大器】任何震動傳經過時，向四面八方「Duang」擴散並放大充能！"
     },
     slime_metal: {
       id: "slime_metal",
@@ -327,7 +514,7 @@ window.GAME_DATA = {
       color: "#8f9aa8",
       accent: "#e3ebf5",
       cells: [[0, 0]],
-      desc: "【剛性反彈壁·施壓】不會被壓扁！擋住震動並 180° 反彈 1.4 倍震動回去＋每次被撞給主角 +6 護盾；還會夾壓相鄰史萊姆推高壓力！"
+      desc: "【剛性反彈壁·施壓】180° 反彈震動＋每次被撞給主角 +5 護盾；同時夾壓相鄰史萊姆推高壓力！"
     },
     slime_bubble: {
       id: "slime_bubble",
@@ -343,10 +530,99 @@ window.GAME_DATA = {
       color: "#d48cff",
       accent: "#f7e6ff",
       cells: [[0, 0]],
-      desc: "【震動蓄能】每吸收 4 次震動撞擊，自動爆出全場紫色衝擊波並治療主角 10 點生命！"
+      desc: "【震動蓄能】每吸收 4 次震動撞擊，爆發全場紫色衝擊波並治療主角與史萊姆同伴 10 點生命！"
     },
 
-    // === 硬質可吞噬裝備（可直接拖進透明史萊姆肚裡搖晃附魔，或單獨擺放施壓！） ===
+    // === 「質變型」輔助寶石（不只是加數值，而是直接改寫相鄰／吞噬史萊姆的技能形態！） ===
+    gem_split: {
+      id: "gem_split",
+      name: "分裂稜鏡寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "split",
+      volume: 1,
+      element: "arcane",
+      rarity: "rare",
+      price: 5,
+      color: "#ff7eb3",
+      accent: "#ffe3f0",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·可吞噬】令相鄰（或吞噬它的）主動史萊姆技能質變為「扇形多重分裂」：投射物 +2、光柱分裂為雙叉雷射！"
+    },
+    gem_orbit_morph: {
+      id: "gem_orbit_morph",
+      name: "星環改寫寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "orbit",
+      volume: 1,
+      element: "wind",
+      rarity: "rare",
+      price: 5,
+      color: "#43d9bd",
+      accent: "#d4fff5",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·可吞噬】改寫相鄰（或吞噬它的）主動史萊姆形態：額外召喚 2 顆對應元素護體星環繞行英雄自動切割魔物！"
+    },
+    gem_nova_morph: {
+      id: "gem_nova_morph",
+      name: "新星爆裂寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "nova",
+      volume: 1,
+      element: "fire",
+      rarity: "rare",
+      price: 5,
+      lockable: true,
+      color: "#ff8c42",
+      accent: "#ffe6b8",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·卡池解鎖】改寫相鄰（或吞噬它的）主動史萊姆：每次施法額外在目標處引爆 360° 十二向元素新星彈幕！"
+    },
+    gem_bounce_morph: {
+      id: "gem_bounce_morph",
+      name: "彈射橡膠寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "bounce",
+      volume: 1,
+      element: "volt",
+      rarity: "rare",
+      price: 5,
+      lockable: true,
+      color: "#f7d147",
+      accent: "#fff7c2",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·卡池解鎖】改寫相鄰（或吞噬它的）主動史萊姆：所有投射物獲得 +4 次敵人與邊界高速彈射能力！"
+    },
+
+    // === 硬質可吞噬裝備 & 留白空格流 ===
+    item_wind_chime: {
+      id: "item_wind_chime",
+      name: "留白風鈴",
+      category: "item",
+      isHard: true,
+      swallowable: false,
+      isEmptyRelic: true,
+      volume: 1,
+      subType: "relic",
+      element: "wind",
+      rarity: "rare",
+      price: 5,
+      color: "#7ad6b0",
+      accent: "#e3fff3",
+      cells: [[0, 0]],
+      desc: "【留白空格流】周圍 8 格每有 1 個「已解鎖空白格」，令同行與同列所有史萊姆獲得 +14% 傷害與 +8% 充能速度！"
+    },
     item_sword: {
       id: "item_sword",
       name: "勇者木劍",
@@ -378,7 +654,7 @@ window.GAME_DATA = {
       color: "#d4a442",
       accent: "#fff1bd",
       cells: [[0, 0]],
-      desc: "【可吞噬 1 格】拖進史萊姆肚內零佔格！史萊姆開火時額外向左右噴出雙向震動脈衝，加速全盤！"
+      desc: "【可吞噬 1 格】拖進史萊姆肚內零佔格！史萊姆開火時額外向側邊噴出雙向震動脈衝，加速全盤！"
     },
     item_onigiri: {
       id: "item_onigiri",
@@ -396,7 +672,7 @@ window.GAME_DATA = {
       cells: [[0, 0]],
       foodHeal: 8,
       foodCooldown: 3.8,
-      desc: "【可吞噬 1 格】單獨放定時回血；拖進史萊姆肚內變「飽肚狀態」，該史萊姆每次出招額外回血 +7！"
+      desc: "【可吞噬 1 格】單獨放定時治療英雄與史萊姆；拖進史萊姆肚內變「飽肚狀態」，每次出招額外回血 +7！"
     },
     item_chili: {
       id: "item_chili",
@@ -451,7 +727,7 @@ window.GAME_DATA = {
       desc: "【硬質施壓牆】開戰給 30 護盾並反彈 35% 敵方彈幕；擺在史萊姆旁邊可強力夾壓推高壓力值！"
     },
 
-    // === 外科手術稀有耗材（直接拖到棋盤史萊姆身上使用！） ===
+    // === 外科手術稀有耗材 ===
     tool_knife: {
       id: "tool_knife",
       name: "果凍切刀",
@@ -474,42 +750,258 @@ window.GAME_DATA = {
       color: "#f285c8",
       accent: "#fff0fa",
       cells: [[0, 0]],
-      desc: "【手術耗材】拖到有相鄰史萊姆的目標身上，將兩隻搓合成「雙色漸層混種史萊姆」（最高 4 格、解鎖長條光柱與雙格吞噬）！"
+      desc: "【手術耗材】拖到有相鄰史萊姆的目標身上，將兩隻搓合成「雙色漸層混種史萊姆」或觸發專屬配方進化！"
     }
   },
 
-  // 8 波次設計
+  // 12 波次設計（標準／防線／限時打 1~8 波；無盡深淵打滿 1~12 波！）
   WAVES: [
     { wave: 1, title: "第 1 波 · 草原初遇", type: "normal", reward: 7, enemies: [{ kind: "goblin", count: 6, interval: 1.3 }] },
-    { wave: 2, title: "第 2 波 · 丘陵巡邏隊", type: "normal", reward: 8, enemies: [{ kind: "goblin", count: 7, interval: 1.1 }, { kind: "bat", count: 5, interval: 1.35 }] },
-    { wave: 3, title: "審判波次 · 疾風突襲", type: "trial", reward: 11, enemies: [{ kind: "bat", count: 13, interval: 0.52 }, { kind: "goblin", count: 7, interval: 0.85 }] },
-    { wave: 4, title: "第 4 波 · 鐵甲先鋒", type: "normal", reward: 9, enemies: [{ kind: "knight", count: 5, interval: 1.55 }, { kind: "goblin", count: 7, interval: 0.95 }] },
+    { wave: 2, title: "第 2 波 · 丘陵巡邏隊", type: "normal", reward: 8, milestone: true, enemies: [{ kind: "goblin", count: 7, interval: 1.1 }, { kind: "bat", count: 5, interval: 1.35 }] },
+    { wave: 3, title: "審判波次 · 疾風突襲", type: "trial", reward: 11, trialEvent: true, enemies: [{ kind: "bat", count: 13, interval: 0.52 }, { kind: "goblin", count: 7, interval: 0.85 }] },
+    { wave: 4, title: "第 4 波 · 鐵甲先鋒", type: "normal", reward: 9, milestone: true, enemies: [{ kind: "knight", count: 5, interval: 1.55 }, { kind: "goblin", count: 7, interval: 0.95 }] },
     { wave: 5, title: "第 5 波 · 幽暗法陣", type: "normal", reward: 10, enemies: [{ kind: "mage", count: 6, interval: 1.4 }, { kind: "knight", count: 5, interval: 1.45 }] },
-    { wave: 6, title: "審判波次 · 雙子巨像", type: "trial", reward: 13, enemies: [{ kind: "golem", count: 2, interval: 3.4 }, { kind: "mage", count: 6, interval: 1.05 }, { kind: "bat", count: 8, interval: 0.7 }] },
+    { wave: 6, title: "審判波次 · 雙子巨像", type: "trial", reward: 13, milestone: true, trialEvent: true, enemies: [{ kind: "golem", count: 2, interval: 3.4 }, { kind: "mage", count: 6, interval: 1.05 }, { kind: "bat", count: 8, interval: 0.7 }] },
     { wave: 7, title: "第 7 波 · 龍衛前哨", type: "normal", reward: 12, enemies: [{ kind: "knight", count: 7, interval: 1.1 }, { kind: "mage", count: 6, interval: 1.15 }, { kind: "golem", count: 2, interval: 3.8 }] },
-    { wave: 8, title: "BOSS 戰 · 熔岩魔龍「赤鱗」", type: "boss", reward: 22, enemies: [{ kind: "boss_dragon", count: 1, interval: 1.0 }, { kind: "bat", count: 9, interval: 1.7 }, { kind: "goblin", count: 7, interval: 2.0 }] }
+    { wave: 8, title: "BOSS 戰 · 熔岩魔龍「赤鱗」", type: "boss", reward: 22, trialEvent: true, enemies: [{ kind: "boss_dragon", count: 1, interval: 1.0 }, { kind: "bat", count: 9, interval: 1.7 }, { kind: "goblin", count: 7, interval: 2.0 }] },
+    { wave: 9, title: "深淵第 9 波 · 寒霜先遣", type: "normal", reward: 15, milestone: true, enemies: [{ kind: "knight", count: 8, interval: 0.95 }, { kind: "mage", count: 8, interval: 1.0 }, { kind: "golem", count: 3, interval: 2.9 }] },
+    { wave: 10, title: "深淵 BOSS · 極寒冰龍「霜牙」", type: "boss", reward: 26, trialEvent: true, enemies: [{ kind: "boss_frost_dragon", count: 1, interval: 1.0 }, { kind: "mage", count: 8, interval: 1.4 }, { kind: "knight", count: 6, interval: 1.6 }] },
+    { wave: 11, title: "深淵第 11 波 · 巨像軍團", type: "trial", reward: 20, milestone: true, enemies: [{ kind: "golem", count: 5, interval: 2.2 }, { kind: "bat", count: 16, interval: 0.45 }, { kind: "mage", count: 8, interval: 1.1 }] },
+    { wave: 12, title: "終極 BOSS · 冰火雙龍審判", type: "boss", reward: 40, trialEvent: true, enemies: [{ kind: "boss_dragon", count: 1, interval: 0.8 }, { kind: "boss_frost_dragon", count: 1, interval: 4.5 }, { kind: "knight", count: 8, interval: 1.5 }] }
+  ],
+
+  // 審判波前「風險與回報」二選一詞綴事件
+  TRIAL_EVENTS: [
+    {
+      id: "ev_pressure_surge",
+      title: "審判祭壇 · 高壓狂潮契約",
+      desc: "審判魔物即將湧現！選擇承擔更高風險以換取巨額回報，或選擇穩健祝福。",
+      risk: {
+        label: "🔥 高壓狂潮（高風險高回報）",
+        effectText: "本波敵人移速 +25%、血量 +20%；換取全體史萊姆傷害 +35% 且通關額外 +10 金幣！",
+        enemySpeedMult: 1.25, enemyHpMult: 1.2, slimeDmgBonus: 0.35, bonusGold: 10
+      },
+      safe: {
+        label: "🛡️ 穩健結界（安全祝福）",
+        effectText: "本波開戰英雄獲得 +45 護盾，全體史萊姆生命 +25%，通關額外 +3 金幣。",
+        heroShieldBonus: 45, slimeHpBonus: 0.25, bonusGold: 3
+      }
+    },
+    {
+      id: "ev_greed_pact",
+      title: "審判祭壇 · 黃金貪婪契約",
+      desc: "地底結晶正在共鳴。你可以激怒魔物換取雙倍戰利品，或召喚果凍回復結界。",
+      risk: {
+        label: "💰 貪婪血契（高風險高回報）",
+        effectText: "本波敵人攻擊 +30%；換取通關額外 +12 金幣與 +15 史萊姆結晶！",
+        enemyDmgMult: 1.3, bonusGold: 12, bonusCrystals: 15
+      },
+      safe: {
+        label: "🍓 治癒之泉（安全祝福）",
+        effectText: "立即回復英雄 35% 生命，本波敵人移速 -15%，通關額外 +4 金幣。",
+        healHeroPct: 0.35, enemySpeedMult: 0.85, bonusGold: 4
+      }
+    },
+    {
+      id: "ev_overclock",
+      title: "審判祭壇 · 雙倍菁英試煉",
+      desc: "魔龍的氣息籠罩草地。敢不敢以強化魔物為代價，提前啟動全場共振加速？",
+      risk: {
+        label: "⚡ 共振超頻（高風險高回報）",
+        effectText: "本波敵人血量 +35%；換取本波全隊充能速度 +30% 且通關必定 +10 金幣與 +20 結晶！",
+        enemyHpMult: 1.35, hasteBonus: 0.3, bonusGold: 10, bonusCrystals: 20
+      },
+      safe: {
+        label: "🫧 果凍加護（安全祝福）",
+        effectText: "全體史萊姆同伴生命 +40%，英雄開戰獲得 +30 護盾。",
+        slimeHpBonus: 0.4, heroShieldBonus: 30, bonusGold: 3
+      }
+    }
   ],
 
   ENEMIES: {
-    goblin: { name: "草叢哥布林", hp: 36, speed: 52, dmg: 7, radius: 15, color: "#589e52", accent: "#c9e67c", ranged: false },
-    bat: { name: "夜羽小蝠", hp: 24, speed: 84, dmg: 6, radius: 13, color: "#4d4559", accent: "#f2d679", ranged: false },
-    knight: { name: "圓盔騎士", hp: 88, speed: 38, dmg: 12, radius: 18, color: "#6889b0", accent: "#e4edf5", ranged: false },
-    mage: { name: "紫帽術士", hp: 52, speed: 44, dmg: 10, radius: 15, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 200 },
-    golem: { name: "遺跡巨像", hp: 230, speed: 26, dmg: 20, radius: 26, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
-    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 820, speed: 24, dmg: 24, radius: 42, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 230, isBoss: true, elite: true }
+    goblin: { name: "草叢哥布林", hp: 48, speed: 55, dmg: 9, radius: 15, color: "#589e52", accent: "#c9e67c", ranged: false },
+    bat: { name: "夜羽小蝠", hp: 34, speed: 94, dmg: 8, radius: 13, color: "#4d4559", accent: "#f2d679", ranged: false },
+    knight: { name: "圓盔騎士", hp: 125, speed: 40, dmg: 16, radius: 18, color: "#6889b0", accent: "#e4edf5", ranged: false },
+    mage: { name: "紫帽術士", hp: 74, speed: 46, dmg: 14, radius: 15, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 205 },
+    golem: { name: "遺跡巨像", hp: 340, speed: 28, dmg: 26, radius: 26, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
+    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 1850, speed: 26, dmg: 26, radius: 42, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 235, isBoss: true, elite: true },
+    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 2600, speed: 28, dmg: 28, radius: 44, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 250, isBoss: true, elite: true, isFrostBoss: true }
   },
 
   // 局外永久星象天賦樹
   META_UPGRADES: [
     { id: "root_pact", name: "史萊姆契約", icon: "🫧", branch: "root", x: 50, y: 84, requires: [], desc: "起源天賦：英雄基礎生命 +15、初始金幣 +2。點亮後解鎖三大分支。", maxLevel: 1, baseCost: 10, stepCost: 0 },
     { id: "start_gold", name: "冒險者錢袋", icon: "💰", branch: "econ", x: 20, y: 60, requires: ["root_pact"], desc: "每局初始金幣 +3。", maxLevel: 4, baseCost: 15, stepCost: 15 },
-    { id: "free_reroll", name: "行商熟客", icon: "🎲", branch: "econ", x: 15, y: 36, requires: ["start_gold"], desc: "每波免費重抽次數 +1。", maxLevel: 3, baseCost: 22, stepCost: 25 },
+    { id: "free_reroll", name: "行商熟客", icon: "🎲", branch: "econ", x: 15, y: 36, requires: ["start_gold"], desc: "每波免費抽獎重抽次數 +1。", maxLevel: 3, baseCost: 22, stepCost: 25 },
     { id: "extra_slots", name: "雙層行囊", icon: "🎒", branch: "econ", x: 24, y: 14, requires: ["free_reroll"], desc: "開局額外預先解鎖 2 格棋盤。", maxLevel: 3, baseCost: 28, stepCost: 30 },
-    { id: "hero_hp", name: "勇者體魄", icon: "❤️", branch: "vital", x: 50, y: 58, requires: ["root_pact"], desc: "英雄初始最大生命 +22。", maxLevel: 5, baseCost: 14, stepCost: 16 },
+    { id: "hero_hp", name: "勇者體魄", icon: "❤️", branch: "vital", x: 50, y: 58, requires: ["root_pact"], desc: "英雄初始最大生命 +22、史萊姆同伴最大生命 +12%。", maxLevel: 5, baseCost: 14, stepCost: 16 },
     { id: "start_shield", name: "秘銀護符", icon: "🛡️", branch: "vital", x: 50, y: 34, requires: ["hero_hp"], desc: "每波開戰額外獲得 12 點護盾。", maxLevel: 4, baseCost: 20, stepCost: 22 },
     { id: "hero_agility", name: "疾風步伐", icon: "🥾", branch: "vital", x: 50, y: 12, requires: ["start_shield"], desc: "全隊移動速度 +10%。", maxLevel: 3, baseCost: 26, stepCost: 28 },
     { id: "synergy_power", name: "高壓共鳴學", icon: "✦", branch: "arcane", x: 80, y: 60, requires: ["root_pact"], desc: "史萊姆壓力與震動威力 +12%。", maxLevel: 5, baseCost: 18, stepCost: 20 },
-    { id: "shop_luck", name: "幸運星象", icon: "🍀", branch: "arcane", x: 85, y: 36, requires: ["synergy_power"], desc: "稀有史萊姆與手術工具出現率 +8%。", maxLevel: 4, baseCost: 20, stepCost: 22 },
+    { id: "shop_luck", name: "幸運星象", icon: "🍀", branch: "arcane", x: 85, y: 36, requires: ["synergy_power"], desc: "稀有史萊姆、質變寶石與手術工具出現率 +8%。", maxLevel: 4, baseCost: 20, stepCost: 22 },
     { id: "synth_mastery", name: "煉金融合學", icon: "👑", branch: "arcane", x: 76, y: 14, requires: ["shop_luck"], desc: "混種融合史萊姆與高壓爆漿傷害 +18%。", maxLevel: 3, baseCost: 30, stepCost: 35 }
+  ],
+
+  // 7 組命名合成與吞噬進化配方
+  RECIPES: [
+    {
+      id: "recipe_flame_blade",
+      name: "烈焰魔劍史萊姆",
+      icon: "🔥🗡️",
+      method: "swallow",
+      methodLabel: "🫧 透明吞噬",
+      ingredients: ["slime_fire_4", "item_sword"],
+      color: "#f05a28",
+      secondColor: "#ffd166",
+      bonusDesc: "傷害 +30%；施法時額外斬出雙道烈焰劍氣並於命中處引發爆破。",
+      hint: "將「勇者木劍」直接拖進「赤焰史萊姆 (4格)」肚內吞噬。"
+    },
+    {
+      id: "recipe_feast_jelly",
+      name: "盛宴史萊姆",
+      icon: "🌿🍙",
+      method: "swallow",
+      methodLabel: "🫧 透明吞噬",
+      ingredients: ["slime_leaf_2", "item_onigiri"],
+      color: "#5ec458",
+      secondColor: "#fff0c2",
+      bonusDesc: "每次施法額外治療英雄與史萊姆同伴 +10 生命，並綻放治療震波擊傷周圍魔物。",
+      hint: "將「草莓飯糰」直接拖進「療癒果凍史萊姆 (2格)」肚內吞噬。"
+    },
+    {
+      id: "recipe_prism_frost",
+      name: "萬花筒寒晶史萊姆",
+      icon: "❄️💎",
+      method: "swallow",
+      methodLabel: "🫧 透明吞噬",
+      ingredients: ["slime_frost_4", "gem_split"],
+      color: "#52b4e3",
+      secondColor: "#ff7eb3",
+      bonusDesc: "傷害 +25%；寒晶分裂為五向冰晶稜鏡彈幕，全場高速凍結！",
+      hint: "將「分裂稜鏡寶石」直接拖進「寒晶史萊姆 (4格)」肚內吞噬。"
+    },
+    {
+      id: "recipe_steam_burst",
+      name: "蒸氣爆裂史萊姆",
+      icon: "🔥❄️",
+      method: "fuse",
+      methodLabel: "💊 融合膠囊／合成條",
+      ingredients: ["slime_fire_4", "slime_frost_4"],
+      color: "#ee6b47",
+      secondColor: "#52b4e3",
+      bonusDesc: "冰火交融！傷害 +40%，施法同時釋放高溫蒸氣爆破與 50% 極寒減速。",
+      hint: "將「赤焰史萊姆」與「寒晶史萊姆」相鄰擺放，用「融合膠囊」或點擊棋盤合成條搓合。"
+    },
+    {
+      id: "recipe_thunder_pinball",
+      name: "雷霆彈珠機",
+      icon: "🟠⚡",
+      method: "fuse",
+      methodLabel: "💊 融合膠囊／合成條",
+      ingredients: ["slime_pinball_2", "slime_volt_1"],
+      color: "#f59d38",
+      secondColor: "#f2e041",
+      bonusDesc: "傷害 +25%；射出高速彈射果凍球時，同步釋放 2 段連鎖閃電！",
+      hint: "將「彈珠衝鋒史萊姆」與「電火花史萊姆」相鄰擺放並合成。"
+    },
+    {
+      id: "recipe_swamp_singularity",
+      name: "黑洞沼澤領主",
+      icon: "🧪🌀",
+      method: "fuse",
+      methodLabel: "💊 融合膠囊／合成條",
+      ingredients: ["slime_acid_4", "slime_vortex_4"],
+      color: "#805ed6",
+      secondColor: "#92c938",
+      bonusDesc: "傷害 +25%、範圍擴大；施放聚怪黑洞時，同步於中心生成 4 秒易傷酸液毒池！",
+      hint: "將「酸液沼澤史萊姆」與「重力漩渦史萊姆」相鄰擺放並合成。"
+    },
+    {
+      id: "recipe_storm_cloud",
+      name: "雷雲留白史萊姆",
+      icon: "☁️⚡",
+      method: "fuse",
+      methodLabel: "💊 融合膠囊／合成條",
+      ingredients: ["slime_cloud_2", "slime_volt_1"],
+      color: "#9fd4f5",
+      secondColor: "#f2c641",
+      bonusDesc: "繼承留白空格加成且傷害 +30%，每次施法同時召喚 3 段高壓落雷！",
+      hint: "將「雲朵留白史萊姆」與「電火花史萊姆」相鄰擺放並合成。"
+    }
+  ],
+
+  // 編年史：核心物理機制百科資料
+  MECHANICS_GUIDE: [
+    {
+      id: "mech_squish",
+      icon: "🫧",
+      title: "硬塞變形（Squish-to-Fit）",
+      tag: "核心物理",
+      summary: "軟物質史萊姆只受「體積格數」限制，拖曳進狹窄空隙時會自動變形填入，按 R 或右鍵可切換合法形狀。",
+      details: [
+        "放鬆方塊 (2×2)：壓力 0%，維持標準大範圍 AoE 技能。",
+        "高壓長條 (1×4 / 4×1)：基礎壓力 +55%，轉為高壓穿透元素光柱（傷害 +35%）。",
+        "彎折 L 型：基礎壓力 +38%～42%，轉為自動轉彎追蹤彈。",
+        "極限 T / Z 型：基礎壓力 +75%，轉為 360° 八向過載爆漿彈幕（傷害 +25%）。"
+      ]
+    },
+    {
+      id: "mech_morph_gems",
+      icon: "💎",
+      title: "質變型輔助寶石（Morph Gems）",
+      tag: "形態改寫",
+      summary: "質變輔助寶石不只是加數值，相鄰擺放或直接讓史萊姆「吞噬」皆可徹底改寫技能形態！",
+      details: [
+        "分裂稜鏡寶石：投射物 +2 扇形齊射，長條光柱分裂為雙叉光束。",
+        "星環改寫寶石：為相鄰或吞噬史萊姆額外召喚 2 顆元素護體星環。",
+        "新星爆裂寶石：每次施法在目標處引爆 360° 元素新星彈幕。",
+        "彈射橡膠寶石：所有投射物獲得 +4 次敵人與邊界高速彈射。"
+      ]
+    },
+    {
+      id: "mech_empty_space",
+      icon: "🍃",
+      title: "留白空格流（Empty-Space Build）",
+      tag: "逆向構築",
+      summary: "與「塞滿高壓流」形成強烈對比——刻意保留已解鎖的空白格子，觸發留白風鈴與雲朵史萊姆的爆發加成！",
+      details: [
+        "留白風鈴：周圍 8 格每有 1 個空白格，令同行與同列所有史萊姆 +14% 傷害與 +8% 充能速度。",
+        "雲朵留白史萊姆：全棋盤每有 1 個空白格，傷害 +10%、爆破範圍 +4。"
+      ]
+    },
+    {
+      id: "mech_slime_hp",
+      icon: "❤️‍🩹",
+      title: "史萊姆獨立生命與陣亡",
+      tag: "戰場風險",
+      summary: "每隻出戰史萊姆都擁有獨立生命值，魔物會攻擊靠近的史萊姆同伴！",
+      details: [
+        "史萊姆生命歸零後會進入「暈厥休克」狀態，該波次內無法繼續施法與傳導震動（棋盤頭像轉暗並顯示 × × 眼）。",
+        "療癒史萊姆、草莓飯糰、泡泡爆發與波波口哨皆可治療受傷的史萊姆同伴；通過本波後全體自動復活！"
+      ]
+    },
+    {
+      id: "mech_resonance",
+      icon: "🍮",
+      title: "共振彈床、壓力與溫度軟硬化",
+      tag: "連鎖引擎",
+      summary: "主動史萊姆開火時朝白色圓點撞擊鄰居加速充能；高壓 ≥75% 每 3 次爆漿；火系軟化鄰居為布丁，冰系硬化為反彈壁。",
+      details: [
+        "超軟布丁：四向擴散震動；水銀金屬：180° 反彈震動並給主角 +5 護盾。",
+        "蓄能泡泡：每吸收 4 次震動，爆發全場紫波並治療主角與史萊姆同伴。"
+      ]
+    },
+    {
+      id: "mech_meta",
+      icon: "🃏",
+      title: "卡池抽包、裝備掉落與模式解鎖",
+      tag: "局外成長",
+      summary: "每場冒險後可獲得主角永久裝備與史萊姆結晶，隨進度解鎖防線守護、限時討伐與 12 波無盡深淵！",
+      details: [
+        "卡池抽包（15 結晶）：解鎖稀有史萊姆與質變寶石進商店卡池，抽到重複卡片會自動升級（每級 +10% 基礎傷害）！",
+        "主角裝備：通關或完成場次後自動獲得武器／護甲／飾品，可在開局祭壇穿戴強化。"
+      ]
+    }
   ]
 };

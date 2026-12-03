@@ -1,5 +1,6 @@
-// Debug Mode & Autonomous AI Auto-Play / Auto-Test Bot v2.0
-// Natively understands Soft-Body Squish-to-Fit, Pressure Optimization, Transparent Swallowing & Resonance Bounce!
+// Debug Mode & Autonomous AI Auto-Play / Auto-Test Bot v3.2
+// Natively understands Soft-Body Squish-to-Fit, Pressure, Transparent Swallowing,
+// Morph Support Gems, Empty-Space Wind Chime preservation, Live Synthesis Bar & 4 Modes!
 
 class AutoTestBot {
   constructor(api) {
@@ -57,10 +58,11 @@ class AutoTestBot {
     if (victory) this.wins++;
     this.totalWavesCleared += wavesCleared;
     const core = this.api.getActiveCore();
-    this.log(`#${this.runCount} ${victory ? "🏆勝" : "💀敗"} | ${core.name} | 波次 ${wavesCleared}/${GAME_DATA.WAVES.length} | 擊殺 ${kills} | +${crystals}💎`);
+    const mode = this.api.getActiveMode ? this.api.getActiveMode() : { name: "標準冒險", maxWaves: 8 };
+    this.log(`#${this.runCount} ${victory ? "🏆勝" : "💀敗"} | ${mode.name}·${core.name} | 波次 ${wavesCleared}/${mode.maxWaves} | 擊殺 ${kills} | +${crystals}💎`);
     if (this.autoUpgrade) {
       const bought = this.api.autoBuyMetaUpgrades();
-      if (bought > 0) this.log(`⚡ 自動強化天賦樹 x${bought}`);
+      if (bought > 0) this.log(`⚡ 自動強化天賦樹/卡池 x${bought}`);
     }
     this.updateUI();
   }
@@ -74,16 +76,18 @@ class AutoTestBot {
 
     const { board, battle } = this.api;
 
-    // 1. Start Modal -> rotate through all 4 Heroes & 3 Cores
+    // 1. Start Modal -> rotate through unlocked Modes, Heroes & Cores
     if (this.api.isModalOpen("start")) {
       const hero = GAME_DATA.HEROES[this.runCount % GAME_DATA.HEROES.length];
       const core = GAME_DATA.CORES[this.runCount % GAME_DATA.CORES.length];
       if (this.api.selectHero) this.api.selectHero(hero.id);
       this.api.selectCore(core.id);
+      if (this.api.selectUnlockedModeByIndex) this.api.selectUnlockedModeByIndex(this.runCount);
       this.api.startNewRun();
       this.lastWaveSeen = -1;
-      this.statusText = `狀態：選擇 ${hero.name} + ${core.name} 出發冒險`;
-      this.log(`▶ 第 ${this.runCount + 1} 局（${hero.name} / ${core.name}）`);
+      const mode = this.api.getActiveMode ? this.api.getActiveMode() : { name: "標準冒險" };
+      this.statusText = `狀態：選擇 ${mode.name} · ${hero.name} + ${core.name}`;
+      this.log(`▶ 第 ${this.runCount + 1} 局（${mode.name} / ${hero.name} / ${core.name}）`);
       this.updateUI();
       return;
     }
@@ -115,7 +119,19 @@ class AutoTestBot {
       this.rerollsDoneThisWave = 0;
     }
 
-    // 4a. Expand container bag if free space <= 3
+    // 4a. Auto-synthesize available named recipe on board!
+    const availRecipes = board.availableRecipes || [];
+    if (availRecipes.length > 0 && this.api.getGold() >= 3 && this.api.triggerSynthesis) {
+      const rec = availRecipes[0].recipe;
+      if (this.api.triggerSynthesis()) {
+        this.statusText = `狀態：自動合成進化「${rec.name}」！`;
+        this.log(`👑 配方進化：${rec.name}`);
+        this.updateUI();
+        return;
+      }
+    }
+
+    // 4b. Expand container bag if free space <= 3
     const usedCells = board.items.reduce((sum, it) => sum + it.relCells.length, 0);
     const freeCells = board.getUnlockedCount() - usedCells;
     if (freeCells <= 3 && this.api.getGold() >= 5) {
@@ -131,7 +147,7 @@ class AutoTestBot {
       }
     }
 
-    // 4b. Try feeding a swallowable shop item into a Slime's belly (zero-space enchant!)
+    // 4c. Feed swallowable item or Morph Gem into a Slime's belly!
     const swallowMove = this.findBestSwallowBuy();
     if (swallowMove) {
       if (this.api.feedShopItemToSlime(swallowMove.slotIndex, swallowMove.slime.uid)) {
@@ -142,7 +158,7 @@ class AutoTestBot {
       }
     }
 
-    // 4c. Buy & Squish-to-Fit best Slime or Hard Item onto board
+    // 4d. Buy & Squish-to-Fit best Slime / Morph Gem / Wind Chime (respecting empty-space tiles!)
     const bestBuy = this.findBestShopBuy();
     if (bestBuy) {
       if (this.api.buyShopItemWithCells(bestBuy.slotIndex, bestBuy.gx, bestBuy.gy, bestBuy.relCells)) {
@@ -154,16 +170,17 @@ class AutoTestBot {
       }
     }
 
-    // 4d. Reroll if free or spare gold
-    if (this.api.getFreeRerolls() > 0 || (this.api.getGold() >= 6 && this.rerollsDoneThisWave < 2)) {
+    // 4e. Reroll if free or spare gold
+    const rerollCost = this.api.getRerollCost ? this.api.getRerollCost() : 2;
+    if (this.api.getFreeRerolls() > 0 || (this.api.getGold() >= Math.max(6, rerollCost + 3) && this.rerollsDoneThisWave < 2)) {
       this.rerollsDoneThisWave++;
       this.api.triggerReroll();
-      this.statusText = "狀態：重抽商店尋找新史萊姆與裝備...";
+      this.statusText = "狀態：抽獎重抽尋找新史萊姆與質變寶石...";
       this.updateUI();
       return;
     }
 
-    // 4e. Launch Wave!
+    // 4f. Launch Wave!
     this.statusText = `狀態：陣型完成，啟動第 ${waveIdx + 1} 波！`;
     this.updateUI();
     this.api.startCurrentWave();
@@ -200,9 +217,7 @@ class AutoTestBot {
       const slot = slots[idx];
       if (!slot || slot.sold || !slot.def.swallowable || slot.def.price > gold) continue;
       for (const slime of activeSlimes) {
-        if (board.canSwallow(slime, slot.def)) {
-          return { slotIndex: idx, def: slot.def, slime };
-        }
+        if (board.canSwallow(slime, slot.def)) return { slotIndex: idx, def: slot.def, slime };
       }
     }
     return null;
@@ -212,6 +227,7 @@ class AutoTestBot {
     const { board } = this.api;
     const slots = this.api.getShopSlots();
     const gold = this.api.getGold();
+    const protectedEmpty = new Set((board.emptyHighlightCells || []).map(([c, r]) => `${c},${r}`));
     let best = null;
 
     for (let idx = 0; idx < slots.length; idx++) {
@@ -230,10 +246,15 @@ class AutoTestBot {
           for (const fit of candidates) {
             const shape = board.classifyShape(fit.relCells);
             let score = 10 + (def.category === "active" ? 16 : 6) + (def.rarity === "rare" ? 6 : 0);
+            if (def.isMorphGem) score += 16;
             if (shape.type === "beam") score += 14;
             if (shape.type === "homing") score += 10;
             if (shape.type === "overload") score += 12;
             if (def.baseRigidity === "pudding" || def.baseRigidity === "rigid") score += 10;
+            // Avoid blocking Wind Chime empty-space tiles
+            for (const [dx, dy] of fit.relCells) {
+              if (protectedEmpty.has(`${fit.gx + dx},${fit.gy + dy}`)) score -= 12;
+            }
             if (!best || score > best.score) {
               best = { slotIndex: idx, def, gx: fit.gx, gy: fit.gy, relCells: fit.relCells, score };
             }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>史萊姆拼圖防衛戰 — 灰盒原型 (Game-Lab-6)</title>
+  <title>史萊姆拼圖防衛戰 — 軟物質物理版 (Game-Lab-6)</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -12,21 +12,24 @@
     <header id="top-bar">
       <div class="brand-group">
         <span class="brand-badge">SLIME GRID</span>
-        <h1>史萊姆拼圖防衛戰 <small>Prototype v0.1</small></h1>
+        <h1>史萊姆拼圖防衛戰 <small>v3.3</small></h1>
       </div>
 
       <div class="status-pills">
         <div class="pill pill-wave" id="wave-indicator">波次 1 / 8</div>
-        <div class="pill pill-core" id="core-indicator" title="目前核心效果">核心：未選擇</div>
+        <div class="pill pill-core" id="core-indicator" title="目前主角與核心">核心：未選擇</div>
         <div class="pill pill-gold" id="gold-indicator">金幣：12</div>
         <div class="pill pill-crystal" id="crystal-indicator">結晶：0</div>
       </div>
 
       <div class="top-actions">
+        <button id="btn-codex" class="btn btn-codex" title="開啟《史萊姆編年史》物品、配方與機制百科 (W)">📖 編年史</button>
+        <button id="btn-deck" class="btn btn-soft" title="卡池抽包解鎖與卡牌升級">🃏 卡池</button>
         <button id="btn-speed" class="btn btn-soft" title="切換戰鬥速度 (1x / 2x / 4x)">1x</button>
         <button id="btn-ai-toggle" class="btn btn-ai" title="開啟/關閉 AI 自動玩與自動測試">🤖 AI 自動玩</button>
         <button id="btn-debug-toggle" class="btn btn-soft" title="開啟/關閉 Debug 面板">🛠 Debug</button>
-        <button id="btn-mute" class="btn btn-soft" title="開關音效">🔊</button>
+        <button id="btn-bgm" class="btn btn-soft" title="開關繪本背景音樂">🎵</button>
+        <button id="btn-mute" class="btn btn-soft" title="開關全部聲音">🔊</button>
         <button id="btn-upgrades" class="btn btn-warm" title="開啟局外永久升級樹">升級樹</button>
         <button id="btn-restart" class="btn btn-soft" title="重新開始本局">重開</button>
       </div>
@@ -39,7 +42,6 @@
         <div class="canvas-frame">
           <canvas id="battle-canvas"></canvas>
 
-          <!-- 極簡去 UI 化角落提示（僅保留必要波次預告與英雄狀態徽章） -->
           <div id="battle-overlay-top">
             <div id="hero-diegetic-badge" title="英雄體力與護盾">
               <span class="heart-icon">❤</span>
@@ -50,13 +52,13 @@
           </div>
 
           <div id="battle-overlay-bottom">
-            <div id="synergy-summary">放入「史萊姆主動寶石」即可召喚並施放技能；將「輔助寶石」的星號對準主動寶石可產生連動！</div>
+            <div id="synergy-summary">拖曳史萊姆按 R 硬塞變形，把裝備塞進史萊姆肚內，或放入質變寶石改寫技能形態！</div>
             <button id="btn-start-wave" class="btn btn-primary btn-large">開始第 1 波 ▶</button>
           </div>
         </div>
       </section>
 
-      <!-- 右側：背包棋盤 + 商店/容器擴張/合成 -->
+      <!-- 右側：背包棋盤 + 每回合抽獎商店 -->
       <section id="board-pane">
         <div class="satchel-panel">
           <div class="board-header">
@@ -71,77 +73,92 @@
             </div>
           </div>
 
-          <!-- 手機版棋盤／商店快速切換列（桌面隱藏） -->
           <div id="mobile-pane-tabs" class="mobile-pane-tabs">
             <button id="tab-board" class="mobile-tab active">🎒 行囊棋盤</button>
-            <button id="tab-shop" class="mobile-tab">🛒 補給商店</button>
+            <button id="tab-shop" class="mobile-tab">🎰 抽獎商店</button>
           </div>
 
-          <!-- 棋盤畫布（果凍物理、多格骨牌、定向星號、去UI化表情回饋） -->
           <div id="board-canvas-wrap" class="board-canvas-wrap">
+            <div id="tutorial-bubble" class="tutorial-bubble hidden">
+              <span id="tutorial-step-badge" class="tut-step-badge">新手引導 1/3</span>
+              <span id="tutorial-text" class="tut-text"></span>
+              <button id="btn-skip-tutorial" type="button" class="btn btn-soft btn-mini">略過</button>
+            </div>
             <canvas id="board-canvas"></canvas>
-            <!-- 浮動合成提示按鈕（當盤面有可合成相鄰組合時出現） -->
             <div id="synthesis-bar" class="hidden">
-              <span id="synthesis-text">偵測到相鄰可合成組合！</span>
-              <button id="btn-synthesize" class="btn btn-gold btn-mini">立即合成 ✨</button>
+              <span id="synthesis-text">偵測到相鄰可合成進化組合！</span>
+              <button id="btn-synthesize" class="btn btn-gold btn-mini">立即合成 (3金) ✨</button>
             </div>
           </div>
 
-          <!-- 選中物件簡要說明 -->
           <div id="inspector-bar">
-            <span class="inspector-hint">拖曳史萊姆或道具至格子中；按 <b>R</b> 或 <b>右鍵</b> 旋轉 90°；星號 ★ 對準目標即連動。</span>
+            <span class="inspector-hint">拖曳史萊姆按 <b>R</b> 切換硬塞形狀；把 1 格裝備／質變寶石直接拖進史萊姆肚內！按 <b>W</b> 開編年史。</span>
           </div>
 
-          <!-- 底部商店與機率操控區 -->
           <div id="shop-section" class="shop-section">
             <div class="shop-header">
               <div class="shop-title-row">
-                <h3>補給行囊商店</h3>
-                <span id="odds-badge" class="odds-badge" title="受核心與盤面四葉草影響">稀有率 18%</span>
+                <h3>🎰 回合抽獎補給</h3>
+                <span id="odds-badge" class="odds-badge" title="受核心與四葉草影響">稀有率 22%</span>
+                <span id="pity-badge" class="pity-badge" title="每重抽 3 次必出稀有史萊姆、質變寶石或手術耗材">保底 0/3</span>
               </div>
               <div class="shop-actions">
-                <button id="btn-reroll" class="btn btn-warm btn-mini">重抽 (2金)</button>
+                <button id="btn-reroll" class="btn btn-warm btn-mini">🎲 抽獎重抽 (2金)</button>
                 <button id="btn-buy-bag" class="btn btn-soft btn-mini" title="切換顯示擴張容器">擴張容器</button>
               </div>
             </div>
-
             <div id="shop-tray" class="shop-tray"></div>
           </div>
         </div>
       </section>
     </main>
 
-    <!-- 浮動工具提示（懸停史萊姆或商店物件時顯示） -->
+    <!-- 浮動工具提示 -->
     <div id="tooltip" class="tooltip hidden"></div>
 
-    <!-- 開局核心選擇 / 主選單彈窗（繪本祭壇風格） -->
+    <!-- 開局祭壇彈窗：模式、主角、永久裝備、核心 -->
     <div id="modal-start" class="modal-backdrop">
       <div class="modal-card modal-altar">
         <div class="altar-header">
           <div>
-            <div class="modal-kicker">GAME-LAB-6 · STORYBOOK AUTO-BATTLER</div>
+            <div class="modal-kicker">GAME-LAB-6 · SOFT-BODY SLIME AUTO-BATTLER</div>
             <h2>史萊姆拼圖防衛戰</h2>
           </div>
           <div class="pill pill-crystal">💎 <span id="start-crystal-count">0</span> 結晶</div>
         </div>
-        <p class="modal-desc">
-          在行囊棋盤中旋轉多格骨牌、對齊定向星號 ★ 並擴張容器；英雄與史萊姆將會在 360° 草地上自主走位迎戰四面八方的魔物、審判波與赤鱗魔龍！
-        </p>
 
-        <h3 class="section-label">① 選擇出戰主角（改寫棋盤特殊格與戰場專屬技）</h3>
+        <div id="difficulty-choices" class="difficulty-row"></div>
+
+        <div id="altar-mode-section">
+          <h3 class="section-label" id="label-mode-section">① 選擇冒險模式（隨冒險進度逐步解鎖新勝負規則）</h3>
+          <div id="mode-choices" class="mode-grid"></div>
+        </div>
+
+        <h3 class="section-label" id="label-hero-section">② 選擇出戰主角與穿戴永久裝備</h3>
         <div id="hero-choices" class="hero-grid"></div>
+        <div id="hero-equip-wrap">
+          <div id="hero-equip-row" class="equip-slot-row"></div>
+          <div style="display:flex;justify-content:flex-end;margin:-6px 0 10px;">
+            <button id="btn-forge-equip" type="button" class="btn btn-gold btn-mini" title="消耗 20 結晶鍛造一件隨機主角裝備（重複獲得自動升級）">⚒️ 結晶鍛造裝備 (20 💎)</button>
+          </div>
+        </div>
 
-        <h3 class="section-label">② 選擇本局核心（決定初始主動與商店機率偏置）</h3>
+        <h3 class="section-label" id="label-core-section">③ 選擇本局核心（決定開局史萊姆與抽獎機率偏置）</h3>
         <div id="core-choices" class="core-grid"></div>
+        <div id="altar-onboarding-hint" class="altar-onboarding-hint hidden">💡 首次冒險先從標準模式出發！完成 1 場冒險或通關第 3 波後，將陸續解鎖新模式、主角裝備與卡池抽包。</div>
 
         <div class="modal-footer modal-footer-between">
-          <button id="btn-open-tree-from-start" class="btn btn-warm">🌳 打開星象天賦樹</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btn-open-tree-from-start" class="btn btn-warm">🌳 星象天賦樹</button>
+            <button id="btn-open-deck-from-start" class="btn btn-soft">🃏 卡池與強化</button>
+            <button id="btn-open-codex-from-start" class="btn btn-codex">📖 編年史</button>
+          </div>
           <button id="btn-begin-run" class="btn btn-primary btn-large">出發冒險 ▶</button>
         </div>
       </div>
     </div>
 
-    <!-- 真正的節點連線天賦樹彈窗 -->
+    <!-- 星象天賦樹彈窗 -->
     <div id="modal-upgrades" class="modal-backdrop hidden">
       <div class="modal-card modal-tree">
         <div class="modal-header-row">
@@ -153,7 +170,6 @@
         </div>
 
         <div class="talent-tree-layout">
-          <!-- 左側：SVG 連線 + 樹狀節點畫布 -->
           <div class="talent-tree-canvas-wrap">
             <div class="branch-labels">
               <span class="branch-tag econ">經濟行囊</span>
@@ -166,7 +182,6 @@
             </div>
           </div>
 
-          <!-- 右側：選中節點詳情與升級操作 -->
           <div id="talent-inspector" class="talent-inspector">
             <div class="ti-icon" id="ti-icon">🫧</div>
             <div class="ti-branch" id="ti-branch">起源節點</div>
@@ -185,7 +200,53 @@
       </div>
     </div>
 
-    <!-- 結算彈窗 -->
+    <!-- 卡池抽包與卡牌升級彈窗 -->
+    <div id="modal-deck" class="modal-backdrop hidden">
+      <div class="modal-card modal-codex">
+        <div class="codex-header">
+          <div>
+            <div class="modal-kicker">CARD POOL &amp; BOOSTER PACKS</div>
+            <h2>🃏 卡池抽包與卡牌強化</h2>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="pill pill-crystal">💎 <span id="deck-crystal-count">0</span> 結晶</div>
+            <button id="btn-close-deck" class="btn btn-soft btn-mini">✕ 關閉</button>
+          </div>
+        </div>
+
+        <div class="deck-pack-banner">
+          <div>
+            <strong>🎁 史萊姆驚喜卡包（15 💎 / 抽）</strong>
+            <p class="codex-desc">優先解鎖尚未入手的稀有史萊姆與質變寶石進商店卡池；抽到已解鎖卡片將自動永久升級（每級 +10% 基礎威力）！</p>
+          </div>
+          <button id="btn-open-pack" class="btn btn-gold btn-large">開啟卡包 (15 💎) ✨</button>
+        </div>
+        <div id="deck-pack-result" class="deck-pack-result hidden"></div>
+        <div id="deck-grid" class="deck-grid"></div>
+      </div>
+    </div>
+
+    <!-- 波次里程碑補給寶箱（3 選 1） -->
+    <div id="modal-milestone" class="modal-backdrop hidden">
+      <div class="modal-card modal-wide">
+        <div class="modal-kicker">WAVE MILESTONE REWARD</div>
+        <h2 id="milestone-title">🎁 波次補給寶箱（3 選 1）</h2>
+        <p class="modal-desc">恭喜達成波次里程碑！請挑選 1 件免費補給加入行囊（若棋盤空間不足，將自動折換為 +6 金幣）。</p>
+        <div id="milestone-choices" class="milestone-grid"></div>
+      </div>
+    </div>
+
+    <!-- 審判波前「風險與回報」二選一詞綴事件 -->
+    <div id="modal-trial-event" class="modal-backdrop hidden">
+      <div class="modal-card modal-wide">
+        <div class="modal-kicker">TRIAL ALTAR · RISK VS REWARD</div>
+        <h2 id="trial-event-title">⚖️ 審判祭壇契約</h2>
+        <p id="trial-event-desc" class="modal-desc"></p>
+        <div id="trial-event-choices" class="event-choice-grid"></div>
+      </div>
+    </div>
+
+    <!-- 結算彈窗（含主角永久裝備戰利品） -->
     <div id="modal-gameover" class="modal-backdrop hidden">
       <div class="modal-card">
         <div class="modal-kicker" id="gameover-kicker">RUN COMPLETE</div>
@@ -195,12 +256,39 @@
           <span>本局獲得史萊姆結晶</span>
           <strong id="gameover-reward">+0 💎</strong>
         </div>
+        <div id="gameover-loot-box" class="reward-box loot-box hidden">
+          <span id="gameover-loot-label">🎁 獲得主角裝備</span>
+          <strong id="gameover-loot-name"></strong>
+        </div>
         <div class="modal-footer">
-          <button id="btn-gameover-tree" class="btn btn-warm">前往永久升級樹</button>
-          <button id="btn-gameover-retry" class="btn btn-primary">再來一局</button>
+          <button id="btn-gameover-tree" class="btn btn-warm">星象天賦樹</button>
+          <button id="btn-gameover-retry" class="btn btn-primary">返回祭壇</button>
         </div>
       </div>
     </div>
+
+    <!-- 《史萊姆編年史》PoE2DB 風格百科與合成圖鑑彈窗 -->
+    <div id="modal-codex" class="modal-backdrop hidden">
+      <div class="modal-card modal-codex">
+        <div class="codex-header">
+          <div>
+            <div class="modal-kicker">SLIME CHRONICLE · DATABASE &amp; COMPENDIUM</div>
+            <h2>📖 史萊姆編年史</h2>
+          </div>
+          <button id="btn-close-codex" class="btn btn-soft btn-mini" title="關閉編年史 (Esc / W)">✕ 關閉</button>
+        </div>
+
+        <nav class="codex-tabs">
+          <button type="button" class="codex-tab-btn active" data-tab="items">📦 物品資料庫</button>
+          <button type="button" class="codex-tab-btn" data-tab="recipes">✨ 合成與吞噬圖鑑</button>
+          <button type="button" class="codex-tab-btn" data-tab="mechanics">⚙️ 機制百科</button>
+          <button type="button" class="codex-tab-btn" data-tab="waves">🐉 模式、波次與魔物</button>
+        </nav>
+
+        <div id="codex-body" class="codex-body"></div>
+      </div>
+    </div>
+
     <!-- Debug & AI 自動測試浮動面板 -->
     <aside id="debug-drawer" class="debug-drawer hidden">
       <div class="debug-header">
@@ -221,8 +309,8 @@
       <div class="debug-section">
         <div class="debug-label">視覺除錯覆蓋層</div>
         <div class="debug-row">
-          <label class="dbg-check"><input type="checkbox" id="dbg-show-vectors" checked /> 戰鬥移動向量 / 範圍 / 血量</label>
-          <label class="dbg-check"><input type="checkbox" id="dbg-show-grid-info" /> 棋盤座標與數值</label>
+          <label class="dbg-check"><input type="checkbox" id="dbg-show-vectors" checked /> 戰鬥資訊覆蓋</label>
+          <label class="dbg-check"><input type="checkbox" id="dbg-show-grid-info" /> 棋盤壓力與數值</label>
         </div>
       </div>
 
@@ -232,11 +320,11 @@
           <button id="dbg-add-gold" class="btn btn-warm btn-mini">+20 金幣</button>
           <button id="dbg-add-crystal" class="btn btn-soft btn-mini">+50 結晶</button>
           <button id="dbg-unlock-all" class="btn btn-soft btn-mini">全解鎖 42 格</button>
+          <button id="dbg-unlock-progress" class="btn btn-gold btn-mini">🔓 全模式/卡池/裝備</button>
           <button id="dbg-heal-hero" class="btn btn-soft btn-mini">補滿生命</button>
           <button id="dbg-kill-wave" class="btn btn-danger btn-mini">一鍵清場</button>
           <button id="dbg-jump-trial" class="btn btn-soft btn-mini">跳至審判波(W3)</button>
           <button id="dbg-jump-boss" class="btn btn-danger btn-mini">直衝 Boss(W8)</button>
-          <button id="dbg-speed-4x" class="btn btn-warm btn-mini">切換 4x 極速</button>
         </div>
         <div class="debug-row" style="margin-top:6px;">
           <select id="dbg-spawn-select" class="dbg-select"></select>
@@ -256,6 +344,7 @@
   <script src="js/data.js"></script>
   <script src="js/board.js"></script>
   <script src="js/battle.js"></script>
+  <script src="js/codex.js"></script>
   <script src="js/debug_ai.js"></script>
   <script src="js/main.js"></script>
 </body>

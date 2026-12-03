@@ -1,10 +1,15 @@
-// Procedural Web Audio API sound engine v2.0
-// Adds pitched jiggle-bounce resonance SFX, metal rigid clang, swallow gulp & knife slice!
+// Procedural Web Audio API Sound & Adaptive Storybook BGM Engine v3.3
+// Includes pitched jiggle-bounce SFX, metal clang, swallow gulp, slice, Boss roar,
+// and an adaptive 3-mood (prep / battle / boss) cozy marimba-kalimba BGM sequencer!
 
 class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.bgmEnabled = true;
+    this.bgmMood = "prep"; // "prep" | "battle" | "boss"
+    this.bgmStep = 0;
+    this.bgmTimer = null;
   }
 
   ensure() {
@@ -15,12 +20,109 @@ class SoundEngine {
       this.ctx = new AudioCtx();
     }
     if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+    if (this.bgmEnabled && !this.bgmTimer) this.startBgmLoop();
     return this.ctx;
   }
 
   toggleMute() {
     this.muted = !this.muted;
+    if (this.muted) this.stopBgmLoop();
+    else if (this.bgmEnabled) this.startBgmLoop();
     return this.muted;
+  }
+
+  toggleBgm() {
+    this.bgmEnabled = !this.bgmEnabled;
+    if (!this.bgmEnabled) this.stopBgmLoop();
+    else if (!this.muted) { this.ensure(); this.startBgmLoop(); }
+    return this.bgmEnabled;
+  }
+
+  setBgmMood(mood) {
+    if (this.bgmMood === mood) return;
+    this.bgmMood = mood;
+    this.bgmStep = 0;
+    if (this.bgmTimer) {
+      this.stopBgmLoop();
+      if (this.bgmEnabled && !this.muted) this.startBgmLoop();
+    }
+  }
+
+  startBgmLoop() {
+    if (this.bgmTimer || this.muted || !this.bgmEnabled) return;
+    const stepMs = this.bgmMood === "boss" ? 210 : this.bgmMood === "battle" ? 245 : 330;
+    this.bgmTimer = setInterval(() => this.tickBgm(), stepMs);
+  }
+
+  stopBgmLoop() {
+    if (this.bgmTimer) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  tickBgm() {
+    if (this.muted || !this.bgmEnabled || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const step = this.bgmStep++ % 16;
+
+    // Warm storybook pentatonic / adventurous / dramatic minor patterns
+    const prepLead =   [523.25, 0, 659.25, 587.33, 783.99, 0, 659.25, 0, 880.0, 0, 783.99, 659.25, 587.33, 0, 523.25, 0];
+    const prepBass =   [261.63, 0, 0, 0, 196.0, 0, 0, 0, 220.0, 0, 0, 0, 196.0, 0, 0, 0];
+    const battleLead = [523.25, 659.25, 783.99, 659.25, 880.0, 0, 783.99, 659.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 0, 783.99, 0];
+    const battleBass = [261.63, 0, 261.63, 0, 220.0, 0, 220.0, 0, 174.61, 0, 196.0, 0, 261.63, 0, 196.0, 0];
+    const bossLead =   [440.0, 0, 523.25, 493.88, 440.0, 659.25, 587.33, 0, 440.0, 523.25, 659.25, 587.33, 523.25, 493.88, 392.0, 0];
+    const bossBass =   [110.0, 110.0, 0, 110.0, 130.81, 0, 146.83, 0, 110.0, 110.0, 0, 130.81, 146.83, 0, 98.0, 0];
+
+    const leadSeq = this.bgmMood === "boss" ? bossLead : this.bgmMood === "battle" ? battleLead : prepLead;
+    const bassSeq = this.bgmMood === "boss" ? bossBass : this.bgmMood === "battle" ? battleBass : prepBass;
+
+    const lf = leadSeq[step];
+    if (lf > 0) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = this.bgmMood === "boss" ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(lf, now);
+      gain.gain.setValueAtTime(0.0008, now);
+      gain.gain.linearRampToValueAtTime(this.bgmMood === "boss" ? 0.028 : 0.022, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.22);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    }
+
+    const bf = bassSeq[step];
+    if (bf > 0) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(bf, now);
+      gain.gain.setValueAtTime(0.0008, now);
+      gain.gain.linearRampToValueAtTime(this.bgmMood === "boss" ? 0.036 : 0.018, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.26);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    }
+  }
+
+  playBossRoar() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [140, 105, 82].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(freq * 1.4, now + i * 0.14);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.65, now + i * 0.14 + 0.42);
+      gain.gain.setValueAtTime(0.001, now + i * 0.14);
+      gain.gain.linearRampToValueAtTime(0.085, now + i * 0.14 + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.45);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + i * 0.14);
+      osc.stop(now + i * 0.14 + 0.46);
+    });
   }
 
   playPickup() {
@@ -59,7 +161,6 @@ class SoundEngine {
     else if (unhappy) this.playShiver();
   }
 
-  // Soft "Duang!" jiggle bounce sound scaled by chain depth
   playBoing(depth = 0) {
     const ctx = this.ensure();
     if (!ctx) return;
@@ -78,7 +179,6 @@ class SoundEngine {
     osc.stop(now + 0.13);
   }
 
-  // Crisp metallic/ice clang when impulse bounces off a Rigid wall!
   playClang() {
     const ctx = this.ensure();
     if (!ctx) return;
@@ -95,7 +195,6 @@ class SoundEngine {
     osc.stop(now + 0.13);
   }
 
-  // Cute gulp when a transparent slime swallows an item!
   playSwallow() {
     const ctx = this.ensure();
     if (!ctx) return;

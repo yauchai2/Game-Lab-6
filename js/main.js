@@ -1,17 +1,24 @@
-// Main Game Controller v2.0 — Soft-Body Slime Physics Edition
-// Connects Squish-to-Fit Board, Jiggle-Impulse Resonance, Transparent Swallow, Surgery Tools,
-// 360° Autonomous Battle, 4 Protagonists, Constellation Talent Tree, Mobile Tabs & AI Auto-Test
+// Main Game Controller v3.0 — Complete Soft-Body + Morph Gems + Empty-Space +
+// Progressive Modes + Hero Equipment + Card Pool & Leveling + Gacha Shop + Milestone & Trial Events
 
 (function () {
   const SAVE_KEY = "slime_grid_proto_v4";
 
   const defaultSave = {
-    crystals: 25,
+    crystals: 30,
     upgrades: {
       root_pact: 0, start_gold: 0, free_reroll: 0, extra_slots: 0,
       hero_hp: 0, start_shield: 0, hero_agility: 0,
       synergy_power: 0, shop_luck: 0, synth_mastery: 0
-    }
+    },
+    progress: { runsCompleted: 0, bestWave: 0, victories: 0 },
+    unlockedCards: [],
+    cardLevels: {},
+    ownedEquipment: {},
+    equipped: { weapon: null, armor: null, trinket: null },
+    discoveredRecipes: [],
+    codexSpoilerMode: false,
+    tutorialDone: false
   };
 
   function loadSave() {
@@ -19,7 +26,18 @@
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return structuredClone(defaultSave);
       const parsed = JSON.parse(raw);
-      return { crystals: Number(parsed.crystals || 0), upgrades: { ...defaultSave.upgrades, ...(parsed.upgrades || {}) } };
+      return {
+        crystals: Number(parsed.crystals || 0),
+        upgrades: { ...defaultSave.upgrades, ...(parsed.upgrades || {}) },
+        progress: { ...defaultSave.progress, ...(parsed.progress || {}) },
+        unlockedCards: Array.isArray(parsed.unlockedCards) ? parsed.unlockedCards : [],
+        cardLevels: parsed.cardLevels && typeof parsed.cardLevels === "object" ? parsed.cardLevels : {},
+        ownedEquipment: parsed.ownedEquipment && typeof parsed.ownedEquipment === "object" ? parsed.ownedEquipment : {},
+        equipped: { ...defaultSave.equipped, ...(parsed.equipped || {}) },
+        discoveredRecipes: Array.isArray(parsed.discoveredRecipes) ? parsed.discoveredRecipes : [],
+        codexSpoilerMode: Boolean(parsed.codexSpoilerMode),
+        tutorialDone: Boolean(parsed.tutorialDone)
+      };
     } catch { return structuredClone(defaultSave); }
   }
 
@@ -29,13 +47,19 @@
 
   const state = {
     save: loadSave(),
+    selectedDifficultyId: "hard",
+    selectedModeId: "standard",
     selectedHeroId: GAME_DATA.HEROES[0].id,
     selectedCoreId: GAME_DATA.CORES[0].id,
     waveIndex: 0,
     gold: 12,
     freeRerollsLeft: 0,
+    rerollCountThisWave: 0,
     shopMode: "items",
-    shopSlots: []
+    shopSlots: [],
+    pendingTrialWave: false,
+    pityCounter: 0,
+    tutorialStep: 0
   };
 
   // DOM References
@@ -51,7 +75,11 @@
   const elInspector = document.getElementById("inspector-bar");
   const elShopTray = document.getElementById("shop-tray");
   const elOddsBadge = document.getElementById("odds-badge");
+  const elPityBadge = document.getElementById("pity-badge");
   const elTooltip = document.getElementById("tooltip");
+  const elSynthBar = document.getElementById("synthesis-bar");
+  const elSynthText = document.getElementById("synthesis-text");
+  const btnSynthesize = document.getElementById("btn-synthesize");
 
   const btnStartWave = document.getElementById("btn-start-wave");
   const btnRotate = document.getElementById("btn-rotate");
@@ -62,27 +90,62 @@
   const btnSpeed = document.getElementById("btn-speed");
   const btnMute = document.getElementById("btn-mute");
   const btnUpgrades = document.getElementById("btn-upgrades");
+  const btnDeck = document.getElementById("btn-deck");
   const btnRestart = document.getElementById("btn-restart");
 
   const modalStart = document.getElementById("modal-start");
   const modalUpgrades = document.getElementById("modal-upgrades");
+  const modalDeck = document.getElementById("modal-deck");
+  const modalMilestone = document.getElementById("modal-milestone");
+  const modalTrialEvent = document.getElementById("modal-trial-event");
   const modalGameOver = document.getElementById("modal-gameover");
 
+  function getActiveDifficulty() { return (GAME_DATA.DIFFICULTIES || []).find(d => d.id === state.selectedDifficultyId) || { id: "hard", name: "困難", icon: "🔥", hpMult: 1.35, dmgMult: 1.25, spdMult: 1.1, crystalMult: 1.35 }; }
+  function getActiveMode() { return GAME_DATA.MODES.find(m => m.id === state.selectedModeId) || GAME_DATA.MODES[0]; }
   function getActiveHero() { return GAME_DATA.HEROES.find(h => h.id === state.selectedHeroId) || GAME_DATA.HEROES[0]; }
   function getActiveCore() { return GAME_DATA.CORES.find(c => c.id === state.selectedCoreId) || GAME_DATA.CORES[0]; }
+  function isCardUnlocked(def) { return !def.lockable || state.save.unlockedCards.includes(def.id); }
+  function getCardLevel(defId) { return Math.max(1, Number(state.save.cardLevels[defId] || 1)); }
+  function isDeckUnlocked() { return (state.save.progress.runsCompleted || 0) >= 1 || (state.save.progress.bestWave || 0) >= 3; }
+
+  function getEquipmentBonuses() {
+    const out = { atk: 0, crit: 0, maxHp: 0, startShield: 0, pressureBonus: 0, slimeDmgPct: 0, slimeHpPct: 0, agilityBonus: 0, startGold: 0, freeReroll: 0, impulseBoost: 0, reflectBonus: false };
+    for (const slot of ["weapon", "armor", "trinket"]) {
+      const eqId = state.save.equipped[slot];
+      const eq = eqId ? GAME_DATA.HERO_EQUIPMENT[eqId] : null;
+      const lv = eqId ? (state.save.ownedEquipment[eqId] || 0) : 0;
+      if (!eq || lv <= 0) continue;
+      const extra = lv - 1;
+      out.atk += (eq.atk || 0) + (eq.atk ? extra * 3 : 0);
+      out.crit += (eq.crit || 0);
+      out.maxHp += (eq.maxHp || 0) + (eq.maxHp ? extra * 10 : 0);
+      out.startShield += (eq.startShield || 0) + (eq.startShield ? extra * 4 : 0);
+      out.pressureBonus += (eq.pressureBonus || 0) + (eq.pressureBonus ? extra * 0.04 : 0);
+      out.slimeDmgPct += (eq.slimeDmgPct || 0) + (eq.slimeDmgPct ? extra * 0.05 : 0);
+      out.slimeHpPct += (eq.slimeHpPct || 0) + (eq.slimeHpPct ? extra * 0.08 : 0);
+      out.agilityBonus += (eq.agilityBonus || 0);
+      out.startGold += (eq.startGold || 0);
+      out.freeReroll += (eq.freeReroll || 0);
+      out.impulseBoost += (eq.impulseBoost || 0);
+      if (eq.reflectBonus) out.reflectBonus = true;
+    }
+    return out;
+  }
 
   function getMetaBonuses() {
     const u = state.save.upgrades;
+    const eq = getEquipmentBonuses();
     const root = u.root_pact || 0;
     return {
-      startGold: root * 2 + (u.start_gold || 0) * 3,
+      startGold: root * 2 + (u.start_gold || 0) * 3 + eq.startGold,
       heroHp: root * 15 + (u.hero_hp || 0) * 22,
+      slimeHpPct: (u.hero_hp || 0) * 0.12,
       startShield: (u.start_shield || 0) * 12,
-      agilityMult: 1 + (u.hero_agility || 0) * 0.1,
+      agilityMult: 1 + (u.hero_agility || 0) * 0.1 + eq.agilityBonus,
       synergyPower: (u.synergy_power || 0) * 0.12,
       shopLuck: (u.shop_luck || 0) * 0.08,
       synthMastery: (u.synth_mastery || 0) * 0.18,
-      freeRerolls: (u.free_reroll || 0),
+      freeRerolls: (u.free_reroll || 0) + eq.freeReroll,
       extraSlots: (u.extra_slots || 0) * 2
     };
   }
@@ -109,9 +172,22 @@
     getHero: getActiveHero,
     getCore: getActiveCore,
     getMetaBonuses,
+    getEquipmentBonuses,
+    getCardLevel,
     isLocked: () => battle.inBattle,
     onImpulseShield: (amt) => { battle.hero.shield += amt; },
     onBubbleBurst: () => battle.triggerBubbleBurst(),
+    onTutorialAction: (act) => advanceTutorial(act),
+    onRecipeDiscovered: (recipe) => {
+      if (!recipe) return;
+      const isNew = !state.save.discoveredRecipes.includes(recipe.id);
+      if (isNew) {
+        state.save.discoveredRecipes.push(recipe.id);
+        writeSave(state.save);
+      }
+      const prefix = isNew ? "📖 新配方收錄編年史！" : "👑 配方進化成功：";
+      showWaveBanner(`${prefix} ${recipe.icon} ${recipe.name}`, "boss");
+    },
     onBoardChanged: () => {
       battle.syncCompanionsFromBoard();
       refreshUI();
@@ -129,7 +205,7 @@
         state.shopSlots[shopIndex].locked = false;
       }
       SFX.playCoin();
-      renderShop();
+      renderShop(false);
       refreshUI();
       return true;
     }
@@ -139,7 +215,7 @@
     getHero: getActiveHero,
     onFieldGold: (amt) => { state.gold += amt; refreshUI(); },
     onWaveCleared: handleWaveCleared,
-    onDefeat: () => handleRunEnd(false)
+    onDefeat: (reason) => handleRunEnd(false, reason)
   });
 
   if (tabBoard && tabShop) {
@@ -152,10 +228,14 @@
     const meta = getMetaBonuses();
     const core = getActiveCore();
     const hero = getActiveHero();
+    const mode = getActiveMode();
 
+    const diff = getActiveDifficulty();
     state.waveIndex = 0;
-    state.gold = 12 + meta.startGold;
+    state.gold = 10 + meta.startGold;
     state.freeRerollsLeft = meta.freeRerolls + (core.extraFreeReroll || 0);
+    state.rerollCountThisWave = 0;
+    state.pityCounter = 0;
     state.shopMode = "items";
 
     board.initGrid(meta.extraSlots);
@@ -163,14 +243,16 @@
     if (hero.starterItem) board.tryAutoPlace(hero.starterItem);
     board.evaluateBoard();
 
-    battle.resetHeroForRun(100 + meta.heroHp, meta.agilityMult);
+    battle.resetHeroForRun(100 + meta.heroHp, meta.agilityMult, mode.id, diff);
     battle.syncCompanionsFromBoard();
 
-    rollShop(true);
+    rollShop(true, true, false);
+    state.tutorialStep = state.save.tutorialDone ? 3 : 0;
+    renderTutorialBubble();
     modalStart.classList.add("hidden");
     modalGameOver.classList.add("hidden");
     refreshUI();
-    showWaveBanner(`${hero.icon} 試著拖曳史萊姆按 R 硬塞變形，或把裝備直接塞進史萊姆肚裡！`, "normal");
+    showWaveBanner(`${mode.icon} ${mode.name}開始！拖曳史萊姆按 R 硬塞變形，或把裝備塞進肚裡！`, "normal");
   }
 
   function getRareChance() {
@@ -179,21 +261,34 @@
     return Math.min(0.78, 0.22 + meta.shopLuck + cloverLuck + state.waveIndex * 0.035);
   }
 
-  function rollShop(ignoreLocks = false) {
+  function getRerollCost() {
+    if (state.freeRerollsLeft > 0) return 0;
+    return 2 + state.rerollCountThisWave;
+  }
+
+  function rollShop(ignoreLocks = false, animate = true, guaranteeRare = false) {
     const core = getActiveCore();
     const rareChance = getRareChance();
 
     if (state.shopMode === "bags") {
       state.shopSlots = GAME_DATA.CONTAINERS.map(def => ({ def, sold: false, locked: false }));
-      renderShop();
+      renderShop(animate);
       return;
     }
 
-    const pool = Object.values(GAME_DATA.ITEMS);
+    const pool = Object.values(GAME_DATA.ITEMS).filter(it => isCardUnlocked(it));
+    const rarePool = pool.filter(it => it.rarity === "rare" || it.isMorphGem || it.category === "tool");
     const nextSlots = [];
+    let pityApplied = false;
     for (let i = 0; i < 4; i++) {
       const prev = state.shopSlots[i];
       if (!ignoreLocks && prev && prev.locked && !prev.sold) { nextSlots.push(prev); continue; }
+      if (guaranteeRare && !pityApplied && rarePool.length > 0) {
+        const chosen = rarePool[Math.floor(Math.random() * rarePool.length)];
+        nextSlots.push({ def: chosen, sold: false, locked: false });
+        pityApplied = true;
+        continue;
+      }
       const wantRare = Math.random() < rareChance;
       const weighted = pool.map(it => {
         let w = 1.0;
@@ -209,30 +304,37 @@
       nextSlots.push({ def: chosen, sold: false, locked: false });
     }
     state.shopSlots = nextSlots;
-    renderShop();
+    renderShop(animate);
   }
 
-  function renderShop() {
+  function renderShop(animate = false) {
     elShopTray.innerHTML = "";
     elOddsBadge.textContent = `稀有率 ${Math.round(getRareChance() * 100)}%`;
+    if (elPityBadge) {
+      elPityBadge.textContent = state.pityCounter >= 2 ? "保底 2/3 ✨下抽必稀有!" : `保底 ${state.pityCounter}/3`;
+      elPityBadge.classList.toggle("ready", state.pityCounter >= 2);
+    }
 
     state.shopSlots.forEach((slot, idx) => {
       const def = slot.def;
+      const lv = getCardLevel(def.id);
       const card = document.createElement("div");
-      card.className = `shop-card rarity-${def.rarity || "common"}${slot.locked ? " locked" : ""}${slot.sold ? " sold" : ""}`;
+      card.className = `shop-card rarity-${def.rarity || "common"}${slot.locked ? " locked" : ""}${slot.sold ? " sold" : ""}${animate && !slot.locked ? " gacha-spin" : ""}`;
 
       const tagLabel =
         def.category === "active" ? `主動·${def.volume}格` :
+        def.isMorphGem ? "質變寶石💎" :
         def.category === "support" ? "共振材質" :
         def.category === "tool" ? "手術耗材" :
         def.category === "bag" ? "容器" :
+        def.isEmptyRelic ? "留白空格🍃" :
         def.swallowable ? "可吞噬🫧" : "硬質施壓";
 
       card.innerHTML = `
         <span class="shop-type-tag ${def.category}">${tagLabel}</span>
         ${def.category !== "bag" ? `<button class="shop-lock-btn" title="鎖定此商品">${slot.locked ? "🔒" : "🔓"}</button>` : ""}
         <div class="shop-preview">${renderMiniPolyominoSVG(def)}</div>
-        <div class="shop-name">${def.name}</div>
+        <div class="shop-name">${def.name}${lv > 1 ? ` <span class="card-lv-pip">Lv.${lv}</span>` : ""}</div>
         <div class="shop-price">💰 ${def.price}</div>
       `;
 
@@ -242,7 +344,7 @@
           e.stopPropagation();
           slot.locked = !slot.locked;
           SFX.playRotate();
-          renderShop();
+          renderShop(false);
         });
       }
 
@@ -261,14 +363,18 @@
       elShopTray.appendChild(card);
     });
 
-    btnReroll.textContent = `重抽 (${state.freeRerollsLeft > 0 ? "免費" : "2金"})`;
-    btnBuyBag.textContent = state.shopMode === "bags" ? "返回商店" : "擴張容器";
+    const cost = getRerollCost();
+    btnReroll.textContent = `🎲 抽獎重抽 (${cost === 0 ? "免費" : `${cost}金`})`;
+    btnBuyBag.textContent = state.shopMode === "bags" ? "返回抽獎" : "擴張容器";
   }
 
   function renderMiniPolyominoSVG(def) {
-    if (def.category === "tool") {
-      return `<div style="font-size:28px">${def.toolType === "cut" ? "🔪" : "💊"}</div>`;
+    if (def.category === "tool") return `<div style="font-size:28px">${def.toolType === "cut" ? "🔪" : "💊"}</div>`;
+    if (def.isMorphGem) {
+      const mIcon = { split: "💎", orbit: "🌀", nova: "✴️", bounce: "🟡" }[def.morphType] || "💎";
+      return `<div style="font-size:26px">${mIcon}</div>`;
     }
+    if (def.isEmptyRelic) return `<div style="font-size:26px">🎐</div>`;
     const cells = def.cells || [[0, 0]];
     const minX = Math.min(...cells.map(p => p[0])), maxX = Math.max(...cells.map(p => p[0]));
     const minY = Math.min(...cells.map(p => p[1])), maxY = Math.max(...cells.map(p => p[1]));
@@ -291,16 +397,13 @@
     }
     if (instance && instance.computed) {
       const c = instance.computed;
-      extraHtml += `<div class="tt-good">傷害 ${c.finalDamage} · 基礎充能 ${c.cooldown.toFixed(2)}s${c.heal ? ` · 治療 ${c.heal}` : ""}</div>`;
+      extraHtml += `<div class="tt-good">Lv.${c.cardLv} · 傷害 ${c.finalDamage} · 生命 ${c.maxHp} · 充能 ${c.cooldown.toFixed(2)}s${c.heal ? ` · 治療 ${c.heal}` : ""}</div>`;
     }
     if (instance && instance.moodReasons && instance.moodReasons.length > 0) {
       extraHtml += `<div class="tt-good">${instance.moodReasons.join("<br>")}</div>`;
     }
-    elTooltip.innerHTML = `
-      <h4>${def.name}${instance?.isHybrid ? " ✨混種" : ""}</h4>
-      ${extraHtml}
-      <div>${def.desc}</div>
-    `;
+    const displayTitle = instance?.evolvedName ? `👑 ${instance.evolvedName}` : `${def.name}${instance?.isHybrid ? " ✨混種" : ""}`;
+    elTooltip.innerHTML = `<h4>${displayTitle}</h4>${extraHtml}<div>${def.desc}</div>`;
     elTooltip.classList.remove("hidden");
     elTooltip.style.left = `${Math.min(window.innerWidth - 275, cx + 14)}px`;
     elTooltip.style.top = `${Math.min(window.innerHeight - 170, Math.max(12, cy - 16))}px`;
@@ -308,7 +411,7 @@
 
   function updateInspector(item) {
     if (!item) {
-      elInspector.innerHTML = `<span class="inspector-hint">拖曳史萊姆按 <b>R</b> 切換硬塞形狀（1×4 變光柱、L 型變追蹤）；把 1 格裝備直接拖到史萊姆身上即可「透明吞噬」！</span>`;
+      elInspector.innerHTML = `<span class="inspector-hint">拖曳史萊姆按 <b>R</b> 切換硬塞形狀；把 1 格裝備／質變寶石直接拖進史萊姆肚內！按 <b>W</b> 開編年史。</span>`;
       btnSell.disabled = true;
       if (btnSpit) btnSpit.disabled = true;
       return;
@@ -316,41 +419,178 @@
     btnSell.disabled = battle.inBattle;
     if (btnSpit) btnSpit.disabled = battle.inBattle || !(item.swallowed && item.swallowed.length > 0);
     if (item.def.isSlime) {
-      elInspector.innerHTML = `<b>${item.def.name}${item.isHybrid ? " ✨混種" : ""}</b>｜${item.shapeInfo.label}（${item.shapeInfo.skillLabel}）· 壓力 <b>${item.pressure}%</b> · 胃 ${item.swallowed.length}/${board.getMaxStomach(item)}（按 R 轉後座力方向）`;
+      const label = item.evolvedName ? `👑 ${item.evolvedName}` : `${item.def.name}${item.isHybrid ? " ✨混種" : ""}`;
+      const hpStr = item.computed ? ` · ❤ ${item.computed.maxHp}` : "";
+      elInspector.innerHTML = `<b>${label}</b>｜${item.shapeInfo.label}（${item.shapeInfo.skillLabel}）· 壓力 <b>${item.pressure}%</b>${hpStr} · 胃 ${item.swallowed.length}/${board.getMaxStomach(item)}`;
     } else {
       elInspector.innerHTML = `<b>${item.def.name}</b> — ${item.def.desc}`;
     }
   }
 
-  function handleWaveCleared() {
-    const waveDef = GAME_DATA.WAVES[state.waveIndex];
-    state.gold += waveDef.reward;
-    SFX.playSynthesize();
-    if (state.waveIndex >= GAME_DATA.WAVES.length - 1) { handleRunEnd(true); return; }
+  // === Wave Milestone 3-Choose-1 Reward Modal ===
+  function openMilestoneModal(waveNum) {
+    if (typeof bot !== "undefined" && bot.enabled) {
+      // Auto-pick for AI bot so auto-testing never stalls
+      state.gold += 6; refreshUI(); return;
+    }
+    const pool = Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool" && isCardUnlocked(it));
+    const picks = [];
+    const used = new Set();
+    while (picks.length < 3 && used.size < pool.length) {
+      const cand = pool[Math.floor(Math.random() * pool.length)];
+      if (!used.has(cand.id)) { used.add(cand.id); picks.push(cand); }
+    }
+    document.getElementById("milestone-title").textContent = `🎁 第 ${waveNum} 波補給寶箱（3 選 1）`;
+    const wrap = document.getElementById("milestone-choices");
+    wrap.innerHTML = "";
+    picks.forEach(def => {
+      const card = document.createElement("div");
+      card.className = `milestone-card rarity-${def.rarity || "common"}`;
+      card.innerHTML = `
+        <div class="shop-preview">${renderMiniPolyominoSVG(def)}</div>
+        <h4>${def.name}</h4>
+        <p>${def.desc}</p>
+        <button type="button" class="btn btn-primary btn-mini" style="width:100%">免費領取</button>
+      `;
+      card.addEventListener("click", () => {
+        const placed = board.tryAutoPlace(def.id);
+        modalMilestone.classList.add("hidden");
+        if (placed) {
+          SFX.playSynthesize();
+          showWaveBanner(`🎁 已領取「${def.name}」放入行囊！`, "normal");
+        } else {
+          state.gold += 6;
+          SFX.playCoin();
+          showWaveBanner(`行囊空間不足，「${def.name}」已自動折換為 +6 金幣！`, "normal");
+        }
+        refreshUI();
+      });
+      wrap.appendChild(card);
+    });
+    modalMilestone.classList.remove("hidden");
+  }
 
+  // === Pre-Trial Risk/Reward Event Modal ===
+  function openTrialEventModal(waveDef, onChosen) {
+    if (typeof bot !== "undefined" && bot.enabled) {
+      onChosen(GAME_DATA.TRIAL_EVENTS[0].safe);
+      return;
+    }
+    const ev = GAME_DATA.TRIAL_EVENTS[Math.floor(Math.random() * GAME_DATA.TRIAL_EVENTS.length)];
+    document.getElementById("trial-event-title").textContent = `⚖️ ${ev.title}（${waveDef.title}）`;
+    document.getElementById("trial-event-desc").textContent = ev.desc;
+    const wrap = document.getElementById("trial-event-choices");
+    wrap.innerHTML = `
+      <div class="event-card risk" id="ev-pick-risk">
+        <h4>${ev.risk.label}</h4>
+        <p>${ev.risk.effectText}</p>
+        <button type="button" class="btn btn-danger" style="width:100%">接受高風險契約 🔥</button>
+      </div>
+      <div class="event-card safe" id="ev-pick-safe">
+        <h4>${ev.safe.label}</h4>
+        <p>${ev.safe.effectText}</p>
+        <button type="button" class="btn btn-primary" style="width:100%">領取穩健祝福 🛡️</button>
+      </div>
+    `;
+    wrap.querySelector("#ev-pick-risk").addEventListener("click", () => {
+      modalTrialEvent.classList.add("hidden");
+      SFX.playSynthesize();
+      onChosen(ev.risk);
+    });
+    wrap.querySelector("#ev-pick-safe").addEventListener("click", () => {
+      modalTrialEvent.classList.add("hidden");
+      SFX.playPurr();
+      onChosen(ev.safe);
+    });
+    modalTrialEvent.classList.remove("hidden");
+  }
+
+  function handleWaveCleared(eventMod) {
+    const mode = getActiveMode();
+    const waveDef = GAME_DATA.WAVES[state.waveIndex];
+    const extraGold = eventMod?.bonusGold || 0;
+    const extraCrystals = eventMod?.bonusCrystals || 0;
+    state.gold += waveDef.reward + extraGold;
+    if (extraCrystals > 0) { state.save.crystals += extraCrystals; }
+    state.save.progress.bestWave = Math.max(state.save.progress.bestWave || 0, state.waveIndex + 1);
+    writeSave(state.save);
+
+    SFX.playSynthesize();
+    if (state.waveIndex + 1 >= mode.maxWaves || state.waveIndex >= GAME_DATA.WAVES.length - 1) {
+      handleRunEnd(true, "victory");
+      return;
+    }
+
+    const clearedWaveDef = waveDef;
     state.waveIndex++;
     const meta = getMetaBonuses(), core = getActiveCore();
     state.freeRerollsLeft = meta.freeRerolls + (core.extraFreeReroll || 0);
+    state.rerollCountThisWave = 0;
     state.shopMode = "items";
-    rollShop(false);
+    rollShop(false, true);
     refreshUI();
 
     const nextWave = GAME_DATA.WAVES[state.waveIndex];
     const bannerType = nextWave.type === "boss" ? "boss" : nextWave.type === "trial" ? "trial" : "normal";
-    showWaveBanner(`波次通過！獲得 ${waveDef.reward} 金幣 · 下一波：${nextWave.title}`, bannerType);
+    showWaveBanner(`波次通過！獲得 ${clearedWaveDef.reward + extraGold} 金幣 · 下一波：${nextWave.title}`, bannerType);
+
+    if (clearedWaveDef.milestone) {
+      openMilestoneModal(clearedWaveDef.wave);
+    }
   }
 
-  function handleRunEnd(victory) {
-    const wavesCleared = victory ? GAME_DATA.WAVES.length : state.waveIndex;
-    const reward = Math.max(8, wavesCleared * 8 + Math.floor(battle.killsThisRun * 0.4) + (victory ? 30 : 0));
+  function awardRunEquipment(victory, wavesCleared) {
+    if (!victory && wavesCleared < 1) return null;
+    const pool = Object.values(GAME_DATA.HERO_EQUIPMENT);
+    const weighted = pool.map(eq => {
+      let w = eq.rarity === "common" ? 3 : eq.rarity === "rare" ? (victory ? 3.5 : 1.8) : (victory ? 2.5 : 0.7);
+      if (!state.save.ownedEquipment[eq.id]) w *= 1.6;
+      return { eq, w };
+    });
+    const total = weighted.reduce((s, x) => s + x.w, 0);
+    let r = Math.random() * total, picked = weighted[0].eq;
+    for (const x of weighted) { r -= x.w; if (r <= 0) { picked = x.eq; break; } }
+
+    const prevLv = state.save.ownedEquipment[picked.id] || 0;
+    const nextLv = Math.min(5, prevLv + 1);
+    state.save.ownedEquipment[picked.id] = nextLv;
+    if (!state.save.equipped[picked.slot]) {
+      state.save.equipped[picked.slot] = picked.id;
+    }
+    return { eq: picked, prevLv, nextLv };
+  }
+
+  function handleRunEnd(victory, reason = "hero") {
+    const mode = getActiveMode();
+    const diff = getActiveDifficulty();
+    const wavesCleared = victory ? mode.maxWaves : state.waveIndex;
+    const baseReward = Math.max(8, wavesCleared * 8 + Math.floor(battle.killsThisRun * 0.4) + (victory ? 30 : 0));
+    const reward = Math.round(baseReward * (mode.crystalMult || 1) * (diff.crystalMult || 1));
+
     state.save.crystals += reward;
+    state.save.progress.runsCompleted = (state.save.progress.runsCompleted || 0) + 1;
+    state.save.progress.bestWave = Math.max(state.save.progress.bestWave || 0, wavesCleared);
+    if (victory) state.save.progress.victories = (state.save.progress.victories || 0) + 1;
+
+    const loot = awardRunEquipment(victory, wavesCleared);
     writeSave(state.save);
 
-    document.getElementById("gameover-kicker").textContent = victory ? "VICTORY · BOSS DEFEATED" : "RUN ENDED · KEEP GROWING";
-    document.getElementById("gameover-title").textContent = victory ? "恭喜擊敗熔岩魔龍「赤鱗」！" : `止步於第 ${state.waveIndex + 1} 波`;
+    const defeatText = reason === "base" ? "史萊姆聖樹基地已遭攻破！" : reason === "timeout" ? "討伐時間耗盡，未能於限時內清場！" : `英雄力竭，止步於第 ${state.waveIndex + 1} 波`;
+    document.getElementById("gameover-kicker").textContent = victory ? "VICTORY · RUN COMPLETE" : "RUN ENDED · KEEP GROWING";
+    document.getElementById("gameover-title").textContent = victory ? `恭喜通關「${mode.name}」！` : defeatText;
     document.getElementById("gameover-summary").textContent =
-      `本局共通過 ${wavesCleared} / ${GAME_DATA.WAVES.length} 波，擊退 ${battle.killsThisRun} 隻魔物。無論勝負皆可帶回史萊姆結晶強化星象天賦樹！`;
+      `本局共通過 ${wavesCleared} / ${mode.maxWaves} 波，擊退 ${battle.killsThisRun} 隻魔物。已將史萊姆結晶與主角戰利品帶回祭壇！`;
     document.getElementById("gameover-reward").textContent = `+${reward} 💎`;
+
+    const lootBox = document.getElementById("gameover-loot-box");
+    if (loot && lootBox) {
+      lootBox.classList.remove("hidden");
+      document.getElementById("gameover-loot-label").textContent = loot.prevLv > 0 ? "✨ 主角裝備重複強化" : "🎁 獲得新主角裝備";
+      document.getElementById("gameover-loot-name").textContent = `${loot.eq.icon} ${loot.eq.name} (Lv.${loot.nextLv})`;
+    } else if (lootBox) {
+      lootBox.classList.add("hidden");
+    }
+
     modalGameOver.classList.remove("hidden");
     refreshUI();
     if (typeof bot !== "undefined") bot.onRunEnded(victory, wavesCleared, battle.killsThisRun, reward);
@@ -366,11 +606,12 @@
   }
 
   function refreshUI() {
+    const mode = getActiveMode();
     const waveDef = GAME_DATA.WAVES[state.waveIndex] || GAME_DATA.WAVES[GAME_DATA.WAVES.length - 1];
     const hero = getActiveHero(), core = getActiveCore();
     const stats = board.boardStats || board.evaluateBoard();
 
-    elWave.textContent = `波次 ${state.waveIndex + 1} / ${GAME_DATA.WAVES.length}`;
+    elWave.textContent = `${mode.icon} 波次 ${state.waveIndex + 1} / ${mode.maxWaves}`;
     elCore.textContent = `${hero.icon} ${hero.name} · ${core.icon} ${core.name}`;
     elGold.textContent = `金幣：${state.gold}`;
     elCrystal.textContent = `結晶：${state.save.crystals}`;
@@ -381,11 +622,27 @@
     else elHeroShield.classList.add("hidden");
 
     const activeCount = stats.activeSlimes.length;
+    const aliveCount = battle.companions.filter(c => !c.dead).length;
     const avgPress = activeCount > 0 ? Math.round(stats.activeSlimes.reduce((s, x) => s + x.pressure, 0) / activeCount) : 0;
-    const swallowedTotal = board.items.reduce((s, x) => s + (x.swallowed?.length || 0), 0);
+    const emptyCnt = stats.emptyUnlockedCount || 0;
     elSynergySummary.textContent = activeCount === 0
-      ? "目前沒有主動史萊姆！從右下拖曳史萊姆進棋盤，按 R 可切換 2×2／1×4／L 型變形！"
-      : `出戰史萊姆 ${activeCount} 隻 · 平均壓力 ${avgPress}% · 已透明吞噬 ${swallowedTotal} 件裝備 · 點擊草地可插旗調動`;
+      ? "目前沒有主動史萊姆！從右下抽獎商店拖曳史萊姆進棋盤，按 R 硬塞變形！"
+      : `出戰 ${aliveCount}/${activeCount} 隻 · 平均壓力 ${avgPress}% · 留白空格 ${emptyCnt} · 點擊草地可插旗調動`;
+
+    // Live Synthesis Bar
+    const avail = stats.availableRecipes || [];
+    if (!battle.inBattle && avail.length > 0 && elSynthBar) {
+      const pair = avail[0];
+      elSynthText.textContent = `✨ 可合成進化：${pair.recipe.icon} ${pair.recipe.name}`;
+      btnSynthesize.disabled = state.gold < 3;
+      elSynthBar.classList.remove("hidden");
+    } else if (elSynthBar) {
+      elSynthBar.classList.add("hidden");
+    }
+
+    if (btnDeck) {
+      btnDeck.textContent = isDeckUnlocked() ? "🃏 卡池" : "🔒 卡池";
+    }
 
     btnStartWave.disabled = battle.inBattle;
     btnStartWave.textContent = battle.inBattle ? "戰鬥進行中..." : `開始 ${waveDef.title.split(" · ")[0]} ▶`;
@@ -395,6 +652,35 @@
 
     document.getElementById("start-crystal-count").textContent = state.save.crystals;
     document.getElementById("tree-crystal-count").textContent = state.save.crystals;
+    const deckCrys = document.getElementById("deck-crystal-count");
+    if (deckCrys) deckCrys.textContent = state.save.crystals;
+  }
+
+  // === Start Altar Renderers ===
+  function renderModeChoices() {
+    const wrap = document.getElementById("mode-choices");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+    GAME_DATA.MODES.forEach(mode => {
+      const unlocked = mode.isUnlocked(state.save.progress);
+      if (!unlocked && state.selectedModeId === mode.id) state.selectedModeId = "standard";
+      const card = document.createElement("div");
+      card.className = `mode-card${mode.id === state.selectedModeId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
+      card.innerHTML = `
+        <div class="mode-card-top">
+          <strong>${mode.icon} ${mode.name}</strong>
+          <span class="codex-badge">${unlocked ? `結晶×${mode.crystalMult}` : "🔒 未解鎖"}</span>
+        </div>
+        <p>${unlocked ? mode.desc : `解鎖條件：${mode.unlockText}`}</p>
+      `;
+      card.addEventListener("click", () => {
+        if (!unlocked) { SFX.playShiver(); return; }
+        state.selectedModeId = mode.id;
+        SFX.playRotate();
+        renderModeChoices();
+      });
+      wrap.appendChild(card);
+    });
   }
 
   function renderHeroChoices() {
@@ -414,6 +700,45 @@
       `;
       card.addEventListener("click", () => { state.selectedHeroId = hero.id; SFX.playRotate(); renderHeroChoices(); });
       wrap.appendChild(card);
+    });
+  }
+
+  function renderHeroEquipmentRow() {
+    const wrap = document.getElementById("hero-equip-row");
+    if (!wrap) return;
+    const slots = [
+      { key: "weapon", label: "武器槽", emptyIcon: "🗡️" },
+      { key: "armor", label: "護甲槽", emptyIcon: "🛡️" },
+      { key: "trinket", label: "飾品槽", emptyIcon: "💍" }
+    ];
+    wrap.innerHTML = "";
+    slots.forEach(s => {
+      const ownedForSlot = Object.values(GAME_DATA.HERO_EQUIPMENT).filter(eq => eq.slot === s.key && (state.save.ownedEquipment[eq.id] || 0) > 0);
+      const curId = state.save.equipped[s.key];
+      const curEq = curId && state.save.ownedEquipment[curId] ? GAME_DATA.HERO_EQUIPMENT[curId] : null;
+      const curLv = curEq ? state.save.ownedEquipment[curEq.id] : 0;
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `equip-slot-btn${curEq ? ` rarity-${curEq.rarity}` : " empty"}`;
+      btn.innerHTML = `
+        <span class="eq-icon">${curEq ? curEq.icon : s.emptyIcon}</span>
+        <div class="eq-text">
+          <small>${s.label} (${ownedForSlot.length} 件可用)</small>
+          <strong>${curEq ? `${curEq.name} Lv.${curLv}` : "尚未獲得（完成 1 場掉落）"}</strong>
+        </div>
+      `;
+      btn.title = curEq ? `${curEq.desc}（點擊切換此部位裝備）` : "完成一場冒險即可隨機獲得主角永久裝備！";
+      btn.addEventListener("click", () => {
+        if (ownedForSlot.length === 0) { SFX.playShiver(); return; }
+        const curIdx = ownedForSlot.findIndex(e => e.id === curId);
+        const nextEq = ownedForSlot[(curIdx + 1) % ownedForSlot.length];
+        state.save.equipped[s.key] = nextEq.id;
+        writeSave(state.save);
+        SFX.playRotate();
+        renderHeroEquipmentRow();
+      });
+      wrap.appendChild(btn);
     });
   }
 
@@ -445,6 +770,171 @@
     });
   }
 
+  function openAltarModal() {
+    const showAdvanced = (state.save.progress.runsCompleted || 0) >= 1 || (state.save.progress.bestWave || 0) >= 3 || Object.keys(state.save.ownedEquipment || {}).length > 0;
+    const modeSec = document.getElementById("altar-mode-section");
+    const equipWrap = document.getElementById("hero-equip-wrap");
+    const lblHero = document.getElementById("label-hero-section");
+    const lblCore = document.getElementById("label-core-section");
+    const onboardHint = document.getElementById("altar-onboarding-hint");
+    if (modeSec) modeSec.classList.toggle("hidden", !showAdvanced);
+    if (equipWrap) equipWrap.classList.toggle("hidden", !showAdvanced);
+    const btnForge = document.getElementById("btn-forge-equip");
+    if (btnForge) btnForge.disabled = state.save.crystals < 20;
+    if (onboardHint) onboardHint.classList.toggle("hidden", showAdvanced);
+    if (lblHero) lblHero.textContent = showAdvanced ? "② 選擇出戰主角與穿戴永久裝備" : "① 選擇出戰主角（改寫棋盤與戰場專屬技）";
+    if (lblCore) lblCore.textContent = showAdvanced ? "③ 選擇本局核心（決定開局史萊姆與抽獎機率偏置）" : "② 選擇本局核心（決定開局史萊姆與抽獎偏置）";
+    renderDifficultyChoices();
+    renderModeChoices();
+    renderHeroChoices();
+    renderHeroEquipmentRow();
+    renderCoreChoices();
+    modalStart.classList.remove("hidden");
+  }
+
+  function renderDifficultyChoices() {
+    const wrap = document.getElementById("difficulty-choices");
+    if (!wrap || !GAME_DATA.DIFFICULTIES) return;
+    wrap.innerHTML = "";
+    GAME_DATA.DIFFICULTIES.forEach(d => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `diff-pill${d.id === state.selectedDifficultyId ? " selected" : ""}`;
+      btn.innerHTML = `<strong>${d.icon} 難度：${d.name}</strong><small>${d.desc}</small>`;
+      btn.addEventListener("click", () => {
+        state.selectedDifficultyId = d.id;
+        SFX.playRotate();
+        renderDifficultyChoices();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  function renderTutorialBubble() {
+    const wrap = document.getElementById("tutorial-bubble");
+    if (!wrap) return;
+    if (state.save.tutorialDone || state.tutorialStep >= 3 || state.waveIndex > 0) { wrap.classList.add("hidden"); return; }
+    const steps = [
+      "🫧 拖起棋盤上的史萊姆並按 R（或右鍵），試著硬塞成 1×4 長條光柱或 L 型追蹤！",
+      "🗡️ 把 1 格「勇者木劍」或裝備直接拖到透明史萊姆身上，體驗零佔格吞噬附魔！",
+      "▶ 按左下角「開始第 1 波」開戰，觀察史萊姆順著金色箭頭互相「Duang」共振！"
+    ];
+    document.getElementById("tutorial-step-badge").textContent = `新手引導 ${state.tutorialStep + 1}/3`;
+    document.getElementById("tutorial-text").textContent = steps[state.tutorialStep] || "";
+    wrap.classList.remove("hidden");
+  }
+
+  function advanceTutorial(action) {
+    if (state.save.tutorialDone || state.tutorialStep >= 3) return;
+    if (state.tutorialStep === 0 && action === "rotate") state.tutorialStep = 1;
+    else if (state.tutorialStep === 1 && (action === "swallow" || action === "wave_start")) state.tutorialStep = 2;
+    else if (action === "wave_start") { state.tutorialStep = 3; state.save.tutorialDone = true; writeSave(state.save); }
+    renderTutorialBubble();
+  }
+
+  const btnSkipTut = document.getElementById("btn-skip-tutorial");
+  if (btnSkipTut) {
+    btnSkipTut.addEventListener("click", () => {
+      state.tutorialStep = 3; state.save.tutorialDone = true; writeSave(state.save); renderTutorialBubble();
+    });
+  }
+
+  // === Card Pool & Booster Pack Modal ===
+  function renderDeckModal(pullMessage = null) {
+    document.getElementById("deck-crystal-count").textContent = state.save.crystals;
+    const resBox = document.getElementById("deck-pack-result");
+    if (pullMessage && resBox) {
+      resBox.textContent = pullMessage;
+      resBox.classList.remove("hidden");
+    } else if (resBox) {
+      resBox.classList.add("hidden");
+    }
+
+    const packBtn = document.getElementById("btn-open-pack");
+    if (packBtn) packBtn.disabled = state.save.crystals < 15;
+
+    const grid = document.getElementById("deck-grid");
+    grid.innerHTML = "";
+    const cards = Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool");
+    cards.forEach(def => {
+      const unlocked = isCardUnlocked(def);
+      const lv = getCardLevel(def.id);
+      const isMax = lv >= 5;
+      const upgCost = 10 + lv * 6;
+      const el = document.createElement("div");
+      el.className = `deck-card${unlocked ? "" : " locked"} rarity-${def.rarity || "common"}`;
+      el.innerHTML = `
+        <div class="codex-svg-box small">${renderMiniPolyominoSVG(def)}</div>
+        <div class="deck-card-info">
+          <strong>${def.name}</strong>
+          <small>${unlocked ? `Lv.${lv} / 5（威力 +${(lv - 1) * 10}%）` : "🔒 未解鎖（開啟卡包解鎖）"}</small>
+        </div>
+        ${unlocked
+          ? `<button type="button" class="btn btn-warm btn-mini" ${isMax || state.save.crystals < upgCost ? "disabled" : ""}>${isMax ? "滿級" : `強化 ${upgCost}💎`}</button>`
+          : `<span class="codex-badge badge-boss">卡池鎖定</span>`}
+      `;
+      const btn = el.querySelector("button");
+      if (btn && unlocked && !isMax) {
+        btn.addEventListener("click", () => {
+          if (state.save.crystals < upgCost) return;
+          state.save.crystals -= upgCost;
+          state.save.cardLevels[def.id] = lv + 1;
+          writeSave(state.save);
+          SFX.playSynthesize();
+          board.evaluateBoard();
+          refreshUI();
+          renderDeckModal(`✨ 「${def.name}」已永久強化至 Lv.${lv + 1}！`);
+        });
+      }
+      grid.appendChild(el);
+    });
+  }
+
+  function openDeckModal() {
+    if (!isDeckUnlocked()) {
+      SFX.playShiver();
+      showWaveBanner("🔒 卡池抽包將於「完成 1 場冒險」或「通關第 3 波」後解鎖！（Debug 面板可提前全開）", "trial");
+      return;
+    }
+    battle.paused = true;
+    renderDeckModal();
+    modalDeck.classList.remove("hidden");
+  }
+
+  document.getElementById("btn-open-pack").addEventListener("click", () => {
+    if (state.save.crystals < 15) { SFX.playShiver(); return; }
+    state.save.crystals -= 15;
+    const lockedPool = Object.values(GAME_DATA.ITEMS).filter(it => it.lockable && !state.save.unlockedCards.includes(it.id));
+    let msg = "";
+    if (lockedPool.length > 0) {
+      const picked = lockedPool[Math.floor(Math.random() * lockedPool.length)];
+      state.save.unlockedCards.push(picked.id);
+      msg = `🎉 解鎖新卡片進商店卡池：【${picked.name}】！`;
+    } else {
+      const upgradePool = Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool" && getCardLevel(it.id) < 5);
+      if (upgradePool.length > 0) {
+        const picked = upgradePool[Math.floor(Math.random() * upgradePool.length)];
+        const nextLv = getCardLevel(picked.id) + 1;
+        state.save.cardLevels[picked.id] = nextLv;
+        msg = `✨ 卡包重複強化：【${picked.name}】提升至 Lv.${nextLv}！`;
+      } else {
+        state.save.crystals += 15;
+        msg = "所有卡片皆已解鎖並滿級，已退回 15 結晶！";
+      }
+    }
+    writeSave(state.save);
+    SFX.playSynthesize();
+    board.evaluateBoard();
+    refreshUI();
+    renderDeckModal(msg);
+  });
+
+  document.getElementById("btn-close-deck").addEventListener("click", () => {
+    modalDeck.classList.add("hidden");
+    battle.paused = false;
+  });
+
+  // === Constellation Talent Tree ===
   let selectedTalentId = "root_pact";
   const branchNames = { root: "起源核心", econ: "經濟與行囊分支", vital: "勇者與防衛分支", arcane: "星象與共鳴分支" };
 
@@ -501,14 +991,35 @@
     };
   }
 
-  // Controls
-  btnStartWave.addEventListener("click", () => {
-    if (battle.inBattle) return;
-    const waveDef = GAME_DATA.WAVES[state.waveIndex], meta = getMetaBonuses();
-    battle.startWave(waveDef, 100 + meta.heroHp, meta.startShield, meta.agilityMult);
+  // === Controls ===
+  function launchWave(waveDef, eventMod = null) {
+    advanceTutorial("wave_start");
+    const meta = getMetaBonuses();
+    battle.startWave(waveDef, 100 + meta.heroHp, meta.startShield, meta.agilityMult, eventMod);
     showWaveBanner(waveDef.title, waveDef.type === "boss" ? "boss" : waveDef.type === "trial" ? "trial" : "normal");
     refreshUI();
+  }
+
+  btnStartWave.addEventListener("click", () => {
+    if (battle.inBattle) return;
+    const waveDef = GAME_DATA.WAVES[state.waveIndex];
+    if (waveDef.trialEvent) {
+      openTrialEventModal(waveDef, (chosenMod) => launchWave(waveDef, chosenMod));
+    } else {
+      launchWave(waveDef, null);
+    }
   });
+
+  if (btnSynthesize) {
+    btnSynthesize.addEventListener("click", () => {
+      if (battle.inBattle) return;
+      const avail = board.availableRecipes || [];
+      if (avail.length === 0 || state.gold < 3) { SFX.playShiver(); return; }
+      state.gold -= 3;
+      board.synthesizePair(avail[0]);
+      refreshUI();
+    });
+  }
 
   btnRotate.addEventListener("click", () => board.rotateActive());
   if (btnSpit) btnSpit.addEventListener("click", () => { if (!battle.inBattle) board.spitSelectedItem(); });
@@ -517,23 +1028,73 @@
   btnReroll.addEventListener("click", () => {
     if (battle.inBattle) return;
     if (state.shopMode === "bags") state.shopMode = "items";
-    if (state.freeRerollsLeft > 0) { state.freeRerollsLeft--; SFX.playRotate(); rollShop(false); }
-    else if (state.gold >= 2) { state.gold -= 2; SFX.playCoin(); rollShop(false); }
-    else { SFX.playShiver(); return; }
+    const cost = getRerollCost();
+    if (cost === 0) {
+      state.freeRerollsLeft--;
+      SFX.playRotate();
+    } else if (state.gold >= cost) {
+      state.gold -= cost;
+      state.rerollCountThisWave++;
+      SFX.playCoin();
+    } else {
+      SFX.playShiver();
+      showWaveBanner(`金幣不足（本次重抽需 ${cost} 金）！`, "normal");
+      return;
+    }
+    state.pityCounter++;
+    const hitPity = state.pityCounter >= 3;
+    if (hitPity) {
+      state.pityCounter = 0;
+      showWaveBanner("✨ 抽獎 3 次保底觸發！本輪必出稀有史萊姆或質變寶石！", "trial");
+    }
+    rollShop(false, true, hitPity);
     refreshUI();
   });
 
-  btnBuyBag.addEventListener("click", () => { if (!battle.inBattle) { state.shopMode = state.shopMode === "bags" ? "items" : "bags"; SFX.playRotate(); rollShop(false); } });
+  btnBuyBag.addEventListener("click", () => { if (!battle.inBattle) { state.shopMode = state.shopMode === "bags" ? "items" : "bags"; SFX.playRotate(); rollShop(false, false); } });
   btnSpeed.addEventListener("click", () => { battle.speedMult = battle.speedMult === 1 ? 2 : battle.speedMult === 2 ? 4 : 1; btnSpeed.textContent = `${battle.speedMult}x`; SFX.playRotate(); });
   btnMute.addEventListener("click", () => { btnMute.textContent = SFX.toggleMute() ? "🔇" : "🔊"; });
+  const btnBgm = document.getElementById("btn-bgm");
+  if (btnBgm) btnBgm.addEventListener("click", () => { btnBgm.textContent = SFX.toggleBgm() ? "🎵" : "🎵✕"; });
+  const btnForgeEquip = document.getElementById("btn-forge-equip");
+  if (btnForgeEquip) {
+    btnForgeEquip.addEventListener("click", () => {
+      if (state.save.crystals < 20) { SFX.playShiver(); return; }
+      state.save.crystals -= 20;
+      const loot = awardRunEquipment(true, 8);
+      writeSave(state.save);
+      SFX.playSynthesize();
+      openAltarModal();
+      refreshUI();
+      if (loot) showWaveBanner(`⚒️ 鍛造成功：${loot.eq.icon} ${loot.eq.name} (Lv.${loot.nextLv})！`, "boss");
+    });
+  }
   btnUpgrades.addEventListener("click", () => { renderUpgradeTree(); modalUpgrades.classList.remove("hidden"); });
+  if (btnDeck) btnDeck.addEventListener("click", openDeckModal);
   document.getElementById("btn-open-tree-from-start").addEventListener("click", () => { renderUpgradeTree(); modalUpgrades.classList.remove("hidden"); });
+  document.getElementById("btn-open-deck-from-start").addEventListener("click", openDeckModal);
   document.getElementById("btn-close-upgrades").addEventListener("click", () => modalUpgrades.classList.add("hidden"));
-  document.getElementById("btn-reset-save").addEventListener("click", () => { state.save = structuredClone(defaultSave); writeSave(state.save); renderUpgradeTree(); refreshUI(); });
-  btnRestart.addEventListener("click", () => { renderHeroChoices(); renderCoreChoices(); modalStart.classList.remove("hidden"); });
+  document.getElementById("btn-reset-save").addEventListener("click", () => { state.save = structuredClone(defaultSave); writeSave(state.save); renderUpgradeTree(); openAltarModal(); refreshUI(); });
+  btnRestart.addEventListener("click", openAltarModal);
   document.getElementById("btn-begin-run").addEventListener("click", startNewRun);
-  document.getElementById("btn-gameover-retry").addEventListener("click", () => { modalGameOver.classList.add("hidden"); renderHeroChoices(); renderCoreChoices(); modalStart.classList.remove("hidden"); });
+  document.getElementById("btn-gameover-retry").addEventListener("click", () => { modalGameOver.classList.add("hidden"); openAltarModal(); });
   document.getElementById("btn-gameover-tree").addEventListener("click", () => { renderUpgradeTree(); modalUpgrades.classList.remove("hidden"); });
+
+  // 《史萊姆編年史》
+  const codex = new CodexController({
+    getDiscoveredRecipes: () => state.save.discoveredRecipes || [],
+    getUnlockedCards: () => state.save.unlockedCards || [],
+    getCardLevel,
+    getOwnedEquipment: () => state.save.ownedEquipment || {},
+    isSpoilerMode: () => Boolean(state.save.codexSpoilerMode),
+    setSpoilerMode: (val) => { state.save.codexSpoilerMode = Boolean(val); writeSave(state.save); },
+    renderMiniPolyominoSVG,
+    onOpenChange: (isOpen) => { battle.paused = isOpen; }
+  });
+  const btnCodex = document.getElementById("btn-codex");
+  if (btnCodex) btnCodex.addEventListener("click", () => codex.toggle());
+  const btnCodexStart = document.getElementById("btn-open-codex-from-start");
+  if (btnCodexStart) btnCodexStart.addEventListener("click", () => codex.open("items"));
 
   // Debug & AI Auto-Test
   const debugDrawer = document.getElementById("debug-drawer");
@@ -548,12 +1109,12 @@
 
   Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool").forEach(it => {
     const opt = document.createElement("option");
-    opt.value = it.id; opt.textContent = `${it.name}`;
+    opt.value = it.id; opt.textContent = it.name;
     dbgSpawnSelect.appendChild(opt);
   });
 
   const bot = new AutoTestBot({
-    board, battle, getActiveCore,
+    board, battle, getActiveCore, getActiveMode, getRerollCost,
     getGold: () => state.gold,
     spendGold: (amt) => { state.gold = Math.max(0, state.gold - amt); },
     getFreeRerolls: () => state.freeRerollsLeft,
@@ -563,8 +1124,20 @@
     isModalOpen: (w) => w === "start" ? !modalStart.classList.contains("hidden") : w === "gameover" ? !modalGameOver.classList.contains("hidden") : false,
     selectHero: (id) => { state.selectedHeroId = id; renderHeroChoices(); },
     selectCore: (id) => { state.selectedCoreId = id; renderCoreChoices(); },
+    selectUnlockedModeByIndex: (idx) => {
+      const unlocked = GAME_DATA.MODES.filter(m => m.isUnlocked(state.save.progress));
+      if (unlocked.length > 0) { state.selectedModeId = unlocked[idx % unlocked.length].id; renderModeChoices(); }
+    },
+    triggerSynthesis: () => {
+      const avail = board.availableRecipes || [];
+      if (avail.length === 0 || state.gold < 3) return false;
+      state.gold -= 3;
+      const ok = board.synthesizePair(avail[0]);
+      refreshUI();
+      return ok;
+    },
     startNewRun,
-    openStartModal: () => { modalGameOver.classList.add("hidden"); renderHeroChoices(); renderCoreChoices(); modalStart.classList.remove("hidden"); },
+    openStartModal: () => { modalGameOver.classList.add("hidden"); openAltarModal(); },
     feedShopItemToSlime: (slotIdx, slimeUid) => {
       const slot = state.shopSlots[slotIdx];
       const slime = board.items.find(i => i.uid === slimeUid);
@@ -573,7 +1146,7 @@
       slime.swallowed.push(slot.def.id);
       board.squishItem(slime, 1.35, 0.7);
       board.evaluateBoard(); SFX.playSwallow();
-      battle.syncCompanionsFromBoard(); renderShop(); refreshUI();
+      battle.syncCompanionsFromBoard(); renderShop(false); refreshUI();
       return true;
     },
     buyShopItemWithCells: (slotIdx, gx, gy, relCells) => {
@@ -585,7 +1158,7 @@
       board.squishItem(inst, 1.32, 0.7);
       board.items.push(inst);
       board.evaluateBoard(); SFX.playDrop(inst.pressure >= 35, false);
-      battle.syncCompanionsFromBoard(); renderShop(); refreshUI();
+      battle.syncCompanionsFromBoard(); renderShop(false); refreshUI();
       return true;
     },
     triggerReroll: () => btnReroll.click(),
@@ -625,11 +1198,25 @@
   document.getElementById("dbg-add-gold").addEventListener("click", () => { state.gold += 20; SFX.playCoin(); refreshUI(); });
   document.getElementById("dbg-add-crystal").addEventListener("click", () => { state.save.crystals += 50; writeSave(state.save); SFX.playCoin(); refreshUI(); });
   document.getElementById("dbg-unlock-all").addEventListener("click", () => { board.unlockAllSlots(); SFX.playSynthesize(); refreshUI(); });
+  document.getElementById("dbg-unlock-progress").addEventListener("click", () => {
+    state.save.progress = { runsCompleted: 3, bestWave: 12, victories: 2 };
+    Object.values(GAME_DATA.ITEMS).filter(it => it.lockable).forEach(it => {
+      if (!state.save.unlockedCards.includes(it.id)) state.save.unlockedCards.push(it.id);
+    });
+    Object.keys(GAME_DATA.HERO_EQUIPMENT).forEach(eqId => {
+      state.save.ownedEquipment[eqId] = Math.max(1, state.save.ownedEquipment[eqId] || 0);
+    });
+    state.save.equipped = { weapon: "eq_thunder_staff", armor: "eq_jelly_cloak", trinket: "eq_resonance_bell" };
+    state.save.crystals += 100;
+    writeSave(state.save);
+    SFX.playSynthesize();
+    renderModeChoices(); renderHeroEquipmentRow(); refreshUI();
+    showWaveBanner("🔓 Debug：已解鎖全部 4 大模式、卡池卡片與 9 件主角裝備！", "boss");
+  });
   document.getElementById("dbg-heal-hero").addEventListener("click", () => { battle.hero.hp = battle.hero.maxHp; battle.hero.shield += 40; refreshUI(); });
   document.getElementById("dbg-kill-wave").addEventListener("click", () => { if (battle.inBattle) battle.clearAllEnemies(); });
   document.getElementById("dbg-jump-trial").addEventListener("click", () => { if (!battle.inBattle) { state.waveIndex = 2; refreshUI(); showWaveBanner("Debug：已跳至第 3 波審判波次！", "trial"); } });
-  document.getElementById("dbg-jump-boss").addEventListener("click", () => { if (!battle.inBattle) { state.waveIndex = GAME_DATA.WAVES.length - 1; refreshUI(); showWaveBanner("Debug：已跳至第 8 波赤鱗魔龍 Boss 戰！", "boss"); } });
-  document.getElementById("dbg-speed-4x").addEventListener("click", () => { battle.speedMult = battle.speedMult === 4 ? 1 : 4; btnSpeed.textContent = `${battle.speedMult}x`; SFX.playRotate(); });
+  document.getElementById("dbg-jump-boss").addEventListener("click", () => { if (!battle.inBattle) { state.waveIndex = 7; refreshUI(); showWaveBanner("Debug：已跳至第 8 波赤鱗魔龍 Boss 戰！", "boss"); } });
   document.getElementById("dbg-spawn-btn").addEventListener("click", () => {
     if (battle.inBattle) return;
     const placed = board.tryAutoPlace(dbgSpawnSelect.value);
@@ -638,9 +1225,16 @@
   });
 
   window.addEventListener("keydown", (e) => {
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) {
+      if (e.key === "Escape" && codex.isOpen()) codex.close();
+      return;
+    }
+    if (e.key === "Escape" && codex.isOpen()) { codex.close(); return; }
+    if (e.key === "w" || e.key === "W") { codex.toggle(); return; }
+    if (codex.isOpen()) return;
     if (e.key === "r" || e.key === "R") board.rotateActive();
     else if (e.key === "d" || e.key === "D") toggleDebugDrawer();
-    else if (e.code === "Space" && modalStart.classList.contains("hidden") && modalUpgrades.classList.contains("hidden") && modalGameOver.classList.contains("hidden")) {
+    else if (e.code === "Space" && modalStart.classList.contains("hidden") && modalUpgrades.classList.contains("hidden") && modalDeck.classList.contains("hidden") && modalMilestone.classList.contains("hidden") && modalTrialEvent.classList.contains("hidden") && modalGameOver.classList.contains("hidden")) {
       e.preventDefault(); if (!battle.inBattle) btnStartWave.click();
     }
   });
@@ -665,8 +1259,7 @@
     requestAnimationFrame(loop);
   }
 
-  renderHeroChoices();
-  renderCoreChoices();
+  openAltarModal();
   refreshUI();
   requestAnimationFrame(loop);
 })();
