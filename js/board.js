@@ -151,21 +151,20 @@ class BoardEngine {
     return { kind: "blend", mixColor: "#fff2a8", icon: "✨" };
   }
 
+  getUnlockedStage() {
+    return this.callbacks.getUnlockedStage ? this.callbacks.getUnlockedStage() : 4;
+  }
+
   initGrid(extraSlots = 0) {
     this.grid = [];
     for (let r = 0; r < this.rows; r++) {
       const row = [];
       for (let c = 0; c < this.cols; c++) {
-        // v5.0 Scarcity: Start with a tight 12-cell (4x3) satchel so every cell & bag upgrade matters!
-        const unlocked = c >= 1 && c <= 4 && r >= 1 && r <= 3;
-        row.push({ unlocked, bagType: null });
+        // v8.0 Progressive Growing Board: start with a cozy 3x2 (6-tile) mini satchel!
+        const unlocked = c >= 2 && c <= 4 && r >= 2 && r <= 3;
+        row.push({ unlocked, bagType: null, sproutAnim: 0 });
       }
       this.grid.push(row);
-    }
-    const extraOrder = [[2, 4], [3, 4], [1, 4], [4, 4], [5, 2], [0, 2]];
-    for (let i = 0; i < Math.min(extraSlots, extraOrder.length); i++) {
-      const [c, r] = extraOrder[i];
-      this.grid[r][c].unlocked = true;
     }
     this.items = [];
     this.impulseQueue = [];
@@ -174,7 +173,92 @@ class BoardEngine {
     this.colorBleedSeams = [];
     this.selectedUid = null;
     this.dragging = null;
+    if (extraSlots > 0) this.growBoardBy(extraSlots, true);
+    this.computeCameraTarget(true);
     this.evaluateBoard();
+  }
+
+  growBoardBy(count = 2, silent = false) {
+    let grown = 0;
+    for (let step = 0; step < count; step++) {
+      let best = null;
+      let bestScore = Infinity;
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          if (this.grid[r][c].unlocked) continue;
+          let adjUnlocked = 0;
+          for (const [ox, oy] of this.ORTHO_DIRS) {
+            const nx = c + ox, ny = r + oy;
+            if (nx >= 0 && nx < this.cols && ny >= 0 && ny < this.rows && this.grid[ny][nx].unlocked) adjUnlocked++;
+          }
+          if (adjUnlocked === 0) continue;
+          // Prefer compact centered growth (more unlocked neighbors + closer to board center)
+          const distCenter = Math.hypot((c - 3.0) * 0.92, (r - 2.5) * 1.08);
+          const score = distCenter - adjUnlocked * 0.55;
+          if (score < bestScore) { bestScore = score; best = [c, r]; }
+        }
+      }
+      if (!best) break;
+      const [bc, br] = best;
+      this.grid[br][bc].unlocked = true;
+      this.grid[br][bc].sproutAnim = silent ? 0 : 1.0;
+      grown++;
+      if (!silent) {
+        const px = this.originX + (bc + 0.5) * this.cellSize;
+        const py = this.originY + (br + 0.5) * this.cellSize;
+        this.spawnSparkles(px, py, "#9ef0a8", 8);
+      }
+    }
+    if (grown > 0) {
+      this.computeCameraTarget(silent);
+      this.evaluateBoard();
+      if (!silent && this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+    }
+    return grown;
+  }
+
+  computeCameraTarget(snap = false) {
+    let minC = this.cols - 1, maxC = 0, minR = this.rows - 1, maxR = 0, any = false;
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        if (this.grid[r] && this.grid[r][c]?.unlocked) {
+          any = true;
+          if (c < minC) minC = c;
+          if (c > maxC) maxC = c;
+          if (r < minR) minR = r;
+          if (r > maxR) maxR = r;
+        }
+      }
+    }
+    if (!any) { minC = 2; maxC = 4; minR = 2; maxR = 3; }
+    // Show unlocked core + 1-tile soft soil border around it (clamped to 7x6)
+    this.targetCamMinC = Math.max(0, minC - 1);
+    this.targetCamMaxC = Math.min(this.cols - 1, maxC + 1);
+    this.targetCamMinR = Math.max(0, minR - 1);
+    this.targetCamMaxR = Math.min(this.rows - 1, maxR + 1);
+    if (snap || this.camMinC === undefined) {
+      this.camMinC = this.targetCamMinC;
+      this.camMaxC = this.targetCamMaxC;
+      this.camMinR = this.targetCamMinR;
+      this.camMaxR = this.targetCamMaxR;
+    }
+    this.updateCameraGeometry();
+  }
+
+  updateCameraGeometry() {
+    const w = this.viewW || this.canvas.clientWidth || 340;
+    const h = this.viewH || this.canvas.clientHeight || 280;
+    const cMinC = this.camMinC !== undefined ? this.camMinC : 0;
+    const cMaxC = this.camMaxC !== undefined ? this.camMaxC : (this.cols - 1);
+    const cMinR = this.camMinR !== undefined ? this.camMinR : 0;
+    const cMaxR = this.camMaxR !== undefined ? this.camMaxR : (this.rows - 1);
+    const visCols = Math.max(3, cMaxC - cMinC + 1);
+    const visRows = Math.max(3, cMaxR - cMinR + 1);
+    this.cellSize = Math.floor(Math.min((w - 18) / visCols, (h - 18) / visRows));
+    const leftOfMin = Math.floor((w - visCols * this.cellSize) / 2);
+    const topOfMin = Math.floor((h - visRows * this.cellSize) / 2);
+    this.originX = Math.round(leftOfMin - cMinC * this.cellSize);
+    this.originY = Math.round(topOfMin - cMinR * this.cellSize);
   }
 
   resize() {
@@ -183,13 +267,12 @@ class BoardEngine {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(240, Math.floor(rect.width));
     const h = Math.max(180, Math.floor(rect.height));
+    this.viewW = w;
+    this.viewH = h;
     this.canvas.width = Math.floor(w * dpr);
     this.canvas.height = Math.floor(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    this.cellSize = Math.floor(Math.min((w - 16) / this.cols, (h - 16) / this.rows));
-    this.originX = Math.floor((w - this.cellSize * this.cols) / 2);
-    this.originY = Math.floor((h - this.cellSize * this.rows) / 2);
+    this.updateCameraGeometry();
   }
 
   createItemInstance(defId, gx, gy, customCells = null, options = {}) {
@@ -260,6 +343,7 @@ class BoardEngine {
   }
 
   canSwallow(slime, hardDef) {
+    if (this.getUnlockedStage() < 1) return false;
     if (!slime || !slime.def.isSlime || !hardDef.swallowable) return false;
     return slime.swallowed.length + (hardDef.volume || 1) <= this.getMaxStomach(slime);
   }
@@ -342,8 +426,10 @@ class BoardEngine {
       const cx = gx + dx, cy = gy + dy;
       this.grid[cy][cx].unlocked = true;
       this.grid[cy][cx].bagType = bagDef.bagType;
+      this.grid[cy][cx].sproutAnim = 1.0;
       this.spawnSparkles(this.originX + (cx + 0.5) * this.cellSize, this.originY + (cy + 0.5) * this.cellSize, bagDef.color, 6);
     }
+    this.computeCameraTarget(false);
 
     const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
     if (hero?.id === "hero_bobo") {
@@ -454,6 +540,7 @@ class BoardEngine {
 
   // v5.4 Check if dragging `src` onto `target` triggers a free merge (Royal T3 / Named T2 / Same-kind Tier-Up)
   canMergeItems(src, target) {
+    if (this.getUnlockedStage() < 1) return null;
     if (!src || !target || !src.def || !target.def || src.uid === target.uid) return null;
     // 1. Tier 3 Royal Cross-Evolution
     const royal = this.matchRoyalRecipe(src, target);
@@ -618,6 +705,7 @@ class BoardEngine {
   }
 
   findAvailableRecipes() {
+    if (this.getUnlockedStage() < 1) return [];
     const found = [];
     const seenPairs = new Set();
     for (const item of this.items) {
@@ -711,6 +799,7 @@ class BoardEngine {
     const srcCenter = this.getItemCenterPx(sourceItem);
     sourceItem.castFlash = 0.55;
     this.squishItem(sourceItem, 1.26, 0.76);
+    if (this.getUnlockedStage() < 2) return;
 
     if (this.waveRings.length < 6) {
       this.waveRings.push({
@@ -1421,6 +1510,30 @@ class BoardEngine {
   update(dt) {
     this.time += dt;
 
+    // Smoothly zoom/pan dynamic growing board camera
+    if (this.camMinC !== undefined && this.targetCamMinC !== undefined) {
+      const k = Math.min(1, dt * 6.5);
+      const moved =
+        Math.abs(this.camMinC - this.targetCamMinC) > 0.005 ||
+        Math.abs(this.camMaxC - this.targetCamMaxC) > 0.005 ||
+        Math.abs(this.camMinR - this.targetCamMinR) > 0.005 ||
+        Math.abs(this.camMaxR - this.targetCamMaxR) > 0.005;
+      if (moved) {
+        this.camMinC += (this.targetCamMinC - this.camMinC) * k;
+        this.camMaxC += (this.targetCamMaxC - this.camMaxC) * k;
+        this.camMinR += (this.targetCamMinR - this.camMinR) * k;
+        this.camMaxR += (this.targetCamMaxR - this.camMaxR) * k;
+        this.updateCameraGeometry();
+      }
+    }
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        if (this.grid[r]?.[c]?.sproutAnim > 0) {
+          this.grid[r][c].sproutAnim = Math.max(0, this.grid[r][c].sproutAnim - dt * 2.2);
+        }
+      }
+    }
+
     for (let i = this.impulseQueue.length - 1; i >= 0; i--) {
       this.impulseQueue[i].delay -= dt;
       if (this.impulseQueue[i].delay <= 0) {
@@ -1556,6 +1669,7 @@ class BoardEngine {
         if (outOrLocked || nb?.def.isHard || nb?.effectiveRigidity === "rigid") hardPressSides++;
       }
     }
+    if (this.getUnlockedStage() < 2) return 0;
     const pressPerSide = hero?.id === "hero_ding" ? 16 : 9;
     const chiliPress = (item.swallowed || []).filter(id => id === "item_chili").length * 35;
     return Math.min(100, shapeInfo.shapePressure + Math.min(48, hardPressSides * pressPerSide) + (onPressureBag ? 25 : 0) + chiliPress);
@@ -1572,18 +1686,35 @@ class BoardEngine {
 
     const emptyHighlightSet = new Set(this.emptyHighlightCells.map(([c, r]) => `${c},${r}`));
 
-    // 1. Grid Cells + Swaying Mint Grass on Wind Chime Empty Tiles
-    for (let r = 0; r < this.rows; r++) {
-      for (let c = 0; c < this.cols; c++) {
+    // 1. Dynamic Framed Grid Cells + Sprout Bloom + Swaying Mint Grass
+    const drawMinR = this.targetCamMinR !== undefined ? this.targetCamMinR : 0;
+    const drawMaxR = this.targetCamMaxR !== undefined ? this.targetCamMaxR : (this.rows - 1);
+    const drawMinC = this.targetCamMinC !== undefined ? this.targetCamMinC : 0;
+    const drawMaxC = this.targetCamMaxC !== undefined ? this.targetCamMaxC : (this.cols - 1);
+    for (let r = drawMinR; r <= drawMaxR; r++) {
+      for (let c = drawMinC; c <= drawMaxC; c++) {
         const cell = this.grid[r][c];
         const x = this.originX + c * this.cellSize;
         const y = this.originY + r * this.cellSize;
         const pad = 3;
 
         if (cell.unlocked) {
+          const sp = cell.sproutAnim || 0;
+          ctx.save();
+          if (sp > 0) {
+            const cx = x + this.cellSize / 2, cy = y + this.cellSize / 2;
+            const sc = 1 + Math.sin(sp * Math.PI) * 0.16;
+            ctx.translate(cx, cy);
+            ctx.scale(sc, sc);
+            ctx.translate(-cx, -cy);
+          }
           this.roundRect(ctx, x + pad, y + pad, this.cellSize - pad * 2, this.cellSize - pad * 2, 10);
           ctx.fillStyle = "#70533f";
           ctx.fill();
+          if (sp > 0) {
+            ctx.fillStyle = `rgba(176, 245, 168, ${sp * 0.48})`;
+            ctx.fill();
+          }
           if (cell.bagType) {
             const bagDef = GAME_DATA.CONTAINERS.find(b => b.bagType === cell.bagType);
             ctx.fillStyle = bagDef ? bagDef.tileTint : "rgba(255,215,120,0.28)";
@@ -1594,8 +1725,8 @@ class BoardEngine {
             ctx.fillStyle = `rgba(122, 214, 176, ${0.26 + 0.12 * Math.sin(this.time * 4)})`;
             ctx.fill();
           }
-          ctx.strokeStyle = isMintEmpty ? "#7be3a8" : (cell.bagType ? "#e8b86b" : "#4a3324");
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = sp > 0 ? "#a9f5a8" : (isMintEmpty ? "#7be3a8" : (cell.bagType ? "#e8b86b" : "#4a3324"));
+          ctx.lineWidth = sp > 0 ? 3 : 2;
           ctx.stroke();
 
           // Diegetic swaying grass tuft inside Wind Chime empty space!
@@ -1615,9 +1746,10 @@ class BoardEngine {
             ctx.font = "11px sans-serif"; ctx.textAlign = "right";
             ctx.fillText(cell.bagType === "haste" ? "⚡" : cell.bagType === "stamina" ? "♥" : "🔥", x + this.cellSize - 6, y + 15);
           }
+          ctx.restore();
         } else {
           this.roundRect(ctx, x + pad + 2, y + pad + 2, this.cellSize - pad * 2 - 4, this.cellSize - pad * 2 - 4, 8);
-          ctx.fillStyle = "rgba(48, 32, 22, 0.38)";
+          ctx.fillStyle = "rgba(48, 32, 22, 0.34)";
           ctx.fill();
           ctx.setLineDash([4, 4]);
           ctx.strokeStyle = "rgba(244, 232, 207, 0.22)";
@@ -1981,6 +2113,7 @@ class BoardEngine {
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) this.grid[r][c].unlocked = true;
     }
+    this.computeCameraTarget(false);
     this.evaluateBoard();
     if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
   }

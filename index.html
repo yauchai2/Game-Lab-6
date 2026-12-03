@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v7.3</title>
+  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v8.0</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='26' fill='%23ff7a59'/><circle cx='23' cy='28' r='5' fill='%23fff'/><circle cx='41' cy='28' r='5' fill='%23fff'/><circle cx='24' cy='28' r='2.5' fill='%23332211'/><circle cx='42' cy='28' r='2.5' fill='%23332211'/></svg>" />
-  <link rel="stylesheet" href="styles.css?v=7.3.0" />
+  <link rel="stylesheet" href="styles.css?v=8.0.0" />
 </head>
 <body class="portrait-storybook in-camp">
   <div id="app" class="storybook-shell">
@@ -21,13 +21,14 @@
       <div class="drawer-meta-row">
         <span class="pill pill-core" id="core-indicator" title="目前主角與核心">🧢 🔥</span>
         <span class="pill pill-crystal" id="crystal-indicator">💎 0</span>
-        <span class="drawer-ver">v7.0</span>
+        <span class="drawer-ver">v8.0</span>
       </div>
       <div class="drawer-btn-grid">
         <button id="btn-resume-battle" type="button" class="btn btn-primary" style="grid-column:1/-1;">▶ 繼續</button>
         <button id="btn-codex" type="button" class="btn btn-codex" title="開啟《史萊姆編年史》圖鑑 (W)">📖 編年史</button>
         <button id="btn-bgm" type="button" class="btn btn-soft" title="開關繪本背景音樂">🎵 音樂</button>
         <button id="btn-mute" type="button" class="btn btn-soft" title="開關全部聲音">🔊 音效</button>
+        <button id="btn-toggle-sandbox" type="button" class="btn btn-gold" title="在「漸進式解鎖」與「全機制沙盒」之間切換">🌱 漸進解鎖</button>
         <button id="btn-deck" type="button" class="btn btn-soft hidden" aria-hidden="true">🃏 卡池</button>
         <button id="btn-upgrades" type="button" class="btn btn-warm hidden" aria-hidden="true">🌳 天賦</button>
         <button id="btn-restart" type="button" class="btn btn-danger" title="返回營地大廳" style="grid-column:1/-1;">⛺ 返回營地大廳</button>
@@ -75,6 +76,9 @@
         </div>
 
         <div id="wave-banner" class="hidden"></div>
+
+        <!-- v8.0 零遮擋戰場現場補給玩具（活體果凍寶箱／營火奶油湯鍋／友善貪食寶箱怪） -->
+        <div id="chest-stage-overlay" class="chest-stage-overlay hidden"></div>
 
         <!-- 過波／通關三星慶祝橫幅（非阻塞自動淡出） -->
         <div id="stage-clear-overlay" class="sb-clear-overlay hidden" aria-hidden="true">
@@ -170,7 +174,8 @@
       </aside>
     </main>
 
-    <!-- 浮動工具提示（桌機 Hover）、跨區拖曳殘影與手機輕點迷你資訊卡 -->
+    <!-- 浮動工具提示（桌機 Hover）、跨區拖曳殘影、新章節解鎖明信片與手機輕點迷你資訊卡 -->
+    <div id="stage-unlock-toast" class="stage-unlock-toast hidden"></div>
     <div id="tooltip" class="tooltip hidden"></div>
     <div id="mobile-drag-ghost" class="mobile-drag-ghost hidden"></div>
     <div id="mobile-mini-sheet" class="mobile-mini-sheet hidden">
@@ -439,6 +444,7 @@
         <div class="debug-label">除錯開關與戰鬥輔助</div>
         <div class="debug-row">
           <label class="dbg-check"><input type="checkbox" id="dbg-god-mode" /> 🛡️ 無敵模式</label>
+          <label class="dbg-check"><input type="checkbox" id="dbg-unlock-all-stages" /> 🔓 全機制解放</label>
           <label class="dbg-check"><input type="checkbox" id="dbg-show-vectors" checked /> 戰鬥向量</label>
           <label class="dbg-check"><input type="checkbox" id="dbg-show-grid-info" /> 棋盤數值</label>
         </div>
@@ -450,7 +456,9 @@
           <button id="dbg-all-shiny" type="button" class="btn btn-gold btn-mini">✨ 全體閃光化</button>
           <button id="dbg-clear-board" type="button" class="btn btn-soft btn-mini">🗑️ 清空棋盤</button>
           <button id="dbg-kill-wave" type="button" class="btn btn-danger btn-mini">💥 一鍵清場</button>
-          <button id="dbg-open-chest" type="button" class="btn btn-primary btn-mini">🎁 測試補給箱</button>
+          <button id="dbg-open-chest" type="button" class="btn btn-primary btn-mini">🧸 活體果凍箱</button>
+          <button id="dbg-open-pot" type="button" class="btn btn-warm btn-mini">🍲 營火奶油鍋</button>
+          <button id="dbg-open-mimic" type="button" class="btn btn-gold btn-mini">👅 友善寶箱怪</button>
           <button id="dbg-open-trial" type="button" class="btn btn-soft btn-mini">⚖️ 測試審判契約</button>
           <button id="dbg-open-encounter" type="button" class="btn btn-soft btn-mini">⛺ 測試波間奇遇</button>
         </div>
@@ -488,15 +496,16 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-  <script src="js/phaser_fx.js?v=7.3.0"></script>
-  <script src="js/audio.js?v=7.3.0"></script>
-  <script src="js/data.js?v=7.3.0"></script>
-  <script src="js/physics.js?v=7.3.0"></script>
-  <script src="js/board.js?v=7.3.0"></script>
-  <script src="js/battle.js?v=7.3.0"></script>
-  <script src="js/codex.js?v=7.3.0"></script>
-  <script src="js/gravity_bag.js?v=7.3.0"></script>
-  <script src="js/debug_ai.js?v=7.3.0"></script>
-  <script src="js/main.js?v=7.3.0"></script>
+  <script src="js/phaser_fx.js?v=8.0.0"></script>
+  <script src="js/audio.js?v=8.0.0"></script>
+  <script src="js/data.js?v=8.0.0"></script>
+  <script src="js/physics.js?v=8.0.0"></script>
+  <script src="js/board.js?v=8.0.0"></script>
+  <script src="js/battle.js?v=8.0.0"></script>
+  <script src="js/codex.js?v=8.0.0"></script>
+  <script src="js/gravity_bag.js?v=8.0.0"></script>
+  <script src="js/chest_stage.js?v=8.0.0"></script>
+  <script src="js/debug_ai.js?v=8.0.0"></script>
+  <script src="js/main.js?v=8.0.0"></script>
 </body>
 </html>
