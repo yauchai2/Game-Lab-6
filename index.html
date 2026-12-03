@@ -7,29 +7,34 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v6.2</title>
-  <link rel="stylesheet" href="styles.css?v=6.2.0" />
+  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v6.5</title>
+  <link rel="stylesheet" href="styles.css?v=6.5.0" />
 </head>
 <body class="portrait-storybook">
   <div id="app" class="storybook-shell">
-    <!-- 頂部隱藏式功能抽屜（點擊 ⏸ 展開） -->
+    <!-- 局內極簡暫停選單（點擊 ⏸ 展開並自動暫停戰鬥） -->
     <div id="top-secondary-actions" class="storybook-menu-drawer">
       <div class="drawer-meta-row">
         <span class="pill pill-core" id="core-indicator" title="目前主角與核心">🧢 🔥</span>
         <span class="pill pill-crystal" id="crystal-indicator">💎 0</span>
-        <span class="drawer-ver">v6.2</span>
+        <span class="drawer-ver">v6.5</span>
       </div>
       <div class="drawer-btn-grid">
+        <button id="btn-resume-battle" class="btn btn-primary" style="grid-column:1/-1;">▶ 繼續冒險</button>
         <button id="btn-codex" class="btn btn-codex" title="開啟《史萊姆編年史》圖鑑 (W)">📖 編年史</button>
-        <button id="btn-speed" class="btn btn-soft" title="切換戰鬥速度 (1x / 2x / 4x)">⚡ 1x</button>
-        <button id="btn-deck" class="btn btn-soft" title="卡池抽包解鎖與卡牌升級">🃏 卡池</button>
-        <button id="btn-upgrades" class="btn btn-warm" title="星象天賦樹">🌳 天賦</button>
         <button id="btn-bgm" class="btn btn-soft" title="開關繪本背景音樂">🎵 音樂</button>
         <button id="btn-mute" class="btn btn-soft" title="開關全部聲音">🔊 音效</button>
-        <button id="btn-ai-toggle" class="btn btn-ai" title="開啟/關閉 AI 自動玩">🤖 AI</button>
-        <button id="btn-debug-toggle" class="btn btn-soft" title="開啟/關閉 Debug 面板">🛠 除錯</button>
-        <button id="btn-restart" class="btn btn-danger" title="返回開局祭壇" style="grid-column:1/-1;">↺ 返回開局祭壇</button>
+        <button id="btn-deck" class="btn btn-soft hidden" title="卡池">🃏 卡池</button>
+        <button id="btn-upgrades" class="btn btn-warm hidden" title="天賦">🌳 天賦</button>
+        <button id="btn-restart" class="btn btn-danger" title="放棄本局並返回營地" style="grid-column:1/-1;">🏳️ 放棄並返回營地</button>
       </div>
+      <details class="drawer-dev-fold">
+        <summary>⚙️ 開發者工具（快捷鍵 D）</summary>
+        <div class="drawer-btn-grid" style="margin-top:6px;">
+          <button id="btn-ai-toggle" class="btn btn-ai" title="開啟/關閉 AI 自動玩">🤖 AI</button>
+          <button id="btn-debug-toggle" class="btn btn-soft" title="開啟/關閉 Debug 面板">🛠 除錯</button>
+        </div>
+      </details>
     </div>
 
     <!-- 一、上方 36%：橫向繪本側面戰場舞台 -->
@@ -129,11 +134,26 @@
           <div id="shop-tray" class="shop-tray hidden"></div>
         </div>
 
-        <div class="sb-action-row">
+        <div class="sb-action-row sb-prep-only">
           <button id="btn-reroll" class="sb-sq-btn" title="花費金幣空投新戰利品">🎲</button>
           <button id="btn-rotate" class="sb-sq-btn" title="旋轉選中或拖曳中的史萊姆 (R)">⟳</button>
         </div>
-        <button id="btn-start-wave" class="sb-place-cta">✓ 開戰!</button>
+        <button id="btn-start-wave" class="sb-place-cta sb-prep-only">✓ 開戰!</button>
+
+        <!-- v6.5 戰鬥中右側精簡微操與倍速面板（開戰後自動切換，大幅視覺降噪！） -->
+        <div id="battle-tactics-panel" class="sb-battle-tactics">
+          <div class="sb-tactic-card">
+            <span class="sb-tactic-icon">🚩</span>
+            <strong id="tactic-rally-text">急救旗 ×2</strong>
+            <small>點草地插旗治療</small>
+          </div>
+          <div class="sb-tactic-card">
+            <span class="sb-tactic-icon">🍄</span>
+            <strong>彈性菇菇柱</strong>
+            <small>拖曳移動接怪反彈</small>
+          </div>
+          <button id="btn-speed" class="sb-speed-cta" title="切換戰鬥倍速 (1x / 2x / 4x)">⚡ 1x 倍速</button>
+        </div>
       </aside>
     </main>
 
@@ -153,44 +173,96 @@
       </div>
     </div>
 
-    <!-- 開局祭壇彈窗：模式、主角、永久裝備、核心 -->
-    <div id="modal-start" class="modal-backdrop">
-      <div class="modal-card modal-altar">
-        <div class="altar-header">
-          <div>
-            <div class="modal-kicker">GAME-LAB-6 · SOFT-BODY SLIME AUTO-BATTLER</div>
-            <h2>史萊姆拼圖防衛戰</h2>
+    <!-- 世界一：營地大廳（5 分頁底部導航，嚴格分離局外養成與局內戰鬥） -->
+    <div id="modal-start" class="modal-backdrop camp-backdrop">
+      <div class="camp-hub-shell">
+        <header class="camp-top-bar">
+          <div class="camp-brand">
+            <span class="camp-logo">🫧</span>
+            <div>
+              <strong>史萊姆拼圖防衛戰</strong>
+              <small id="camp-progress-sub">冒險營地 · v6.5</small>
+            </div>
           </div>
-          <div class="pill pill-crystal">💎 <span id="start-crystal-count">0</span> 結晶</div>
+          <div class="camp-top-right">
+            <div class="pill pill-crystal">💎 <span id="start-crystal-count">0</span></div>
+            <button id="btn-camp-settings" type="button" class="camp-gear-btn" title="設定與開發者工具">⚙️</button>
+          </div>
+        </header>
+
+        <!-- 營地分頁 1：⚔️ 冒險主頁（乾淨聚焦：主角舞台＋模式＋難度＋唯一大金按鈕） -->
+        <div id="camp-page-home" class="camp-page active">
+          <div class="camp-hero-stage">
+            <div class="camp-hero-avatar" id="camp-hero-preview-icon">🧢</div>
+            <div class="camp-hero-info">
+              <div class="camp-hero-kicker">READY FOR ADVENTURE</div>
+              <h3 id="camp-hero-preview-name">旅人「小綠」</h3>
+              <p id="camp-hero-preview-sub">點擊下方「勇者」可更換角色與裝備</p>
+            </div>
+          </div>
+
+          <div class="camp-section-box">
+            <div class="camp-sec-title">選擇難度</div>
+            <div id="difficulty-choices" class="difficulty-row"></div>
+          </div>
+
+          <div id="altar-mode-section" class="camp-section-box">
+            <div class="camp-sec-title" id="label-mode-section">選擇冒險模式</div>
+            <div id="mode-choices" class="mode-grid"></div>
+          </div>
+
+          <div id="altar-onboarding-hint" class="altar-onboarding-hint hidden">💡 首次冒險將直接從標準模式展開！完成 1 場或通過第 3 波後，將陸續解鎖新模式與卡池抽包。</div>
+
+          <button id="btn-go-core-draft" type="button" class="sb-place-cta camp-start-cta">▶ 出發冒險</button>
         </div>
 
-        <div id="difficulty-choices" class="difficulty-row"></div>
+        <!-- 營地分頁 2：🧢 勇者與裝備（4 主角切換＋3 格裝備＋結晶鍛造） -->
+        <div id="camp-page-heroes" class="camp-page">
+          <div class="camp-section-box">
+            <div class="camp-sec-title" id="label-hero-section">選擇出戰主角</div>
+            <div id="hero-choices" class="hero-grid"></div>
+          </div>
 
-        <div id="altar-mode-section">
-          <h3 class="section-label" id="label-mode-section">① 選擇冒險模式（隨冒險進度逐步解鎖新勝負規則）</h3>
-          <div id="mode-choices" class="mode-grid"></div>
-        </div>
-
-        <h3 class="section-label" id="label-hero-section">② 選擇出戰主角與穿戴永久裝備</h3>
-        <div id="hero-choices" class="hero-grid"></div>
-        <div id="hero-equip-wrap">
-          <div id="hero-equip-row" class="equip-slot-row"></div>
-          <div style="display:flex;justify-content:flex-end;margin:-6px 0 10px;">
-            <button id="btn-forge-equip" type="button" class="btn btn-gold btn-mini" title="消耗 20 結晶鍛造一件隨機主角裝備（重複獲得自動升級）">⚒️ 結晶鍛造裝備 (20 💎)</button>
+          <div id="hero-equip-wrap" class="camp-section-box">
+            <div class="camp-sec-title-row">
+              <span class="camp-sec-title">永久裝備穿戴</span>
+              <button id="btn-forge-equip" type="button" class="btn btn-gold btn-mini" title="消耗 20 結晶鍛造一件隨機主角裝備">⚒️ 鍛造 (20💎)</button>
+            </div>
+            <div id="hero-equip-row" class="equip-slot-row"></div>
           </div>
         </div>
 
-        <h3 class="section-label" id="label-core-section">③ 選擇本局核心（決定開局史萊姆與抽獎機率偏置）</h3>
+        <!-- 營地底部 5 分頁導航列 -->
+        <nav class="camp-bottom-nav">
+          <button type="button" class="camp-nav-btn active" data-camp-tab="home">
+            <span>⚔️</span><small>冒險</small>
+          </button>
+          <button type="button" class="camp-nav-btn" data-camp-tab="heroes">
+            <span>🧢</span><small>勇者</small>
+          </button>
+          <button id="btn-open-tree-from-start" type="button" class="camp-nav-btn">
+            <span>🌳</span><small>天賦</small>
+          </button>
+          <button id="btn-open-deck-from-start" type="button" class="camp-nav-btn">
+            <span>🃏</span><small>卡池</small>
+          </button>
+          <button id="btn-open-codex-from-start" type="button" class="camp-nav-btn">
+            <span>📖</span><small>圖鑑</small>
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <!-- 頁面 6：開局核心 3 選 1（點擊「出發冒險」後的獨立流派抉擇頁） -->
+    <div id="modal-core-draft" class="modal-backdrop hidden">
+      <div class="modal-card modal-core-draft-card">
+        <div class="modal-kicker">CORE DRAFT · 3 CHOOSE 1</div>
+        <h2>🔮 選擇本局流派核心</h2>
+        <p class="modal-desc">決定開局贈送的主力史萊姆與本局稀有掉落偏向。</p>
         <div id="core-choices" class="core-grid"></div>
-        <div id="altar-onboarding-hint" class="altar-onboarding-hint hidden">💡 首次冒險先從標準模式出發！完成 1 場冒險或通關第 3 波後，將陸續解鎖新模式、主角裝備與卡池抽包。</div>
-
-        <div class="modal-footer modal-footer-between">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="btn-open-tree-from-start" class="btn btn-warm">🌳 星象天賦樹</button>
-            <button id="btn-open-deck-from-start" class="btn btn-soft">🃏 卡池與強化</button>
-            <button id="btn-open-codex-from-start" class="btn btn-codex">📖 編年史</button>
-          </div>
-          <button id="btn-begin-run" class="btn btn-primary btn-large">出發冒險 ▶</button>
+        <div class="modal-footer modal-footer-between" style="margin-top:12px;">
+          <button id="btn-back-to-camp" type="button" class="btn btn-soft">← 返回營地</button>
+          <button id="btn-begin-run" type="button" class="sb-place-cta" style="width:auto;padding:0 22px;min-height:44px;font-size:15px;">⚔️ 開始冒險!</button>
         </div>
       </div>
     </div>
@@ -300,8 +372,9 @@
         </div>
         <div class="modal-footer">
           <button id="btn-share-run" class="btn btn-codex">📋 複製戰報</button>
-          <button id="btn-gameover-tree" class="btn btn-warm">星象天賦樹</button>
-          <button id="btn-gameover-retry" class="btn btn-primary">返回祭壇</button>
+          <button id="btn-gameover-again" class="btn btn-warm">↺ 再戰一場</button>
+          <button id="btn-gameover-tree" class="btn btn-warm hidden">星象天賦樹</button>
+          <button id="btn-gameover-retry" class="btn btn-primary">⛺ 返回營地</button>
         </div>
       </div>
     </div>
