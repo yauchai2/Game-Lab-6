@@ -199,6 +199,18 @@ class BattleEngine {
     this.inBattle = false;
   }
 
+  spawnArenaBumpers(waveDef) {
+    const w = this.width || 640;
+    const h = this.height || 420;
+    this.bumpers = [
+      { x: w * 0.24, y: h * 0.33, radius: 19, restitution: 1.28, squish: 0 },
+      { x: w * 0.76, y: h * 0.67, radius: 19, restitution: 1.28, squish: 0 }
+    ];
+    if (waveDef && (waveDef.type === "trial" || waveDef.type === "boss")) {
+      this.bumpers.push({ x: w * 0.74, y: h * 0.28, radius: 18, restitution: 1.32, squish: 0 });
+    }
+  }
+
   clearTransientBattleState() {
     this.enemies = []; this.projectiles = []; this.enemyProjectiles = [];
     this.groundZones = []; this.vortices = []; this.beams = [];
@@ -236,6 +248,7 @@ class BattleEngine {
     this.hero.baseAtk = 10 + (stats.heroAtkBonus || 0);
     this.hero.atkTimer = 0.35;
     this.hero.classAbilityTimer = 2.6;
+    this.spawnArenaBumpers(waveDef);
 
     if (this.gameMode === "defense") {
       this.base.active = true;
@@ -546,7 +559,7 @@ class BattleEngine {
       }
     } else if (c.evolvedRecipeId === "recipe_swamp_singularity") {
       this.groundZones.push({
-        x: target.x, y: target.y, radius: Math.max(66, c.aoe * 0.85), dmg: Math.round(dmgVal * 0.55), tickTimer: 0.12, life: 4.0, maxLife: 4.0
+        x: target.x, y: target.y, radius: Math.max(66, c.aoe * 0.85), dmg: Math.round(dmgVal * 0.55), tickTimer: 0.12, life: 4.0, maxLife: 4.0, physKind: "vortex"
       });
     }
 
@@ -555,6 +568,9 @@ class BattleEngine {
     const canSpawnFx = this.effects.length < 140;
     if (bleeds.includes("steam")) {
       if (SFX.playBleed) SFX.playBleed("steam");
+      if (this.physicsFields.length < 8) {
+        this.physicsFields.push({ kind: "steam_push", x: target.x, y: target.y, radius: 96, strength: 250, life: 0.75, maxLife: 0.75 });
+      }
       this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 92, color: "#d4f0ff", life: 0.34, maxLife: 0.34 });
       if (canSpawnFx) {
         for (let k = 0; k < 5; k++) {
@@ -1184,6 +1200,26 @@ class BattleEngine {
       if (p.bouncesLeft > 0) {
         if (p.x < b.minX || p.x > b.maxX) { p.vx *= -1; p.x = Math.max(b.minX, Math.min(b.maxX, p.x)); p.bouncesLeft--; p.hitSet.clear(); }
         if (p.y < b.minY || p.y > b.maxY) { p.vy *= -1; p.y = Math.max(b.minY, Math.min(b.maxY, p.y)); p.bouncesLeft--; p.hitSet.clear(); }
+        // Elastic reflection off Arena Bouncy Mushrooms
+        for (const bmp of this.bumpers) {
+          const dx = p.x - bmp.x, dy = p.y - bmp.y;
+          const dist = Math.hypot(dx, dy);
+          const minD = bmp.radius + p.radius;
+          if (dist < minD && dist > 0.01) {
+            const nx = dx / dist, ny = dy / dist;
+            const dot = p.vx * nx + p.vy * ny;
+            if (dot < 0) {
+              p.vx = (p.vx - 2 * dot * nx) * 1.12;
+              p.vy = (p.vy - 2 * dot * ny) * 1.12;
+              p.x = bmp.x + nx * (minD + 1);
+              p.y = bmp.y + ny * (minD + 1);
+              p.bouncesLeft--;
+              p.hitSet.clear();
+              bmp.squish = 0.85;
+              SFX.playBoing(1);
+            }
+          }
+        }
       }
 
       if (p.life <= 0 || p.x > this.width + 60 || p.x < -60 || p.y < -60 || p.y > this.height + 60) {
@@ -1303,7 +1339,12 @@ class BattleEngine {
       const pSpd = Math.hypot(p.vx, p.vy) || 1;
       this.physics.applyImpulse(enemy, (p.vx / pSpd) * p.knockback, (p.vy / pSpd) * p.knockback);
     }
-    if (p.slow > 0) { enemy.slowTimer = 2.4; enemy.slowFactor = Math.min(0.65, p.slow); }
+    if (p.slow > 0) {
+      enemy.slowTimer = 2.4; enemy.slowFactor = Math.min(0.65, p.slow);
+      if (p.slow >= 0.32 && this.physicsFields.filter(f => f.kind === "ice").length < 4) {
+        this.physicsFields.push({ kind: "ice", x: enemy.x, y: enemy.y, radius: 66, life: 3.2, maxLife: 3.2 });
+      }
+    }
     if (p.aoe > 0) {
       this.effects.push({ type: "ring", x: enemy.x, y: enemy.y, radius: p.aoe, color: p.color, life: 0.25, maxLife: 0.25 });
       if (this.physics && p.aoe >= 36) {
@@ -1450,6 +1491,25 @@ class BattleEngine {
       ctx.restore();
     }
 
+    // Phase 2: Render Elemental Physics Fields (Ice Slippery Patches & Steam Gusts)
+    for (const fld of this.physicsFields) {
+      const a = Math.max(0, Math.min(1, fld.life / (fld.maxLife || 1)));
+      ctx.save();
+      if (fld.kind === "ice") {
+        ctx.globalAlpha = a * 0.34;
+        ctx.fillStyle = "#b8ecff";
+        ctx.beginPath(); ctx.arc(fld.x, fld.y, fld.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = a * 0.65;
+        ctx.strokeStyle = "#e8f9ff"; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+        ctx.beginPath(); ctx.arc(fld.x, fld.y, fld.radius - 2, 0, Math.PI * 2); ctx.stroke();
+      } else if (fld.kind === "steam_push") {
+        ctx.globalAlpha = a * 0.28;
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(fld.x, fld.y, fld.radius * (1.15 - a * 0.45), 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     for (const z of this.groundZones) {
       ctx.save(); ctx.globalAlpha = Math.min(0.72, z.life);
       ctx.fillStyle = "#8bc936"; ctx.beginPath(); ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2); ctx.fill();
@@ -1496,6 +1556,29 @@ class BattleEngine {
       ctx.strokeStyle = bm.color || "#ff7847"; ctx.globalAlpha = 0.65; ctx.lineWidth = bm.width;
       ctx.beginPath(); ctx.moveTo(bm.sx, bm.sy); ctx.lineTo(ex, ey); ctx.stroke();
       ctx.strokeStyle = bm.accent || "#ffffff"; ctx.globalAlpha = 0.95; ctx.lineWidth = bm.width * 0.42; ctx.stroke();
+      ctx.restore();
+    }
+
+    // Phase 2: Render Arena Bouncy Mushroom Bumpers
+    for (const bmp of this.bumpers) {
+      const sq = bmp.squish || 0;
+      const sx = 1 + sq * 0.28;
+      const sy = 1 - sq * 0.24;
+      ctx.save();
+      ctx.translate(bmp.x, bmp.y);
+      ctx.scale(sx, sy);
+      // Soft ground shadow
+      ctx.fillStyle = "rgba(68, 49, 35, 0.2)";
+      ctx.beginPath(); ctx.ellipse(0, bmp.radius * 0.65, bmp.radius * 0.9, bmp.radius * 0.38, 0, 0, Math.PI * 2); ctx.fill();
+      // Cream stem
+      ctx.fillStyle = "#f7ead2"; ctx.strokeStyle = "#5c3d28"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 5, bmp.radius * 0.48, bmp.radius * 0.56, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Coral-red bouncy cap
+      ctx.fillStyle = "#e8685a";
+      ctx.beginPath(); ctx.arc(0, -3, bmp.radius * 0.88, Math.PI, Math.PI * 2); ctx.quadraticCurveTo(bmp.radius * 0.88, 6, 0, 6); ctx.quadraticCurveTo(-bmp.radius * 0.88, 6, -bmp.radius * 0.88, -3); ctx.fill(); ctx.stroke();
+      // Cute cream polka-dots
+      ctx.fillStyle = "#fff8eb";
+      ctx.beginPath(); ctx.arc(-6, -8, 3.2, 0, Math.PI * 2); ctx.arc(6, -6, 2.8, 0, Math.PI * 2); ctx.arc(0, -13, 2.4, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
 
