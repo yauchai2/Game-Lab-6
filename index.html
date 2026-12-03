@@ -16,7 +16,7 @@
     <header id="top-bar">
       <div class="brand-group">
         <span class="brand-badge">SLIME</span>
-        <h1>史萊姆拼圖防衛戰 <small>v5.1</small></h1>
+        <h1>史萊姆拼圖防衛戰 <small>v5.4</small></h1>
       </div>
 
       <div class="status-pills">
@@ -48,6 +48,7 @@
       <section id="battle-pane">
         <div class="canvas-frame">
           <canvas id="battle-canvas"></canvas>
+          <div id="phaser-fx-layer" class="phaser-fx-layer" aria-hidden="true"></div>
 
           <div id="battle-overlay-top">
             <div id="hero-diegetic-badge" title="英雄體力與護盾">
@@ -356,6 +357,8 @@
     </aside>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
+  <script src="js/phaser_fx.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/data.js"></script>
   <script src="js/physics.js"></script>
