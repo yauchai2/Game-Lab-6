@@ -10,6 +10,7 @@ class SoundEngine {
     this.bgmMood = "prep"; // "prep" | "battle" | "boss"
     this.bgmStep = 0;
     this.bgmTimer = null;
+    this.lastBleedAt = {};
   }
 
   ensure() {
@@ -362,6 +363,122 @@ class SoundEngine {
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.08);
+  }
+
+  // v4.0 High-Pressure Pop & Deflate: bubbly pop + playful balloon deflate whoosh
+  playPopDeflate() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. Juicy pop transient
+    const pop = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    pop.type = "sine";
+    pop.frequency.setValueAtTime(260, now);
+    pop.frequency.exponentialRampToValueAtTime(680, now + 0.045);
+    pop.frequency.exponentialRampToValueAtTime(140, now + 0.11);
+    popGain.gain.setValueAtTime(0.001, now);
+    popGain.gain.linearRampToValueAtTime(0.14, now + 0.015);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    pop.connect(popGain).connect(ctx.destination);
+    pop.start(now);
+    pop.stop(now + 0.13);
+
+    // 2. Soft descending deflate sigh (pffft~)
+    const sigh = ctx.createOscillator();
+    const sighGain = ctx.createGain();
+    sigh.type = "triangle";
+    sigh.frequency.setValueAtTime(360, now + 0.07);
+    sigh.frequency.exponentialRampToValueAtTime(105, now + 0.36);
+    sighGain.gain.setValueAtTime(0.001, now + 0.07);
+    sighGain.gain.linearRampToValueAtTime(0.055, now + 0.11);
+    sighGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    sigh.connect(sighGain).connect(ctx.destination);
+    sigh.start(now + 0.07);
+    sigh.stop(now + 0.39);
+  }
+
+  // v4.0 Watercolor Color-Bleed micro-SFX (rate-limited per kind to avoid audio clutter)
+  playBleed(kind) {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - (this.lastBleedAt[kind] || 0) < 180) return;
+    this.lastBleedAt[kind] = nowMs;
+    const now = ctx.currentTime;
+
+    if (kind === "steam") {
+      // Soft airy steam hiss using short filtered noise buffer
+      const len = Math.floor(ctx.sampleRate * 0.16);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(1750, now);
+      filter.Q.setValueAtTime(1.4, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      src.connect(filter).connect(gain).connect(ctx.destination);
+      src.start(now);
+    } else if (kind === "superconduct") {
+      // Crisp icy-electric double zap
+      [1120, 1580].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "square";
+        osc.frequency.setValueAtTime(freq, now + i * 0.035);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.45, now + i * 0.035 + 0.06);
+        gain.gain.setValueAtTime(0.024, now + i * 0.035);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.035 + 0.065);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + i * 0.035);
+        osc.stop(now + i * 0.035 + 0.07);
+      });
+    } else if (kind === "caramel") {
+      // Warm syrupy chime (major 3rd)
+      [523.25, 659.25].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.05);
+        gain.gain.setValueAtTime(0.001, now + i * 0.05);
+        gain.gain.linearRampToValueAtTime(0.042, now + i * 0.05 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.16);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + i * 0.05);
+        osc.stop(now + i * 0.05 + 0.17);
+      });
+    } else if (kind === "prism") {
+      // Shimmering crystal triad
+      [880, 1108.73, 1318.5].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.032);
+        gain.gain.setValueAtTime(0.026, now + i * 0.032);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.032 + 0.13);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + i * 0.032);
+        osc.stop(now + i * 0.032 + 0.14);
+      });
+    } else {
+      // Gentle watercolor blend sparkle
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(740, now);
+      osc.frequency.exponentialRampToValueAtTime(980, now + 0.09);
+      gain.gain.setValueAtTime(0.028, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.11);
+    }
   }
 }
 

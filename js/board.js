@@ -478,10 +478,13 @@ class BoardEngine {
 
   triggerDeflate(item, duration = 2.0) {
     item.deflateTimer = duration;
-    item.sx = 1.4;
-    item.sy = 0.42;
+    item.deflateMax = duration;
+    item.sx = 1.44;
+    item.sy = 0.40;
     const pos = this.getItemCenterPx(item);
-    this.spawnSparkles(pos.x, pos.y, "#ffffff", 10);
+    this.spawnSparkles(pos.x, pos.y, item.def.accent || "#ffffff", 8);
+    this.spawnSparkles(pos.x, pos.y, "#ffffff", 6);
+    if (typeof SFX !== "undefined" && SFX.playPopDeflate) SFX.playPopDeflate();
   }
 
   getItemCenterPx(item) {
@@ -823,6 +826,7 @@ class BoardEngine {
       }
       d.item.sx = 0.82; d.item.sy = 1.2;
       SFX.playRotate();
+      if (this.callbacks.onTutorialAction) this.callbacks.onTutorialAction("rotate");
       return true;
     }
     return false;
@@ -1002,6 +1006,7 @@ class BoardEngine {
         }
         this.selectedUid = plan.target.uid;
         this.evaluateBoard();
+        if (this.callbacks.onTutorialAction) this.callbacks.onTutorialAction("swallow");
         if (this.callbacks.onSelect) this.callbacks.onSelect(plan.target);
         if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
       } else if (plan.mode === "bag") {
@@ -1048,12 +1053,17 @@ class BoardEngine {
     for (const item of this.items) {
       if (item.deflateTimer > 0) {
         item.deflateTimer = Math.max(0, item.deflateTimer - dt);
-        item.sx += (1.28 - item.sx) * Math.min(1, dt * 10);
-        item.sy += (0.48 - item.sy) * Math.min(1, dt * 10);
+        const telegraph = item.deflateTimer < 0.35 ? (1 - item.deflateTimer / 0.35) : 0;
+        const targetSx = 1.28 - telegraph * 0.16;
+        const targetSy = 0.46 + telegraph * 0.24;
+        item.sx += (targetSx - item.sx) * Math.min(1, dt * 11);
+        item.sy += (targetSy - item.sy) * Math.min(1, dt * 11);
         if (item.deflateTimer <= 0) {
           // Pop back up with a happy boing!
-          item.sx = 0.78; item.sy = 1.32;
+          item.sx = 0.76; item.sy = 1.34;
           SFX.playBoing(2);
+          const pos = this.getItemCenterPx(item);
+          this.spawnSparkles(pos.x, pos.y, item.def.accent || "#fff8dc", 6);
         }
       } else {
         const fx = (1 - item.sx) * stiffness;
@@ -1074,6 +1084,22 @@ class BoardEngine {
           vx: (Math.random() - 0.5) * 12, vy: -32 - Math.random() * 18,
           life: 0.5, maxLife: 0.5, size: 4.5, color: "rgba(255,255,255,0.88)"
         });
+      }
+    }
+
+    // Gentle ambient watercolor droplets along active Color-Bleed seams
+    if (this.colorBleedSeams.length > 0 && this.particles.length < 55) {
+      for (const seam of this.colorBleedSeams) {
+        if (Math.random() < dt * 1.4) {
+          const t = 0.15 + Math.random() * 0.7;
+          this.particles.push({
+            x: seam.x1 + (seam.x2 - seam.x1) * t + (Math.random() - 0.5) * 4,
+            y: seam.y1 + (seam.y2 - seam.y1) * t + (Math.random() - 0.5) * 4,
+            vx: (Math.random() - 0.5) * 10,
+            vy: -16 - Math.random() * 14,
+            life: 0.45, maxLife: 0.45, size: 3.4, color: seam.mixColor
+          });
+        }
       }
     }
 
@@ -1226,23 +1252,47 @@ class BoardEngine {
     // 3. Placed Pieces
     for (const item of this.items) this.drawPiece(ctx, item, false);
 
-    // 4. Idea B: Glowing Watercolor Color-Bleed Seams between touching different-color Slimes!
+    // 4. Idea B: High-Contrast Watercolor Color-Bleed Seams between touching different-color Slimes!
     for (const seam of this.colorBleedSeams) {
       ctx.save();
-      const pulse = 0.62 + 0.32 * Math.sin(this.time * 5.5 + seam.x1);
-      ctx.globalAlpha = pulse;
-      ctx.strokeStyle = seam.mixColor;
-      ctx.lineWidth = 7;
+      const pulse = 0.72 + 0.26 * Math.sin(this.time * 5.2 + seam.x1 * 0.1);
+      const mx = (seam.x1 + seam.x2) * 0.5;
+      const my = (seam.y1 + seam.y2) * 0.5;
+
+      // Soft dark storybook ink under-glow for crisp contrast on pastel slimes
+      ctx.globalAlpha = 0.34 * pulse;
+      ctx.strokeStyle = "#443123";
+      ctx.lineWidth = 10.5;
       ctx.lineCap = "round";
-      ctx.shadowColor = seam.mixColor;
-      ctx.shadowBlur = 10;
       ctx.beginPath();
       ctx.moveTo(seam.x1, seam.y1);
       ctx.lineTo(seam.x2, seam.y2);
       ctx.stroke();
+
+      // Vibrant watercolor bleed core
+      ctx.globalAlpha = Math.min(1, pulse + 0.1);
+      ctx.strokeStyle = seam.mixColor;
+      ctx.lineWidth = 6;
+      ctx.shadowColor = seam.mixColor;
+      ctx.shadowBlur = 11;
+      ctx.beginPath();
+      ctx.moveTo(seam.x1, seam.y1);
+      ctx.lineTo(seam.x2, seam.y2);
+      ctx.stroke();
+
+      // Storybook circular stamp badge behind reaction icon
       ctx.shadowBlur = 0;
-      ctx.font = "13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(seam.icon, (seam.x1 + seam.x2) * 0.5, (seam.y1 + seam.y2) * 0.5);
+      ctx.globalAlpha = 0.94;
+      ctx.fillStyle = "#fff9ed";
+      ctx.strokeStyle = "rgba(68, 49, 35, 0.55)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(mx, my, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = "12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(seam.icon, mx, my + 0.5);
       ctx.restore();
     }
 
@@ -1266,6 +1316,12 @@ class BoardEngine {
       ctx.restore();
     }
 
+    // 8. v4.0 Textless Diegetic Onboarding Gesture Halo (Wave 1 Prep only, disappears after 1 interaction)
+    if (this.callbacks.getOnboardingCue) {
+      const cue = this.callbacks.getOnboardingCue();
+      if (cue) this.drawOnboardingCue(ctx, cue);
+    }
+
     if (this.debugGridInfo) {
       ctx.save(); ctx.font = "9px monospace";
       for (const item of this.items) {
@@ -1275,6 +1331,112 @@ class BoardEngine {
         ctx.fillRect(pos.x - 30, pos.y + 10, 60, 13);
         ctx.fillStyle = "#ffe58f"; ctx.textAlign = "center";
         ctx.fillText(`P${item.pressure}% D${item.computed.finalDamage}`, pos.x, pos.y + 20);
+      }
+      ctx.restore();
+    }
+  }
+
+  drawOnboardingCue(ctx, cue) {
+    const t = this.time;
+    const pulse = 0.55 + 0.45 * Math.sin(t * 4.2);
+
+    if (cue === "reshape") {
+      const slime = this.items.find(it => it.def.isSlime && (it.volume || it.relCells.length) >= 2);
+      if (!slime && !this.dragging) return;
+      const pos = this.dragging
+        ? { x: this.dragging.mouseX, y: this.dragging.mouseY }
+        : this.getItemCenterPx(slime);
+
+      ctx.save();
+      // Soft pulsing golden aura ring
+      ctx.strokeStyle = `rgba(255, 212, 74, ${0.45 + pulse * 0.45})`;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = -t * 24;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, this.cellSize * (0.72 + pulse * 0.14), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Floating tactile keycap badge ("R ⟳") — minimal glyph, no sentence
+      const bx = pos.x + this.cellSize * 0.56;
+      const by = pos.y - this.cellSize * 0.54 - pulse * 4;
+      ctx.fillStyle = "rgba(255, 250, 232, 0.96)";
+      ctx.strokeStyle = "#b56c08";
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, bx - 18, by - 12, 36, 24, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#5c3b16";
+      ctx.font = "900 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("R ⟳", bx, by + 0.5);
+
+      // Gentle animated pointer nudge if not yet dragging
+      if (!this.dragging) {
+        const hx = pos.x + Math.sin(t * 3.2) * 8;
+        const hy = pos.y + this.cellSize * 0.48 + Math.cos(t * 3.2) * 4;
+        ctx.font = "19px sans-serif";
+        ctx.fillText("👆", hx, hy);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (cue === "swallow") {
+      const slime = this.items.find(it => it.def.isSlime && it.def.category === "active");
+      if (!slime) return;
+      const swallowItem = this.items.find(it => it.def.swallowable && this.canSwallow(slime, it.def));
+      const slimePos = this.getItemCenterPx(slime);
+
+      ctx.save();
+      // Welcoming cyan target ring around the slime
+      ctx.strokeStyle = `rgba(76, 201, 240, ${0.5 + pulse * 0.42})`;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(slimePos.x, slimePos.y, this.cellSize * (0.64 + pulse * 0.12), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = "16px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("🫧", slimePos.x, slimePos.y - this.cellSize * 0.62 - pulse * 3);
+
+      // If a swallowable item (e.g. Wooden Sword) is on board, draw a curved gesture arc into the slime!
+      if (swallowItem && !this.dragging) {
+        const srcPos = this.getItemCenterPx(swallowItem);
+        ctx.strokeStyle = `rgba(255, 217, 90, ${0.55 + pulse * 0.35})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(srcPos.x, srcPos.y, this.cellSize * (0.46 + pulse * 0.08), 0, Math.PI * 2);
+        ctx.stroke();
+
+        const cx = (srcPos.x + slimePos.x) * 0.5;
+        const cy = Math.min(srcPos.y, slimePos.y) - this.cellSize * 0.65;
+        ctx.strokeStyle = "rgba(76, 201, 240, 0.78)";
+        ctx.lineWidth = 2.8;
+        ctx.setLineDash([6, 5]);
+        ctx.lineDashOffset = -t * 28;
+        ctx.beginPath();
+        ctx.moveTo(srcPos.x, srcPos.y);
+        ctx.quadraticCurveTo(cx, cy, slimePos.x, slimePos.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Gliding luminous bead + pointer along the Bezier curve
+        const u = (t * 0.75) % 1;
+        const inv = 1 - u;
+        const gx = inv * inv * srcPos.x + 2 * inv * u * cx + u * u * slimePos.x;
+        const gy = inv * inv * srcPos.y + 2 * inv * u * cy + u * u * slimePos.y;
+        ctx.fillStyle = "#fff8dc";
+        ctx.strokeStyle = "#4cc9f0";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = "18px sans-serif";
+        ctx.fillText("👆", gx + 4, gy + 14);
       }
       ctx.restore();
     }
@@ -1447,15 +1609,30 @@ class BoardEngine {
       return;
     }
 
-    // Pop & Deflate cute dizzy panting face!
+    // Pop & Deflate cute dizzy panting face + diegetic refill arc!
     if (!isFloating && item.deflateTimer > 0) {
+      const spin = this.time * 8;
       ctx.strokeStyle = "#3c281b"; ctx.lineWidth = 2;
+      // Animated swirling dizzy eyes
       ctx.beginPath();
-      ctx.arc(x - 7, y - 1, 3.2, 0, Math.PI * 2);
-      ctx.arc(x + 7, y - 1, 3.2, 0, Math.PI * 2);
+      ctx.arc(x - 7, y - 1, 3.3, spin, spin + Math.PI * 1.45);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x + 7, y - 1, 3.3, -spin, -spin + Math.PI * 1.45);
+      ctx.stroke();
+      // Cute tongue-out panting
       ctx.fillStyle = "#ff7c8c";
-      ctx.beginPath(); ctx.ellipse(x, y + 6, 3.5, 4.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x, y + 6.5, 3.6, 4.3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(60, 40, 27, 0.35)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y + 4); ctx.lineTo(x, y + 9); ctx.stroke();
+
+      // Subtle radial refill progress arc around face
+      const progress = 1 - Math.max(0, item.deflateTimer / (item.deflateMax || 2.0));
+      ctx.strokeStyle = "rgba(255, 250, 232, 0.85)";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(x, y, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+      ctx.stroke();
       return;
     }
 

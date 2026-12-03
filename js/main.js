@@ -18,7 +18,9 @@
     equipped: { weapon: null, armor: null, trinket: null },
     discoveredRecipes: [],
     codexSpoilerMode: false,
-    tutorialDone: false
+    tutorialDone: false,
+    onboardingReshapeDone: false,
+    onboardingSwallowDone: false
   };
 
   function loadSave() {
@@ -36,7 +38,9 @@
         equipped: { ...defaultSave.equipped, ...(parsed.equipped || {}) },
         discoveredRecipes: Array.isArray(parsed.discoveredRecipes) ? parsed.discoveredRecipes : [],
         codexSpoilerMode: Boolean(parsed.codexSpoilerMode),
-        tutorialDone: Boolean(parsed.tutorialDone)
+        tutorialDone: Boolean(parsed.tutorialDone),
+        onboardingReshapeDone: parsed.onboardingReshapeDone !== undefined ? Boolean(parsed.onboardingReshapeDone) : Boolean(parsed.tutorialDone),
+        onboardingSwallowDone: parsed.onboardingSwallowDone !== undefined ? Boolean(parsed.onboardingSwallowDone) : Boolean(parsed.tutorialDone)
       };
     } catch { return structuredClone(defaultSave); }
   }
@@ -178,6 +182,7 @@
     onImpulseShield: (amt) => { battle.hero.shield += amt; },
     onBubbleBurst: () => battle.triggerBubbleBurst(),
     onTutorialAction: (act) => advanceTutorial(act),
+    getOnboardingCue: () => getOnboardingCue(),
     onRecipeDiscovered: (recipe) => {
       if (!recipe) return;
       const isNew = !state.save.discoveredRecipes.includes(recipe.id);
@@ -317,11 +322,15 @@
       elPityBadge.classList.toggle("ready", state.pityCounter >= 2);
     }
 
+    const onboardingSwallowShop = getOnboardingCue() === "swallow" && !board.items.some(it => it.def.swallowable);
+    let pulsedOne = false;
     state.shopSlots.forEach((slot, idx) => {
       const def = slot.def;
       const lv = getCardLevel(def.id);
       const card = document.createElement("div");
-      card.className = `shop-card minimal-card rarity-${def.rarity || "common"}${slot.locked ? " locked" : ""}${slot.sold ? " sold" : ""}${animate && !slot.locked ? " gacha-spin" : ""}`;
+      const shouldPulse = onboardingSwallowShop && !pulsedOne && !slot.sold && def.swallowable && state.gold >= def.price;
+      if (shouldPulse) pulsedOne = true;
+      card.className = `shop-card minimal-card rarity-${def.rarity || "common"}${slot.locked ? " locked" : ""}${slot.sold ? " sold" : ""}${animate && !slot.locked ? " gacha-spin" : ""}${shouldPulse ? " onboarding-pulse" : ""}`;
 
       card.innerHTML = `
         ${lv > 1 ? `<span class="shop-lv-corner">Lv.${lv}</span>` : ""}
@@ -796,26 +805,48 @@
     });
   }
 
+  function getOnboardingCue() {
+    if (state.waveIndex > 0 || (typeof battle !== "undefined" && battle.inBattle)) return null;
+    if (typeof bot !== "undefined" && bot.enabled) return null;
+    if (state.save.tutorialDone) return null;
+    if (!state.save.onboardingReshapeDone) return "reshape";
+    if (!state.save.onboardingSwallowDone) return "swallow";
+    return null;
+  }
+
   function renderTutorialBubble() {
     const wrap = document.getElementById("tutorial-bubble");
     if (!wrap) return;
-    if (state.save.tutorialDone || state.tutorialStep >= 3 || state.waveIndex > 0) { wrap.classList.add("hidden"); return; }
-    const steps = [
-      "🫧 拖起棋盤上的史萊姆並按 R（或右鍵），試著硬塞成 1×4 長條光柱或 L 型追蹤！",
-      "🗡️ 把 1 格「勇者木劍」或裝備直接拖到透明史萊姆身上，體驗零佔格吞噬附魔！",
-      "▶ 按左下角「開始第 1 波」開戰，觀察史萊姆順著金色箭頭互相「Duang」共振！"
-    ];
-    document.getElementById("tutorial-step-badge").textContent = `新手引導 ${state.tutorialStep + 1}/3`;
-    document.getElementById("tutorial-text").textContent = steps[state.tutorialStep] || "";
-    wrap.classList.remove("hidden");
+    wrap.classList.add("hidden");
   }
 
   function advanceTutorial(action) {
-    if (state.save.tutorialDone || state.tutorialStep >= 3) return;
-    if (state.tutorialStep === 0 && action === "rotate") state.tutorialStep = 1;
-    else if (state.tutorialStep === 1 && (action === "swallow" || action === "wave_start")) state.tutorialStep = 2;
-    else if (action === "wave_start") { state.tutorialStep = 3; state.save.tutorialDone = true; writeSave(state.save); }
-    renderTutorialBubble();
+    if (state.save.tutorialDone) return;
+    let changed = false;
+    if (action === "rotate" && !state.save.onboardingReshapeDone) {
+      state.save.onboardingReshapeDone = true;
+      state.tutorialStep = Math.max(state.tutorialStep, 1);
+      changed = true;
+    } else if (action === "swallow" && !state.save.onboardingSwallowDone) {
+      state.save.onboardingSwallowDone = true;
+      state.tutorialStep = Math.max(state.tutorialStep, 2);
+      changed = true;
+    } else if (action === "wave_start") {
+      state.save.tutorialDone = true;
+      state.save.onboardingReshapeDone = true;
+      state.save.onboardingSwallowDone = true;
+      state.tutorialStep = 3;
+      changed = true;
+    }
+    if (state.save.onboardingReshapeDone && state.save.onboardingSwallowDone && !state.save.tutorialDone) {
+      state.save.tutorialDone = true;
+      state.tutorialStep = 3;
+      changed = true;
+    }
+    if (changed) {
+      writeSave(state.save);
+      renderShop(false);
+    }
   }
 
   const btnSkipTut = document.getElementById("btn-skip-tutorial");

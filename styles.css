@@ -2477,3 +2477,91 @@ html, body {
   color: #efe4d2;
   line-height: 1.4;
 }
+
+/* === v4.0 Narrow-Screen Minimal Shop & Onboarding Halo === */
+@media (max-width: 960px) {
+  .shop-section {
+    flex: none;
+    min-height: 136px;
+    padding: 8px;
+  }
+
+  .shop-tray {
+    gap: 6px;
+    overflow-y: visible;
+    padding-right: 0;
+  }
+
+  .shop-card.minimal-card {
+    min-height: 96px;
+    padding: 12px 6px 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .shop-header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .shop-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .shop-actions .btn {
+    flex: 1;
+    justify-content: center;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  .shop-tray {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    min-height: 210px;
+  }
+
+  .shop-card.minimal-card {
+    min-height: 100px;
+    padding: 16px 8px 8px;
+    gap: 6px;
+  }
+
+  .shop-card.minimal-card .shop-preview {
+    height: 46px;
+  }
+
+  .shop-lock-btn {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 400px) {
+  .shop-card.minimal-card {
+    min-height: 92px;
+    padding: 14px 5px 7px;
+  }
+
+  .shop-card.minimal-card .shop-preview {
+    height: 40px;
+  }
+}
+
+@keyframes onboardingHalo {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(76, 201, 240, 0.75), 0 0 12px rgba(76, 201, 240, 0.35);
+    transform: translateY(0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 217, 90, 0.9), 0 0 18px rgba(255, 217, 90, 0.5);
+    transform: translateY(-2px);
+  }
+}
+
+.shop-card.onboarding-pulse {
+  border-color: #4cc9f0;
+  animation: onboardingHalo 1.5s ease-in-out infinite;
+}

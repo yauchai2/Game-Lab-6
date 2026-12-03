@@ -545,10 +545,22 @@ class BattleEngine {
       });
     }
 
-    // Idea B: Watercolor Color-Bleed Adjacency Reactions
+    // Idea B: Watercolor Color-Bleed Adjacency Reactions (Dedicated Battlefield VFX + Micro-SFX)
     const bleeds = c.bleedKinds || [];
+    const canSpawnFx = this.effects.length < 140;
     if (bleeds.includes("steam")) {
+      if (SFX.playBleed) SFX.playBleed("steam");
       this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 92, color: "#d4f0ff", life: 0.34, maxLife: 0.34 });
+      if (canSpawnFx) {
+        for (let k = 0; k < 5; k++) {
+          const a = (Math.PI * 2 * k) / 5 + Math.random() * 0.4;
+          this.effects.push({
+            type: "mist", x: target.x + Math.cos(a) * 16, y: target.y + Math.sin(a) * 14,
+            vx: Math.cos(a) * 28, vy: -22 + Math.sin(a) * 14,
+            radius: 16 + Math.random() * 8, color: "#e8f6ff", life: 0.55, maxLife: 0.55
+          });
+        }
+      }
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - target.x, e.y - target.y) <= 95) {
           e.slowTimer = Math.max(e.slowTimer, 2.0); e.slowFactor = Math.max(e.slowFactor, 0.42);
@@ -557,6 +569,7 @@ class BattleEngine {
       }
     }
     if (bleeds.includes("superconduct")) {
+      if (SFX.playBleed) SFX.playBleed("superconduct");
       const chainTargets = [target];
       let cur = target;
       for (let j = 0; j < 2; j++) {
@@ -571,14 +584,37 @@ class BattleEngine {
       let lx = sx, ly = sy;
       for (const t of chainTargets) {
         this.damageEnemy(t, Math.round(dmgVal * 0.45), false, "#7fe8ff");
-        this.effects.push({ type: "lightning", x1: lx, y1: ly, x2: t.x, y2: t.y, life: 0.16, maxLife: 0.16 });
+        this.effects.push({ type: "lightning", x1: lx, y1: ly, x2: t.x, y2: t.y, color: "#78ffe0", life: 0.18, maxLife: 0.18 });
+        if (canSpawnFx) {
+          for (let k = 0; k < 3; k++) {
+            const a = Math.random() * Math.PI * 2;
+            const spd = 45 + Math.random() * 55;
+            this.effects.push({
+              type: "spark", x: t.x, y: t.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+              radius: 3.8, color: k % 2 === 0 ? "#78ffe0" : "#d8f8ff", life: 0.28, maxLife: 0.28
+            });
+          }
+        }
         lx = t.x; ly = t.y;
       }
     }
     if (bleeds.includes("caramel")) {
+      if (SFX.playBleed) SFX.playBleed("caramel");
       this.healHero(Math.max(4, Math.round(dmgVal * 0.14)));
+      this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 42, color: "#ffbe6b", life: 0.34, maxLife: 0.34 });
+      if (canSpawnFx) {
+        const dx = this.hero.x - sx, dy = this.hero.y - sy;
+        for (let k = 0; k < 4; k++) {
+          this.effects.push({
+            type: "droplet", x: sx + (Math.random() - 0.5) * 14, y: sy + (Math.random() - 0.5) * 14,
+            vx: dx * 1.9 + (Math.random() - 0.5) * 30, vy: dy * 1.9 - 20 + (Math.random() - 0.5) * 24,
+            radius: 4.5, color: k % 2 === 0 ? "#ffbe6b" : "#ffe699", life: 0.42, maxLife: 0.42
+          });
+        }
+      }
     }
     if (bleeds.includes("prism")) {
+      if (SFX.playBleed) SFX.playBleed("prism");
       const ang = Math.atan2(target.y - sy, target.x - sx);
       this.projectiles.push({
         x: sx, y: sy, vx: Math.cos(ang) * 260, vy: Math.sin(ang) * 260,
@@ -586,6 +622,29 @@ class BattleEngine {
         pierceLeft: 1, bouncesLeft: 0, homing: true,
         color: "#e6a8ff", accent: "#fff3b0", radius: 8, life: 2.0, hitSet: new Set()
       });
+      if (canSpawnFx) {
+        const prismColors = ["#ff9ce3", "#9ce6ff", "#ffe885", "#c8a2ff"];
+        for (let k = 0; k < 4; k++) {
+          const a = ang + (Math.random() - 0.5) * 1.1;
+          const spd = 55 + Math.random() * 65;
+          this.effects.push({
+            type: "spark", x: sx, y: sy, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+            radius: 4.2, color: prismColors[k], life: 0.34, maxLife: 0.34
+          });
+        }
+      }
+    }
+    if (bleeds.includes("blend") && bleeds.length === 1) {
+      if (SFX.playBleed) SFX.playBleed("blend");
+      if (canSpawnFx) {
+        for (let k = 0; k < 3; k++) {
+          const a = Math.random() * Math.PI * 2;
+          this.effects.push({
+            type: "spark", x: target.x, y: target.y, vx: Math.cos(a) * 42, vy: Math.sin(a) * 42,
+            radius: 3.6, color: "#fff2a8", life: 0.3, maxLife: 0.3
+          });
+        }
+      }
     }
 
     // High-Pressure Pop & Deflate (200% Giant Burst -> 2.0s flat nap on board!)
@@ -594,6 +653,17 @@ class BattleEngine {
       if (this.board.triggerDeflate) this.board.triggerDeflate(item, 2.0);
       this.effects.push({ type: "ring", x: sx, y: sy, radius: 118, color: item.def.color, life: 0.42, maxLife: 0.42 });
       this.effects.push({ type: "ring", x: sx, y: sy, radius: 74, color: "#fff3c4", life: 0.3, maxLife: 0.3 });
+      if (canSpawnFx) {
+        for (let k = 0; k < 8; k++) {
+          const a = (Math.PI * 2 * k) / 8 + Math.random() * 0.25;
+          const spd = 85 + Math.random() * 65;
+          this.effects.push({
+            type: "droplet", x: sx, y: sy, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+            radius: 5.2, color: k % 2 === 0 ? item.def.color : (item.def.accent || "#fff3c4"),
+            life: 0.4, maxLife: 0.4
+          });
+        }
+      }
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - sx, e.y - sy) <= 122) this.damageEnemy(e, Math.round(dmgVal * 2.0), true, item.def.accent);
       }
@@ -1183,7 +1253,13 @@ class BattleEngine {
   }
 
   updateEffectsAndNumbers(dt) {
-    for (let i = this.effects.length - 1; i >= 0; i--) { this.effects[i].life -= dt; if (this.effects[i].life <= 0) this.effects.splice(i, 1); }
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const ef = this.effects[i];
+      ef.life -= dt;
+      if (ef.vx) ef.x += ef.vx * dt;
+      if (ef.vy) ef.y += ef.vy * dt;
+      if (ef.life <= 0) this.effects.splice(i, 1);
+    }
     for (let i = this.floatingNums.length - 1; i >= 0; i--) {
       this.floatingNums[i].life -= dt; this.floatingNums[i].y -= 28 * dt;
       if (this.floatingNums[i].life <= 0) this.floatingNums.splice(i, 1);
@@ -1408,9 +1484,19 @@ class BattleEngine {
       const a = Math.max(0, ef.life / ef.maxLife);
       ctx.save(); ctx.globalAlpha = a;
       if (ef.type === "ring") { ctx.strokeStyle = ef.color; ctx.lineWidth = 4 * a; ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.radius * (1.2 - a * 0.4), 0, Math.PI * 2); ctx.stroke(); }
-      else if (ef.type === "lightning") { ctx.strokeStyle = "#fff078"; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.lineTo((ef.x1 + ef.x2) / 2, (ef.y1 + ef.y2) / 2 - 12); ctx.lineTo(ef.x2, ef.y2); ctx.stroke(); }
+      else if (ef.type === "lightning") { ctx.strokeStyle = ef.color || "#fff078"; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.lineTo((ef.x1 + ef.x2) / 2, (ef.y1 + ef.y2) / 2 - 12); ctx.lineTo(ef.x2, ef.y2); ctx.stroke(); }
       else if (ef.type === "bridge") { ctx.globalAlpha = a * 0.32; ctx.strokeStyle = ef.color; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.lineTo(ef.x2, ef.y2); ctx.stroke(); }
       else if (ef.type === "puff") { ctx.fillStyle = ef.color; ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.radius * (1.4 - a * 0.6), 0, Math.PI * 2); ctx.fill(); }
+      else if (ef.type === "mist") { ctx.globalAlpha = a * 0.48; ctx.fillStyle = ef.color; ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.radius * (1.35 - a * 0.45), 0, Math.PI * 2); ctx.fill(); }
+      else if (ef.type === "droplet") { ctx.fillStyle = ef.color; ctx.strokeStyle = "rgba(68, 49, 35, 0.35)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.radius * (0.45 + a * 0.65), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+      else if (ef.type === "spark") {
+        const r = ef.radius * (0.5 + a * 0.8);
+        ctx.fillStyle = ef.color;
+        ctx.beginPath();
+        ctx.moveTo(ef.x, ef.y - r * 1.5); ctx.lineTo(ef.x + r * 0.6, ef.y);
+        ctx.lineTo(ef.x, ef.y + r * 1.5); ctx.lineTo(ef.x - r * 0.6, ef.y);
+        ctx.closePath(); ctx.fill();
+      }
       else if (ef.type === "slash") { ctx.strokeStyle = "#fff8dc"; ctx.lineWidth = 5; ctx.beginPath(); if (ef.facing < 0) ctx.arc(ef.x, ef.y, 26, Math.PI - 0.9, Math.PI + 0.9); else ctx.arc(ef.x, ef.y, 26, -0.9, 0.9); ctx.stroke(); }
       ctx.restore();
     }

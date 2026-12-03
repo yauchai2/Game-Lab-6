@@ -1,6 +1,6 @@
-// Debug Mode & Autonomous AI Auto-Play / Auto-Test Bot v3.2
-// Natively understands Soft-Body Squish-to-Fit, Pressure, Transparent Swallowing,
-// Morph Support Gems, Empty-Space Wind Chime preservation, Live Synthesis Bar & 4 Modes!
+// Debug Mode & Autonomous AI Auto-Play / Auto-Test Bot v4.0
+// Natively understands Idea A Physical Squish Shapes, Idea B Watercolor Color-Bleed,
+// Pressure Distribution (Pop & Deflate rhythm), Transparent Swallowing, Morph Gems & Wind Chime!
 
 class AutoTestBot {
   constructor(api) {
@@ -210,7 +210,9 @@ class AutoTestBot {
     const { board } = this.api;
     const slots = this.api.getShopSlots();
     const gold = this.api.getGold();
-    const activeSlimes = board.items.filter(i => i.def.isSlime && i.def.category === "active");
+    const activeSlimes = board.items
+      .filter(i => i.def.isSlime && i.def.category === "active")
+      .sort((a, b) => (a.swallowed.length - b.swallowed.length) || ((b.volume || 1) - (a.volume || 1)));
     if (activeSlimes.length === 0) return null;
 
     for (let idx = 0; idx < slots.length; idx++) {
@@ -223,11 +225,37 @@ class AutoTestBot {
     return null;
   }
 
+  // Estimate resulting pressure (%) for a candidate slime placement so AI balances Pop & Deflate bursts
+  estimatePlacementPressure(board, def, fit, shape) {
+    if (!def.isSlime) return 0;
+    let hardSides = 0;
+    let onPressureBag = false;
+    const selfSet = new Set(fit.relCells.map(([dx, dy]) => `${fit.gx + dx},${fit.gy + dy}`));
+    for (const [dx, dy] of fit.relCells) {
+      const cx = fit.gx + dx, cy = fit.gy + dy;
+      if (board.grid[cy]?.[cx]?.bagType === "pressure") onPressureBag = true;
+      for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + ox, ny = cy + oy;
+        if (selfSet.has(`${nx},${ny}`)) continue;
+        const outOrLocked = nx < 0 || nx >= board.cols || ny < 0 || ny >= board.rows || !board.grid[ny][nx].unlocked;
+        if (outOrLocked) {
+          hardSides++;
+        } else {
+          const nb = board.getItemAtCell(nx, ny);
+          if (nb && (!nb.def.isSlime || nb.effectiveRigidity === "rigid")) hardSides++;
+        }
+      }
+    }
+    const baseP = (shape.shapePressure || 0) + hardSides * 12 + (onPressureBag ? 30 : 0);
+    return Math.min(100, baseP);
+  }
+
   findBestShopBuy() {
     const { board } = this.api;
     const slots = this.api.getShopSlots();
     const gold = this.api.getGold();
     const protectedEmpty = new Set((board.emptyHighlightCells || []).map(([c, r]) => `${c},${r}`));
+    const existingHighPressure = board.items.filter(it => it.def.isSlime && (it.pressure || 0) >= 75).length;
     let best = null;
 
     for (let idx = 0; idx < slots.length; idx++) {
@@ -240,17 +268,63 @@ class AutoTestBot {
         for (let c = 0; c < board.cols; c++) {
           if (!board.grid[r][c].unlocked || board.getItemAtCell(c, r)) continue;
           const candidates = def.isSlime
-            ? board.findValidSquishPlacements(def.volume || 1, c, r).slice(0, 4)
+            ? board.findValidSquishPlacements(def.volume || 1, c, r).slice(0, 6)
             : (board.canPlaceCells(c, r, def.cells) ? [{ gx: c, gy: r, relCells: def.cells }] : []);
 
           for (const fit of candidates) {
             const shape = board.classifyShape(fit.relCells);
-            let score = 10 + (def.category === "active" ? 16 : 6) + (def.rarity === "rare" ? 6 : 0);
+            let score = 10 + (def.category === "active" ? 16 : 6) + (def.rarity === "rare" ? 7 : 0);
             if (def.isMorphGem) score += 16;
+
+            // v4.0 Idea A: Physical-Intuition Shape Scoring
             if (shape.type === "beam") score += 14;
-            if (shape.type === "homing") score += 10;
-            if (shape.type === "overload") score += 12;
+            else if (shape.type === "block") score += 13;
+            else if (shape.type === "bent") score += 11;
+            else if (shape.type === "capsule") score += 6;
+            else if (shape.type === "orb") score += 4;
+
             if (def.baseRigidity === "pudding" || def.baseRigidity === "rigid") score += 10;
+
+            // v4.0 Idea B: Watercolor Color-Bleed Adjacency & Ripple Synergy
+            if (def.isSlime) {
+              const seenNb = new Set();
+              const seenBleed = new Set();
+              for (const [dx, dy] of fit.relCells) {
+                const cx = fit.gx + dx, cy = fit.gy + dy;
+                for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                  const nb = board.getItemAtCell(cx + ox, cy + oy);
+                  if (!nb || seenNb.has(nb.uid)) continue;
+                  seenNb.add(nb.uid);
+                  if (nb.def.isSlime) {
+                    // Ripple contact bonus
+                    score += nb.def.baseRigidity === "pudding" ? 8 : 3;
+                    const react = board.getColorBleedReaction(def.element, nb.def.element);
+                    if (react) {
+                      const firstTime = !seenBleed.has(react.kind);
+                      seenBleed.add(react.kind);
+                      if (react.kind === "steam" || react.kind === "superconduct" || react.kind === "prism") {
+                        score += firstTime ? 18 : 7;
+                      } else if (react.kind === "caramel") {
+                        score += firstTime ? 16 : 6;
+                      } else {
+                        score += firstTime ? 8 : 3;
+                      }
+                    }
+                  }
+                }
+              }
+
+              // v4.0 Pressure Distribution: 1-2 Pop & Deflate burst slimes are great; avoid whole-board simultaneous nap
+              const estP = this.estimatePlacementPressure(board, def, fit, shape);
+              if (estP >= 75) {
+                score += existingHighPressure < 2 ? 9 : -11;
+              } else if (estP >= 35 && estP < 75) {
+                score += 7; // Sweet-spot happy + steady DPS without deflating
+              } else if (existingHighPressure >= 2) {
+                score += 4;
+              }
+            }
+
             // Avoid blocking Wind Chime empty-space tiles
             for (const [dx, dy] of fit.relCells) {
               if (protectedEmpty.has(`${fit.gx + dx},${fit.gy + dy}`)) score -= 12;
