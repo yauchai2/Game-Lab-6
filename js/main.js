@@ -782,9 +782,11 @@
 
     SFX.playSynthesize();
     if (state.waveIndex + 1 >= mode.maxWaves || state.waveIndex >= GAME_DATA.WAVES.length - 1) {
+      showStageClearCelebration("VICTORY!", true);
       handleRunEnd(true, "victory");
       return;
     }
+    showStageClearCelebration(`STAGE ${waveDef.wave} CLEAR!`, false);
 
     const clearedWaveDef = waveDef;
     state.waveIndex++;
@@ -977,6 +979,27 @@
     elWaveBanner.classList.remove("hidden");
     clearTimeout(bannerTimer);
     bannerTimer = setTimeout(() => elWaveBanner.classList.add("hidden"), 3400);
+  }
+
+  let clearBannerTimer = null;
+  function showStageClearCelebration(titleText = "STAGE CLEAR!", isVictory = false) {
+    if (typeof bot !== "undefined" && bot.enabled) return;
+    const ov = document.getElementById("stage-clear-overlay");
+    const titleEl = document.getElementById("stage-clear-title");
+    if (!ov || !titleEl) return;
+    titleEl.textContent = titleText;
+    ov.classList.remove("hidden");
+    // Restart CSS pop animation cleanly
+    ov.style.animation = "none";
+    void ov.offsetWidth;
+    ov.style.animation = "";
+    if (window.PhaserFX) {
+      if (isVictory) window.PhaserFX.emitVictoryFanfare();
+      else window.PhaserFX.emitWaveCleared();
+    }
+    if (isVictory && SFX.playVictoryFanfare) SFX.playVictoryFanfare();
+    clearTimeout(clearBannerTimer);
+    clearBannerTimer = setTimeout(() => ov.classList.add("hidden"), 1850);
   }
 
   let _lastMobileBattleFlag = false;

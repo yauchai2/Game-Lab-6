@@ -54,6 +54,7 @@ class BattleEngine {
     this.fieldDrops = [];
     this.effects = [];
     this.floatingNums = [];
+    this.meadowCoins = []; // v6.1 Bouncing golden coins on meadow floor (video juice!)
     this.physics = window.Physics2D ? new window.Physics2D.ArenaPhysics() : null;
     this.physicsFields = [];
     this.bumpers = [];
@@ -256,7 +257,7 @@ class BattleEngine {
     this.enemies = []; this.projectiles = []; this.enemyProjectiles = [];
     this.groundZones = []; this.vortices = []; this.beams = [];
     this.mines = []; this.decoys = []; this.fieldDrops = [];
-    this.effects = []; this.floatingNums = []; this.rallyFlag = null;
+    this.effects = []; this.floatingNums = []; this.meadowCoins = []; this.rallyFlag = null;
     this.physicsFields = [];
     this.pendingEchoes = [];
     this.meteors = [];
@@ -2042,6 +2043,30 @@ class BattleEngine {
     }
     enemy.hp -= rem; enemy.hitFlash = 1.0; enemy.wobble = 1.0;
     if (!isDot && window.PhaserFX) window.PhaserFX.emitHit(enemy.x, enemy.y, color || "#fff3b0", isCrit);
+    // v6.1 Sweeping Rainbow/Elemental Hero Attack Arc on Crit or Boss Hit!
+    if (!isDot && (isCrit || (enemy.def.isBoss && Math.random() < 0.25)) && this.effects.length < 40) {
+      this.effects.push({
+        type: "arc_slash",
+        x1: this.hero.x + 12, y1: this.hero.y - 6,
+        x2: enemy.x, y2: enemy.y - 4,
+        color: color || "#ffe066",
+        life: 0.34, maxLife: 0.34
+      });
+    }
+    // v6.1 Bouncing Meadow Gold Coins on Crit / Boss Hit / Kill!
+    if (!isDot && (isCrit || enemy.def.isBoss || enemy.hp <= 0) && this.meadowCoins && this.meadowCoins.length < 36) {
+      const coinCount = enemy.hp <= 0 ? (enemy.def.isBoss ? 10 : 3) : (isCrit ? 2 : 1);
+      for (let k = 0; k < coinCount; k++) {
+        this.meadowCoins.push({
+          x: enemy.x + (Math.random() - 0.5) * 16,
+          y: enemy.y - 6,
+          vx: (Math.random() - 0.5) * 110,
+          vy: -(90 + Math.random() * 95),
+          floorY: enemy.y + enemy.def.radius * 0.65 + (Math.random() - 0.5) * 10,
+          life: 1.8 + Math.random() * 0.8
+        });
+      }
+    }
     if (executed) {
       this.floatingNums.push({ x: enemy.x, y: enemy.y - enemy.def.radius - 16, text: "💀處決!", color: "#ff85a2", scale: 1.15, life: 0.85 });
     }
@@ -2492,11 +2517,51 @@ class BattleEngine {
         ctx.closePath(); ctx.fill();
       }
       else if (ef.type === "slash") { ctx.strokeStyle = "#fff8dc"; ctx.lineWidth = 5; ctx.beginPath(); if (ef.facing < 0) ctx.arc(ef.x, ef.y, 26, Math.PI - 0.9, Math.PI + 0.9); else ctx.arc(ef.x, ef.y, 26, -0.9, 0.9); ctx.stroke(); }
+      else if (ef.type === "arc_slash") {
+        // v6.1 Sweeping Storybook Rainbow/Elemental Crescent Energy Arc!
+        const cx = (ef.x1 + ef.x2) * 0.5;
+        const cy = Math.min(ef.y1, ef.y2) - 34;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = ef.color || "#ffe066";
+        ctx.lineWidth = 10 * a;
+        ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.quadraticCurveTo(cx, cy, ef.x2, ef.y2); ctx.stroke();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 4 * a;
+        ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.quadraticCurveTo(cx, cy - 3, ef.x2, ef.y2); ctx.stroke();
+      }
       ctx.restore();
     }
+
+    // v6.1 Bouncing Golden Coins on Meadow Floor!
+    if (this.meadowCoins && this.meadowCoins.length > 0) {
+      for (let i = this.meadowCoins.length - 1; i >= 0; i--) {
+        const mc = this.meadowCoins[i];
+        mc.life -= 0.016;
+        mc.vy += 420 * 0.016;
+        mc.x += mc.vx * 0.016;
+        mc.y += mc.vy * 0.016;
+        if (mc.y >= mc.floorY) {
+          mc.y = mc.floorY;
+          mc.vy = -mc.vy * 0.42;
+          mc.vx *= 0.72;
+          if (Math.abs(mc.vy) < 18) mc.vy = 0;
+        }
+        if (mc.life <= 0) { this.meadowCoins.splice(i, 1); continue; }
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, mc.life * 2);
+        ctx.fillStyle = "#ffd447";
+        ctx.strokeStyle = "#8a5a14";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.ellipse(mc.x, mc.y, 5.2, 4.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff5b8";
+        ctx.beginPath(); ctx.arc(mc.x - 1.4, mc.y - 1.2, 1.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
+
     for (const fn of this.floatingNums) {
-      ctx.save(); ctx.globalAlpha = Math.min(1, fn.life * 2); ctx.font = `800 ${Math.round(14 * fn.scale)}px sans-serif`; ctx.textAlign = "center";
-      ctx.strokeStyle = "#443123"; ctx.lineWidth = 3; ctx.strokeText(fn.text, fn.x, fn.y);
+      ctx.save(); ctx.globalAlpha = Math.min(1, fn.life * 2); ctx.font = `900 ${Math.round(15 * fn.scale)}px sans-serif`; ctx.textAlign = "center";
+      ctx.strokeStyle = "#4a2f1b"; ctx.lineWidth = 4; ctx.lineJoin = "round"; ctx.strokeText(fn.text, fn.x, fn.y);
       ctx.fillStyle = fn.color; ctx.fillText(fn.text, fn.x, fn.y); ctx.restore();
     }
 
@@ -2641,15 +2706,40 @@ class BattleEngine {
     ctx.fillStyle = e.hitFlash > 0 ? "#ffffff" : (e.slowTimer > 0 ? "#85d0f2" : e.vulnTimer > 0 ? "#b8db5c" : e.def.color);
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
     if (e.def.isBoss) {
+      // Royal Gold Crown & Cape Trim on Giant Bosses (storybook King Slime / Dragon flair!)
       ctx.fillStyle = e.def.isFrostBoss ? "#cceeff" : "#5c4a42";
       ctx.beginPath(); ctx.moveTo(-14, -r + 6); ctx.lineTo(-22, -r - 14); ctx.lineTo(-4, -r + 2); ctx.fill();
       ctx.beginPath(); ctx.moveTo(14, -r + 6); ctx.lineTo(22, -r - 14); ctx.lineTo(4, -r + 2); ctx.fill();
       const flap = Math.sin(this.time * 7) * 10;
-      ctx.fillStyle = e.def.isFrostBoss ? "#7ec8f2" : "#e67b57";
+      ctx.fillStyle = e.def.isFrostBoss ? "#7ec8f2" : "#b83b36";
       ctx.beginPath(); ctx.moveTo(-16, -6); ctx.lineTo(-54, -26 + flap); ctx.lineTo(-44, 10 + flap * 0.5); ctx.closePath(); ctx.fill();
+      // Golden 3-point Crown
+      ctx.fillStyle = "#ffd447";
+      ctx.strokeStyle = "#8a5a14"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -r + 4); ctx.lineTo(-17, -r - 12); ctx.lineTo(-6, -r - 4);
+      ctx.lineTo(0, -r - 16); ctx.lineTo(6, -r - 4); ctx.lineTo(17, -r - 12); ctx.lineTo(14, -r + 4);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
     }
-    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-r * 0.14, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.arc(r * 0.32, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-r * 0.1, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.arc(r * 0.36, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.fill();
+    // v6.1 Expressive Wincing (> <) Face on Hit (matches storybook Boss reaction!)
+    if (e.hitFlash > 0.08) {
+      ctx.strokeStyle = "#3a271b"; ctx.lineWidth = Math.max(2.2, r * 0.1); ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.34, -r * 0.25); ctx.lineTo(-r * 0.08, -r * 0.12); ctx.lineTo(-r * 0.34, 0);
+      ctx.moveTo(r * 0.52, -r * 0.25); ctx.lineTo(r * 0.24, -r * 0.12); ctx.lineTo(r * 0.52, 0);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-r * 0.14, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.arc(r * 0.32, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-r * 0.1, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.arc(r * 0.36, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.fill();
+    }
+    // Rosy cheeks on Bosses
+    if (e.def.isBoss) {
+      ctx.fillStyle = "rgba(255, 130, 140, 0.58)";
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.38, r * 0.16, r * 0.16, r * 0.09, 0, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.54, r * 0.16, r * 0.16, r * 0.09, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (1 - e.hp / e.maxHp > 0.45) { ctx.fillStyle = "#8ce0ff"; ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.4 + ((this.time * 14) % 6), 3.2, 0, Math.PI * 2); ctx.fill(); }
     // Boss Dragon-Scale Shield Aura & Diegetic Ailment Visuals (no ugly text buff bars!)
     if ((e.shield || 0) > 0) {

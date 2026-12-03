@@ -332,6 +332,30 @@ class SoundEngine {
     if (tier >= 3) this.vibrate([18, 20, 26]);
   }
 
+  playVictoryFanfare() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const seq = [
+      { f: 523.25, t: 0.0, d: 0.14 },
+      { f: 659.25, t: 0.11, d: 0.14 },
+      { f: 783.99, t: 0.22, d: 0.16 },
+      { f: 1046.5, t: 0.36, d: 0.48 }
+    ];
+    seq.forEach(n => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(n.f, now + n.t);
+      gain.gain.setValueAtTime(0.12, now + n.t);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + n.t + n.d);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.d + 0.02);
+    });
+    this.vibrate([20, 30, 35]);
+  }
+
   playCast(element) {
     const ctx = this.ensure();
     if (!ctx) return;
