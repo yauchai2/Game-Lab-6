@@ -298,20 +298,22 @@ class BattleEngine {
     for (const group of waveDef.enemies) {
       const def = GAME_DATA.ENEMIES[group.kind];
       if (def && def.isBoss) {
-        // Boss enters dramatically during Phase 1/2 transition (or staggered for Twin Dragons)
+        // Boss enters dramatically near early/mid wave (or staggered for Twin Dragons)
         for (let i = 0; i < group.count; i++) {
           const pt = this.pickEdgeSpawn(group.kind, idx++);
-          this.spawnQueue.push({ time: (i === 0 ? 12 : 34) + i * 6, kind: group.kind, ...pt });
+          const enterAt = i === 0 ? (def.isKingSlime ? 5.5 : 10) : 34;
+          this.spawnQueue.push({ time: enterAt + i * 6, kind: group.kind, ...pt });
         }
         continue;
       }
-      const totalCount = Math.max(group.count, Math.round(group.count * 2.1));
+      const isLargeElite = !!(def && def.elite);
+      const totalCount = isLargeElite ? group.count : Math.max(group.count, Math.round(group.count * 2.1));
       for (let i = 0; i < totalCount; i++) {
-        const frac = totalCount > 1 ? i / (totalCount - 1) : 0;
+        const frac = totalCount > 1 ? i / (totalCount - 1) : 0.45;
         // Cluster into 3 rhythmic sub-waves with brief breathers between phases
         const phaseIdx = frac < 0.34 ? 0 : frac < 0.68 ? 1 : 2;
         const phaseOffset = phaseIdx * 3.8;
-        const t = 1.0 + (frac * (waveSpan - 8) + phaseOffset) / Math.pow(spawnRate, 0.45) + Math.random() * 0.9;
+        const t = (isLargeElite ? 10.0 : 1.0) + (frac * (waveSpan - (isLargeElite ? 22 : 8)) + phaseOffset) / Math.pow(spawnRate, 0.45) + Math.random() * 0.9;
         const pt = this.pickEdgeSpawn(group.kind, idx++);
         this.spawnQueue.push({ time: t, kind: group.kind, ...pt });
       }
@@ -330,7 +332,8 @@ class BattleEngine {
     this.currentWaveDef = waveDef;
     if (window.PhaserFX) window.PhaserFX.setBiome(this.getCurrentBiome().id);
     if (waveDef.type === "boss") {
-      this.bossIntro = { title: waveDef.title, life: 1.75, maxLife: 1.75 };
+      const hasKingSlime = waveDef.enemies.some(g => g.kind === "boss_king_slime");
+      this.bossIntro = { title: waveDef.title, isKingSlime: hasKingSlime, life: 1.75, maxLife: 1.75 };
       this.screenShake = 9;
       if (window.PhaserFX) window.PhaserFX.emitBossEntrance();
       if (SFX.playBossRoar) SFX.playBossRoar();
@@ -1698,21 +1701,23 @@ class BattleEngine {
       if (e.def.isBoss) {
         e.bossSkillTimer -= dt;
         if (e.bossSkillTimer <= 0) {
-          const baseCd = e.def.isFrostBoss ? 3.4 : 3.2;
+          const baseCd = e.def.isKingSlime ? 3.8 : (e.def.isFrostBoss ? 3.4 : 3.2);
           e.bossSkillTimer = e.enraged ? baseCd * 0.72 : baseCd;
           const baseAng = Math.atan2(targetObj.y - e.y, targetObj.x - e.x);
           const spread = e.def.isFrostBoss ? [-2, -1, 0, 1, 2] : [-1, 0, 1];
-          const volleyBase = e.def.isFrostBoss ? 14 : 15;
+          const volleyBase = e.def.isKingSlime ? 10 : (e.def.isFrostBoss ? 14 : 15);
+          const projSpd = e.def.isKingSlime ? 195 : 240;
           for (const k of spread) {
-            const ang = baseAng + k * 0.22;
+            const ang = baseAng + k * (e.def.isKingSlime ? 0.28 : 0.22);
             this.enemyProjectiles.push({
-              x: e.x, y: e.y, vx: Math.cos(ang) * 240, vy: Math.sin(ang) * 240,
+              x: e.x, y: e.y, vx: Math.cos(ang) * projSpd, vy: Math.sin(ang) * projSpd,
               dmg: Math.round(volleyBase * (this.difficulty?.dmgMult || 1.0) * (this.activeEventMod?.enemyDmgMult || 1.0)),
-              color: e.def.isFrostBoss ? "#8ee4ff" : "#ff9b3d",
-              radius: 9.5
+              color: e.def.isKingSlime ? "#6ecbff" : (e.def.isFrostBoss ? "#8ee4ff" : "#ff9b3d"),
+              radius: e.def.isKingSlime ? 11 : 9.5
             });
           }
-          SFX.playCast(e.def.isFrostBoss ? "frost" : "fire");
+          if (e.def.isKingSlime) SFX.playBoing(1.5);
+          else SFX.playCast(e.def.isFrostBoss ? "frost" : "fire");
         }
       }
     }
@@ -2385,7 +2390,7 @@ class BattleEngine {
     // Boss Ribbons (supports Twin Bosses in Wave 12!)
     const bosses = this.enemies.filter(e => e.def.isBoss);
     bosses.forEach((boss, bi) => {
-      const bw = Math.min(300, w * 0.58), bx = (w - bw) / 2, by = 46 + bi * 26;
+      const bw = Math.min(300, w * 0.58), bx = (w - bw) / 2, by = 56 + bi * 26;
       ctx.fillStyle = "rgba(68, 42, 26, 0.86)"; this.roundRect(ctx, bx - 4, by - 4, bw + 8, 21, 10); ctx.fill();
       ctx.fillStyle = boss.def.isFrostBoss ? "#49a8df" : "#e3533b";
       this.roundRect(ctx, bx, by, Math.max(0, bw * (boss.hp / boss.maxHp)), 13, 6); ctx.fill();
@@ -2527,9 +2532,9 @@ class BattleEngine {
       ctx.strokeStyle = "#ffd966"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(0, cy - bandH / 2); ctx.lineTo(w, cy - bandH / 2); ctx.moveTo(0, cy + bandH / 2); ctx.lineTo(w, cy + bandH / 2); ctx.stroke();
       ctx.fillStyle = "#ffe899"; ctx.font = "800 13px sans-serif"; ctx.textAlign = "center";
-      ctx.fillText("⚠ WARNING · DRAGON BOSS APPROACHING ⚠", w / 2, cy - 14);
+      ctx.fillText(this.bossIntro.isKingSlime ? "⚠ WARNING · GIANT KING SLIME APPROACHING ⚠" : "⚠ WARNING · DRAGON BOSS APPROACHING ⚠", w / 2, cy - 14);
       ctx.fillStyle = "#ffffff"; ctx.font = "900 22px sans-serif";
-      ctx.fillText(`🐉 ${this.bossIntro.title}`, w / 2, cy + 16);
+      ctx.fillText(`${this.bossIntro.isKingSlime ? "👑" : "🐉"} ${this.bossIntro.title}`, w / 2, cy + 16);
       ctx.restore();
     }
 
@@ -2642,59 +2647,269 @@ class BattleEngine {
   }
 
   drawEnemy(ctx, e) {
-    const hop = Math.abs(Math.sin(this.time * 5.5 + e.phase)) * (e.def.isBoss ? 5 : 4);
-    const wob = Math.sin(this.time * 38) * e.wobble * 4;
     const r = e.def.radius;
-    ctx.save(); ctx.translate(e.x + wob, e.y - hop);
-    ctx.fillStyle = "rgba(68, 49, 35, 0.2)"; ctx.beginPath(); ctx.ellipse(0, r + hop * 0.5, r * 0.85, r * 0.3, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.scale(e.facing || 1, 1);
-    ctx.fillStyle = e.hitFlash > 0 ? "#ffffff" : (e.slowTimer > 0 ? "#85d0f2" : e.vulnTimer > 0 ? "#b8db5c" : e.def.color);
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-    if (e.def.isBoss) {
-      // Royal Gold Crown & Cape Trim on Giant Bosses (storybook King Slime / Dragon flair!)
-      ctx.fillStyle = e.def.isFrostBoss ? "#cceeff" : "#5c4a42";
-      ctx.beginPath(); ctx.moveTo(-14, -r + 6); ctx.lineTo(-22, -r - 14); ctx.lineTo(-4, -r + 2); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(14, -r + 6); ctx.lineTo(22, -r - 14); ctx.lineTo(4, -r + 2); ctx.fill();
-      const flap = Math.sin(this.time * 7) * 10;
-      ctx.fillStyle = e.def.isFrostBoss ? "#7ec8f2" : "#b83b36";
-      ctx.beginPath(); ctx.moveTo(-16, -6); ctx.lineTo(-54, -26 + flap); ctx.lineTo(-44, 10 + flap * 0.5); ctx.closePath(); ctx.fill();
-      // Golden 3-point Crown
-      ctx.fillStyle = "#ffd447";
-      ctx.strokeStyle = "#8a5a14"; ctx.lineWidth = 2;
+    const isBoss = !!e.def.isBoss;
+    const isKing = !!e.def.isKingSlime;
+    const isLarge = e.def.sizeTier === "large";
+    const isMedium = e.def.sizeTier === "medium";
+    const hopFreq = isBoss ? 3.8 : isLarge ? 4.2 : (e.kind === "bat" ? 9.5 : 5.6);
+    const hopAmp = e.kind === "bat" ? 8 : isBoss ? 6 : isLarge ? 3.5 : 4.5;
+    const hop = Math.abs(Math.sin(this.time * hopFreq + e.phase)) * hopAmp;
+    const squash = isBoss || isKing || e.kind === "elite_slime_guard"
+      ? Math.sin(this.time * hopFreq * 2 + e.phase) * 0.05
+      : 0;
+    const wob = Math.sin(this.time * 38) * e.wobble * 4;
+    const bodyFill = e.hitFlash > 0 ? "#ffffff" : (e.slowTimer > 0 ? "#85d0f2" : e.vulnTimer > 0 ? "#b8db5c" : e.def.color);
+
+    ctx.save();
+    ctx.translate(e.x + wob, e.y - hop);
+
+    // 1. Ground Shadow & Golden Elite Aura Ring
+    if ((e.def.elite || e.affix) && !isBoss) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 214, 92, ${0.55 + 0.25 * Math.sin(this.time * 6 + e.phase)})`;
+      ctx.lineWidth = isLarge ? 3 : 2.2;
       ctx.beginPath();
-      ctx.moveTo(-14, -r + 4); ctx.lineTo(-17, -r - 12); ctx.lineTo(-6, -r - 4);
-      ctx.lineTo(0, -r - 16); ctx.lineTo(6, -r - 4); ctx.lineTo(17, -r - 12); ctx.lineTo(14, -r + 4);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-    }
-    // v6.1 Expressive Wincing (> <) Face on Hit (matches storybook Boss reaction!)
-    if (e.hitFlash > 0.08) {
-      ctx.strokeStyle = "#3a271b"; ctx.lineWidth = Math.max(2.2, r * 0.1); ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.34, -r * 0.25); ctx.lineTo(-r * 0.08, -r * 0.12); ctx.lineTo(-r * 0.34, 0);
-      ctx.moveTo(r * 0.52, -r * 0.25); ctx.lineTo(r * 0.24, -r * 0.12); ctx.lineTo(r * 0.52, 0);
+      ctx.ellipse(0, r * 0.85 + hop * 0.5, r * 1.12, r * 0.42, 0, 0, Math.PI * 2);
       ctx.stroke();
-    } else {
-      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-r * 0.14, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.arc(r * 0.32, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-r * 0.1, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.arc(r * 0.36, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
-    // Rosy cheeks on Bosses
-    if (e.def.isBoss) {
-      ctx.fillStyle = "rgba(255, 130, 140, 0.58)";
+    ctx.fillStyle = isBoss ? "rgba(56, 38, 24, 0.28)" : "rgba(68, 49, 35, 0.22)";
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.88 + hop * 0.5, r * (isKing ? 1.08 : 0.9), r * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.scale((e.facing || 1) * (1 + squash), 1 - squash);
+
+    // 2. Monster-Specific Storybook Gouache Silhouettes
+    if (isKing) {
+      // 👑 COLOSSAL KING SLIME (Amelicart Storybook Centerpiece!)
+      // Billowing crimson royal velvet cape with cream ermine trim
+      const capeWave = Math.sin(this.time * 4.5) * 4;
+      ctx.fillStyle = "#9c2f3b";
+      ctx.strokeStyle = "#5c1b24"; ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.ellipse(-r * 0.38, r * 0.16, r * 0.16, r * 0.09, 0, 0, Math.PI * 2);
-      ctx.ellipse(r * 0.54, r * 0.16, r * 0.16, r * 0.09, 0, 0, Math.PI * 2);
+      ctx.moveTo(-r * 0.45, -r * 0.32);
+      ctx.quadraticCurveTo(-r * 1.38, -r * 0.05 + capeWave, -r * 1.12, r * 0.65);
+      ctx.quadraticCurveTo(-r * 0.65, r * 0.85, -r * 0.2, r * 0.62);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.45, -r * 0.32);
+      ctx.quadraticCurveTo(r * 1.32, -r * 0.05 - capeWave, r * 1.08, r * 0.65);
+      ctx.quadraticCurveTo(r * 0.62, r * 0.85, r * 0.2, r * 0.62);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Fluffy cream ermine fur collar arcs
+      ctx.fillStyle = "#fff6e3";
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 4; k++) {
+          const ang = -0.35 + k * 0.32;
+          ctx.beginPath();
+          ctx.arc(side * (r * 0.78 + k * 5), -r * 0.16 + k * r * 0.22, 8.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Huge wide squishy blue jelly dome
+      ctx.fillStyle = bodyFill;
+      ctx.strokeStyle = "#2b6aa8"; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.02, r * 0.42);
+      ctx.bezierCurveTo(-r * 1.06, -r * 0.78, r * 1.06, -r * 0.78, r * 1.02, r * 0.42);
+      ctx.quadraticCurveTo(0, r * 0.92, -r * 1.02, r * 0.42);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Soft gouache specular jelly shine
+      ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
+      ctx.beginPath(); ctx.ellipse(-r * 0.38, -r * 0.36, r * 0.26, r * 0.13, -0.45, 0, Math.PI * 2); ctx.fill();
+      // Oversized Jeweled Royal Gold Crown
+      ctx.fillStyle = "#ffd447"; ctx.strokeStyle = "#8a5a14"; ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-24, -r * 0.56);
+      ctx.lineTo(-30, -r * 1.02); ctx.lineTo(-11, -r * 0.8);
+      ctx.lineTo(0, -r * 1.12); ctx.lineTo(11, -r * 0.8);
+      ctx.lineTo(30, -r * 1.02); ctx.lineTo(24, -r * 0.56);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Crown jewel gems
+      ctx.fillStyle = "#e6485b"; ctx.beginPath(); ctx.arc(0, -r * 0.74, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#4cc9f0"; ctx.beginPath(); ctx.arc(-14, -r * 0.72, 3.2, 0, Math.PI * 2); ctx.arc(14, -r * 0.72, 3.2, 0, Math.PI * 2); ctx.fill();
+    } else if (isBoss) {
+      // 🐉 COLOSSAL LAVA / FROST DRAGON BOSS (r=60–62!)
+      const flap = Math.sin(this.time * 5.8) * 16;
+      const wingColor = e.def.isFrostBoss ? "#6ec3f0" : "#a8332c";
+      const wingEdge = e.def.isFrostBoss ? "#34729e" : "#5e1c17";
+      // Sweeping Twin Dragon Wings
+      ctx.fillStyle = wingColor; ctx.strokeStyle = wingEdge; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.25, -r * 0.15);
+      ctx.lineTo(-r * 1.48, -r * 0.72 + flap);
+      ctx.lineTo(-r * 1.28, r * 0.28 + flap * 0.5);
+      ctx.lineTo(-r * 0.65, r * 0.35);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.15, -r * 0.2);
+      ctx.lineTo(r * 1.15, -r * 0.78 - flap * 0.7);
+      ctx.lineTo(r * 1.02, r * 0.12 - flap * 0.3);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Massive Dragon Body + Belly Scales
+      ctx.fillStyle = bodyFill; ctx.strokeStyle = wingEdge; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(0, r * 0.06, r * 1.0, r * 0.9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = e.def.isFrostBoss ? "rgba(220, 245, 255, 0.52)" : "rgba(255, 214, 128, 0.45)";
+      ctx.beginPath(); ctx.ellipse(r * 0.14, r * 0.34, r * 0.52, r * 0.4, 0, 0, Math.PI * 2); ctx.fill();
+      // Thick Curved Dragon Horns
+      ctx.fillStyle = e.def.isFrostBoss ? "#d9f4ff" : "#4d3832";
+      ctx.beginPath(); ctx.moveTo(-22, -r * 0.7); ctx.lineTo(-38, -r * 1.18); ctx.lineTo(-8, -r * 0.8); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(22, -r * 0.7); ctx.lineTo(38, -r * 1.18); ctx.lineTo(8, -r * 0.8); ctx.closePath(); ctx.fill();
+      // Boss Gold Crown
+      ctx.fillStyle = "#ffd447"; ctx.strokeStyle = "#8a5a14"; ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-20, -r * 0.78); ctx.lineTo(-24, -r * 1.12); ctx.lineTo(-9, -r * 0.94);
+      ctx.lineTo(0, -r * 1.2); ctx.lineTo(9, -r * 0.94); ctx.lineTo(24, -r * 1.12); ctx.lineTo(20, -r * 0.78);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else if (e.kind === "golem") {
+      // 🪨 LARGE ELITE RUIN GOLEM (r=38): Broad stone shoulders + glowing cyan rune!
+      ctx.fillStyle = e.hitFlash > 0 ? "#ffffff" : "#9c8f7d";
+      ctx.strokeStyle = "#5c4e3e"; ctx.lineWidth = 2.6;
+      // Wide boulder shoulders
+      this.roundRect(ctx, -r * 1.14, -r * 0.42, r * 2.28, r * 0.84, 14);
+      ctx.fill(); ctx.stroke();
+      // Main chunky torso/head block
+      ctx.fillStyle = bodyFill;
+      this.roundRect(ctx, -r * 0.84, -r * 0.9, r * 1.68, r * 1.68, 18);
+      ctx.fill(); ctx.stroke();
+      // Glowing cyan forehead rune crystal
+      ctx.fillStyle = "#7be8ff";
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.76); ctx.lineTo(r * 0.22, -r * 0.48); ctx.lineTo(0, -r * 0.26); ctx.lineTo(-r * 0.22, -r * 0.48);
+      ctx.closePath(); ctx.fill();
+    } else if (e.kind === "elite_slime_guard") {
+      // 🛡️ LARGE ELITE ARMORED SLIME GUARD (r=34): Towering armored jelly knight!
+      ctx.fillStyle = bodyFill; ctx.strokeStyle = "#2b5682"; ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.96, r * 0.55);
+      ctx.bezierCurveTo(-r * 1.0, -r * 0.85, r * 1.0, -r * 0.85, r * 0.96, r * 0.55);
+      ctx.quadraticCurveTo(0, r * 0.95, -r * 0.96, r * 0.55);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Royal iron helmet with gold crest
+      ctx.fillStyle = "#95a8bf"; ctx.strokeStyle = "#48596e"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(0, -r * 0.28, r * 0.76, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#ffd447";
+      ctx.beginPath(); ctx.moveTo(-6, -r * 0.96); ctx.lineTo(0, -r * 1.32); ctx.lineTo(8, -r * 0.96); ctx.closePath(); ctx.fill();
+      // Heavy iron shield in front
+      ctx.fillStyle = "#7a8ea6"; ctx.strokeStyle = "#ffe17d"; ctx.lineWidth = 2.2;
+      this.roundRect(ctx, r * 0.42, -r * 0.1, r * 0.46, r * 0.74, 8); ctx.fill(); ctx.stroke();
+    } else if (e.kind === "shroom_brute") {
+      // 🍄 MEDIUM MUSHROOM BRUISER (r=26): Plump polka-dot mushroom monster!
+      // Cream stalk body
+      ctx.fillStyle = e.hitFlash > 0 ? "#ffffff" : "#f7ead0";
+      ctx.strokeStyle = "#6e4b32"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, r * 0.28, r * 0.68, r * 0.62, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Huge overhanging coral-red polka-dot cap
+      ctx.fillStyle = bodyFill;
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.08, r * 1.02, Math.PI, Math.PI * 2);
+      ctx.quadraticCurveTo(r * 1.02, r * 0.26, 0, r * 0.22);
+      ctx.quadraticCurveTo(-r * 1.02, r * 0.26, -r * 1.02, -r * 0.08);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff6e3";
+      ctx.beginPath();
+      ctx.arc(-r * 0.44, -r * 0.34, r * 0.2, 0, Math.PI * 2);
+      ctx.arc(r * 0.42, -r * 0.28, r * 0.17, 0, Math.PI * 2);
+      ctx.arc(0, -r * 0.64, r * 0.16, 0, Math.PI * 2);
       ctx.fill();
+    } else if (e.kind === "knight") {
+      // ⚔️ MEDIUM IRON KNIGHT (r=25): Helmet visor + red plume + shield!
+      ctx.fillStyle = bodyFill; ctx.strokeStyle = "#3f5773"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Steel helmet dome + plume
+      ctx.fillStyle = "#b9c9db";
+      ctx.beginPath(); ctx.arc(0, -r * 0.14, r * 0.94, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#e05347";
+      ctx.beginPath(); ctx.ellipse(-r * 0.18, -r * 1.05, r * 0.38, r * 0.18, -0.35, 0, Math.PI * 2); ctx.fill();
+      // Round shield
+      ctx.fillStyle = "#a8764c"; ctx.strokeStyle = "#dce6f2"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(r * 0.62, r * 0.18, r * 0.46, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (e.kind === "mage") {
+      // 🧙 MEDIUM WIZARD MAGE (r=21): Tall crooked witch hat + glowing orb!
+      ctx.fillStyle = bodyFill; ctx.strokeStyle = "#4b2e6e"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, r * 0.08, r * 0.92, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Crooked wizard hat brim + cone
+      ctx.fillStyle = "#5f398a";
+      ctx.beginPath(); ctx.ellipse(0, -r * 0.56, r * 1.15, r * 0.28, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-r * 0.72, -r * 0.6); ctx.lineTo(-r * 0.12, -r * 1.62); ctx.lineTo(r * 0.68, -r * 0.6); ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Gold star hat band & floating orb
+      ctx.fillStyle = "#ffd966";
+      ctx.fillRect(-r * 0.55, -r * 0.72, r * 1.1, 4);
+      ctx.beginPath(); ctx.arc(r * 0.96, -r * 0.2 + Math.sin(this.time * 7) * 3, 5.5, 0, Math.PI * 2); ctx.fill();
+    } else if (e.kind === "bat") {
+      // 🦇 SMALL NIGHT BAT (r=13): Flapping bat wings!
+      const wf = Math.sin(this.time * 18 + e.phase) * 7;
+      ctx.fillStyle = "#3c3447";
+      ctx.beginPath(); ctx.moveTo(-4, 0); ctx.lineTo(-r * 1.65, -r * 0.55 + wf); ctx.lineTo(-r * 1.1, r * 0.45 + wf * 0.4); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(r * 1.65, -r * 0.55 + wf); ctx.lineTo(r * 1.1, r * 0.45 + wf * 0.4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = bodyFill;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+      // Pointed ears
+      ctx.beginPath(); ctx.moveTo(-r * 0.6, -r * 0.5); ctx.lineTo(-r * 0.85, -r * 1.25); ctx.lineTo(-r * 0.15, -r * 0.8); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(r * 0.6, -r * 0.5); ctx.lineTo(r * 0.85, -r * 1.25); ctx.lineTo(r * 0.15, -r * 0.8); ctx.fill();
+    } else {
+      // 🌿 SMALL GOBLIN / MIMIC: Round body + cute leafy ears/cap!
+      ctx.fillStyle = bodyFill;
+      ctx.strokeStyle = "rgba(58, 39, 27, 0.35)"; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (e.kind === "goblin") {
+        // Pointed goblin ears + top leaf sprout
+        ctx.fillStyle = "#488743";
+        ctx.beginPath(); ctx.moveTo(-r * 0.78, -2); ctx.lineTo(-r * 1.32, -r * 0.38); ctx.lineTo(-r * 0.55, -r * 0.58); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-2, -r * 1.04, 5, 3, -0.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#8bc957";
+        ctx.beginPath(); ctx.ellipse(4, -r * 1.06, 5, 3, 0.5, 0, Math.PI * 2); ctx.fill();
+      }
     }
+
+    // 3. Expressive Storybook Eyes & Hit Wincing (> <)
+    const eyeY = e.kind === "shroom_brute" ? r * 0.3 : (isKing ? -r * 0.04 : -r * 0.1);
+    const eyeR = isKing ? r * 0.21 : (e.kind === "shroom_brute" ? r * 0.18 : r * 0.24);
+    if (!e.def.isMimic) {
+      if (e.hitFlash > 0.08) {
+        ctx.strokeStyle = "#3a271b"; ctx.lineWidth = Math.max(2.2, r * 0.09); ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.32, eyeY - eyeR * 0.55); ctx.lineTo(-r * 0.06, eyeY); ctx.lineTo(-r * 0.32, eyeY + eyeR * 0.55);
+        ctx.moveTo(r * 0.48, eyeY - eyeR * 0.55); ctx.lineTo(r * 0.22, eyeY); ctx.lineTo(r * 0.48, eyeY + eyeR * 0.55);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = e.kind === "bat" ? "#ffe47a" : "#ffffff";
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.14, eyeY, eyeR * 0.9, eyeR * (isKing ? 1.18 : 1.0), 0, 0, Math.PI * 2);
+        ctx.ellipse(r * 0.28, eyeY, eyeR * 0.9, eyeR * (isKing ? 1.18 : 1.0), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#3a271b";
+        ctx.beginPath();
+        ctx.arc(-r * 0.1, eyeY, eyeR * 0.48, 0, Math.PI * 2);
+        ctx.arc(r * 0.32, eyeY, eyeR * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Rosy cheeks + cheerful open mouth on Giant Bosses
+    if (isBoss) {
+      ctx.fillStyle = "rgba(255, 130, 145, 0.62)";
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.42, eyeY + r * 0.26, r * 0.15, r * 0.09, 0, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.56, eyeY + r * 0.26, r * 0.15, r * 0.09, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (isKing && e.hitFlash <= 0.08) {
+        ctx.fillStyle = "#d95b6a";
+        ctx.beginPath(); ctx.arc(r * 0.09, eyeY + r * 0.26, r * 0.12, 0, Math.PI); ctx.fill();
+      }
+    }
+
     if (1 - e.hp / e.maxHp > 0.45) { ctx.fillStyle = "#8ce0ff"; ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.4 + ((this.time * 14) % 6), 3.2, 0, Math.PI * 2); ctx.fill(); }
-    // Boss Dragon-Scale Shield Aura & Diegetic Ailment Visuals (no ugly text buff bars!)
+    // Boss Dragon-Scale Shield Aura & Diegetic Ailment Visuals
     if ((e.shield || 0) > 0) {
-      ctx.strokeStyle = "#ffe580"; ctx.lineWidth = 3.2;
-      ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "#ffe580"; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, Math.PI * 2); ctx.stroke();
     }
     if ((e.freezeTimer || 0) > 0) {
       ctx.fillStyle = "rgba(158, 232, 255, 0.52)";
       ctx.strokeStyle = "#e8faff"; ctx.lineWidth = 2;
-      this.roundRect(ctx, -r - 3, -r - 3, (r + 3) * 2, (r + 3) * 2, 6);
+      this.roundRect(ctx, -r - 3, -r - 3, (r + 3) * 2, (r + 3) * 2, 8);
       ctx.fill(); ctx.stroke();
     }
     if ((e.shockTimer || 0) > 0) {
@@ -2719,16 +2934,29 @@ class BattleEngine {
       ctx.beginPath(); ctx.arc(r * 0.45, ((this.time * 18) % 10), 3, 0, Math.PI * 2); ctx.fill();
     }
     if (e.def.isMimic) {
-      ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = "22px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText("🎁", 0, 1);
     }
     ctx.restore();
+
+    // Slim diegetic HP pill underneath damaged Medium / Large Elites (keeps tiny mobs clean!)
+    if (!isBoss && (isLarge || isMedium) && e.hp < e.maxHp) {
+      const bw = Math.max(28, r * 1.45), bh = isLarge ? 6 : 4.5;
+      const bx = e.x - bw / 2, by = e.y + r * 0.98;
+      ctx.save();
+      ctx.fillStyle = "rgba(62, 40, 24, 0.76)";
+      this.roundRect(ctx, bx - 1.5, by - 1.5, bw + 3, bh + 3, 4); ctx.fill();
+      ctx.fillStyle = isLarge ? "#f6b93b" : "#e56b58";
+      this.roundRect(ctx, bx, by, Math.max(0, bw * (e.hp / Math.max(1, e.maxHp))), bh, 3); ctx.fill();
+      ctx.restore();
+    }
+
     // Elite Affix Diegetic Badge (upright, unflipped)
     if (e.affix) {
       const icon = e.affix === "armored" ? "🛡️" : e.affix === "grievous" ? "🩸" : "⚡";
       ctx.save();
-      ctx.font = "13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(icon, e.x, e.y - r - hop - 9);
+      ctx.font = "14px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(icon, e.x, e.y - r - hop - 11);
       ctx.restore();
     }
   }
