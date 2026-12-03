@@ -407,12 +407,17 @@
     rollShop(true, true, false, 1, false);
     state.tutorialStep = state.save.tutorialDone ? 3 : 0;
     renderTutorialBubble();
+    document.body.classList.remove("in-camp");
     modalStart.classList.add("hidden");
     const modalCoreDraft = document.getElementById("modal-core-draft");
     if (modalCoreDraft) modalCoreDraft.classList.add("hidden");
+    if (modalUpgrades) modalUpgrades.classList.add("hidden");
+    if (modalDeck) modalDeck.classList.add("hidden");
+    if (typeof codex !== "undefined" && codex.isOpen()) codex.close();
     modalGameOver.classList.add("hidden");
     battle.paused = false;
     refreshUI();
+    if (typeof scheduleAllResizes === "function") scheduleAllResizes();
     showWaveBanner(`${mode.icon} ${mode.name}開始！拖曳史萊姆按 R 硬塞變形，或把裝備塞進肚裡！`, "normal");
   }
 
@@ -527,14 +532,17 @@
     });
 
     const cost = getRerollCost();
-    btnReroll.textContent = `🎲 ${cost === 0 ? "免費" : `${cost}💰`}`;
-    btnBuyBag.textContent = state.shopMode === "bags" ? "🧺 返回" : "🎒 擴張";
+    const rerollTag = document.getElementById("reroll-cost-tag");
+    if (rerollTag) rerollTag.textContent = cost === 0 ? "免費" : `${cost}💰`;
+    else btnReroll.textContent = `🎲 ${cost === 0 ? "免費" : `${cost}💰`}`;
+    btnBuyBag.textContent = state.shopMode === "bags" ? "🧺" : "🎒";
+    btnBuyBag.title = state.shopMode === "bags" ? "返回重力行囊" : "購買擴張格數";
     const mStart = document.getElementById("btn-mobile-start-wave");
     if (mStart) mStart.textContent = `▶ 第${state.waveIndex + 1}波`;
   }
 
   function renderMiniPolyominoSVG(def) {
-    if (def.category === "tool") return `<div style="font-size:30px">${def.toolType === "cut" ? "🔪" : "💊"}</div>`;
+    if (def.category === "tool") return `<div style="font-size:30px">${def.toolType === "cut" ? "🔪" : def.toolType === "mold" ? "🍪" : "💊"}</div>`;
     if (def.isMorphGem) {
       const mIcon = {
         split: "💎", orbit: "🌀", nova: "✴️", bounce: "🟡",
@@ -1228,26 +1236,24 @@
     });
   }
 
-  function openAltarModal() {
+  function openAltarModal(initialTab = "home") {
     const showAdvanced = (state.save.progress.runsCompleted || 0) >= 1 || (state.save.progress.bestWave || 0) >= 3 || Object.keys(state.save.ownedEquipment || {}).length > 0;
-    const modeSec = document.getElementById("altar-mode-section");
-    const equipWrap = document.getElementById("hero-equip-wrap");
-    const lblHero = document.getElementById("label-hero-section");
-    const lblCore = document.getElementById("label-core-section");
     const onboardHint = document.getElementById("altar-onboarding-hint");
-    if (modeSec) modeSec.classList.toggle("hidden", !showAdvanced);
-    if (equipWrap) equipWrap.classList.toggle("hidden", !showAdvanced);
     const btnForge = document.getElementById("btn-forge-equip");
     if (btnForge) btnForge.disabled = state.save.crystals < 20;
     if (onboardHint) onboardHint.classList.toggle("hidden", showAdvanced);
-    if (lblHero) lblHero.textContent = showAdvanced ? "② 選擇出戰主角與穿戴永久裝備" : "① 選擇出戰主角（改寫棋盤與戰場專屬技）";
-    if (lblCore) lblCore.textContent = showAdvanced ? "③ 選擇本局核心（決定開局史萊姆與抽獎機率偏置）" : "② 選擇本局核心（決定開局史萊姆與抽獎偏置）";
+    document.body.classList.add("in-camp");
+    battle.inBattle = false;
+    battle.paused = false;
     renderDifficultyChoices();
     renderModeChoices();
     renderHeroChoices();
     renderHeroEquipmentRow();
     renderCoreChoices();
     modalStart.classList.remove("hidden");
+    const modalCoreDraft = document.getElementById("modal-core-draft");
+    if (modalCoreDraft) modalCoreDraft.classList.add("hidden");
+    switchCampTab(initialTab, true);
   }
 
   function renderDifficultyChoices() {
@@ -1371,13 +1377,14 @@
   }
 
   function openDeckModal() {
-    if (!isDeckUnlocked()) {
-      SFX.playShiver();
-      showWaveBanner("🔒 卡池抽包將於「完成 1 場冒險」或「通關第 3 波」後解鎖！（Debug 面板可提前全開）", "trial");
-      return;
-    }
     battle.paused = true;
     renderDeckModal();
+    const btnPack = document.getElementById("btn-open-pack");
+    if (btnPack) {
+      const unlocked = isDeckUnlocked();
+      btnPack.disabled = !unlocked || state.save.crystals < 15;
+      btnPack.textContent = unlocked ? "開啟卡包 (15 💎) ✨" : "🔒 完成1場或第3波解鎖";
+    }
     modalDeck.classList.remove("hidden");
   }
 
@@ -1557,17 +1564,31 @@
   const btnBgm = document.getElementById("btn-bgm");
   if (btnBgm) btnBgm.addEventListener("click", () => { btnBgm.textContent = SFX.toggleBgm() ? "🎵 音樂" : "🎵 關閉"; });
 
-  // v6.5 Camp Hub 5-Tab Navigation + Independent Core Draft + Clean Pause Menu
+  // v7.0 Unified 5-Tab Native Camp Hub Router (zero nested popup choreography!)
   const campNavBtns = document.querySelectorAll("[data-camp-tab]");
-  campNavBtns.forEach(btn => {
-    btn.addEventListener("click", () => {
-      const target = btn.dataset.campTab;
-      campNavBtns.forEach(b => b.classList.toggle("active", b.dataset.campTab === target));
-      document.querySelectorAll(".camp-page").forEach(p => p.classList.remove("active"));
+  function switchCampTab(target, silent = false) {
+    campNavBtns.forEach(b => b.classList.toggle("active", b.dataset.campTab === target));
+    document.querySelectorAll(".camp-page").forEach(p => p.classList.remove("active"));
+    if (modalUpgrades) modalUpgrades.classList.add("hidden");
+    if (modalDeck) modalDeck.classList.add("hidden");
+    if (typeof codex !== "undefined" && codex.isOpen()) codex.close();
+
+    if (target === "home" || target === "heroes") {
       const page = document.getElementById(`camp-page-${target}`);
       if (page) page.classList.add("active");
-      SFX.playRotate();
-    });
+    } else if (target === "talents") {
+      renderUpgradeTree();
+      if (modalUpgrades) modalUpgrades.classList.remove("hidden");
+    } else if (target === "deck") {
+      openDeckModal();
+    } else if (target === "codex") {
+      if (typeof codex !== "undefined") codex.open("items");
+    }
+    if (!silent) SFX.playRotate();
+  }
+
+  campNavBtns.forEach(btn => {
+    btn.addEventListener("click", () => switchCampTab(btn.dataset.campTab));
   });
 
   const modalCoreDraft = document.getElementById("modal-core-draft");
@@ -1626,21 +1647,22 @@
       const loot = awardRunEquipment(true, 8);
       writeSave(state.save);
       SFX.playSynthesize();
-      openAltarModal();
+      renderHeroEquipmentRow();
       refreshUI();
       if (loot) showWaveBanner(`⚒️ 鍛造成功：${loot.eq.icon} ${loot.eq.name} (Lv.${loot.nextLv})！`, "boss");
     });
   }
-  btnUpgrades.addEventListener("click", () => { renderUpgradeTree(); modalUpgrades.classList.remove("hidden"); });
-  if (btnDeck) btnDeck.addEventListener("click", openDeckModal);
-  document.getElementById("btn-open-tree-from-start").addEventListener("click", () => { renderUpgradeTree(); modalUpgrades.classList.remove("hidden"); });
-  document.getElementById("btn-open-deck-from-start").addEventListener("click", openDeckModal);
-  document.getElementById("btn-close-upgrades").addEventListener("click", () => modalUpgrades.classList.add("hidden"));
-  document.getElementById("btn-reset-save").addEventListener("click", () => { state.save = structuredClone(defaultSave); writeSave(state.save); renderUpgradeTree(); openAltarModal(); refreshUI(); });
-  btnRestart.addEventListener("click", openAltarModal);
+  if (btnUpgrades) btnUpgrades.addEventListener("click", () => switchCampTab("talents"));
+  if (btnDeck) btnDeck.addEventListener("click", () => switchCampTab("deck"));
+  document.getElementById("btn-close-upgrades").addEventListener("click", () => {
+    modalUpgrades.classList.add("hidden");
+    if (document.body.classList.contains("in-camp")) switchCampTab("home", true);
+  });
+  document.getElementById("btn-reset-save").addEventListener("click", () => { state.save = structuredClone(defaultSave); writeSave(state.save); renderUpgradeTree(); openAltarModal("talents"); refreshUI(); });
+  btnRestart.addEventListener("click", () => openAltarModal("home"));
   document.getElementById("btn-begin-run").addEventListener("click", startNewRun);
-  document.getElementById("btn-gameover-retry").addEventListener("click", () => { modalGameOver.classList.add("hidden"); openAltarModal(); });
-  document.getElementById("btn-gameover-tree").addEventListener("click", () => { renderUpgradeTree(); modalUpgrades.classList.remove("hidden"); });
+  document.getElementById("btn-gameover-retry").addEventListener("click", () => { modalGameOver.classList.add("hidden"); openAltarModal("home"); });
+  document.getElementById("btn-gameover-tree").addEventListener("click", () => { modalGameOver.classList.add("hidden"); openAltarModal("talents"); });
 
   // 《史萊姆編年史》
   const codex = new CodexController({
@@ -1652,12 +1674,12 @@
     isSpoilerMode: () => Boolean(state.save.codexSpoilerMode),
     setSpoilerMode: (val) => { state.save.codexSpoilerMode = Boolean(val); writeSave(state.save); },
     renderMiniPolyominoSVG,
-    onOpenChange: (isOpen) => { battle.paused = isOpen; }
+    onOpenChange: (isOpen) => {
+      if (!document.body.classList.contains("in-camp")) battle.paused = isOpen;
+    }
   });
   const btnCodex = document.getElementById("btn-codex");
   if (btnCodex) btnCodex.addEventListener("click", () => codex.toggle());
-  const btnCodexStart = document.getElementById("btn-open-codex-from-start");
-  if (btnCodexStart) btnCodexStart.addEventListener("click", () => codex.open("items"));
 
   // Debug & AI Auto-Test
   const debugDrawer = document.getElementById("debug-drawer");
@@ -1799,9 +1821,15 @@
       return;
     }
     if (e.key === "Escape") {
-      if (codex.isOpen()) { codex.close(); return; }
       const mCore = document.getElementById("modal-core-draft");
       if (mCore && !mCore.classList.contains("hidden")) { mCore.classList.add("hidden"); return; }
+      if (document.body.classList.contains("in-camp")) {
+        if (codex.isOpen() || !modalUpgrades.classList.contains("hidden") || (modalDeck && !modalDeck.classList.contains("hidden"))) {
+          switchCampTab("home");
+        }
+        return;
+      }
+      if (codex.isOpen()) { codex.close(); return; }
       if (!modalUpgrades.classList.contains("hidden")) { modalUpgrades.classList.add("hidden"); return; }
       if (modalDeck && !modalDeck.classList.contains("hidden")) { modalDeck.classList.add("hidden"); return; }
       if (modalStart.classList.contains("hidden") && elTopSecondary) {
@@ -1811,7 +1839,14 @@
       }
       return;
     }
-    if (e.key === "w" || e.key === "W") { codex.toggle(); return; }
+    if (e.key === "w" || e.key === "W") {
+      if (document.body.classList.contains("in-camp")) {
+        switchCampTab(codex.isOpen() ? "home" : "codex");
+      } else {
+        codex.toggle();
+      }
+      return;
+    }
     if (codex.isOpen()) return;
     if (e.key === "1" || e.key === "2" || e.key === "3") {
       battle.speedMult = e.key === "1" ? 1 : e.key === "2" ? 2 : 4;

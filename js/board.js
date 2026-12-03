@@ -178,14 +178,16 @@ class BoardEngine {
   }
 
   resize() {
-    const rect = this.canvas.parentElement.getBoundingClientRect();
+    const cRect = this.canvas.getBoundingClientRect();
+    const rect = (cRect.width > 20 && cRect.height > 20) ? cRect : this.canvas.parentElement.getBoundingClientRect();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.canvas.width = Math.max(280, Math.floor(rect.width * dpr));
-    this.canvas.height = Math.max(220, Math.floor(rect.height * dpr));
+    const w = Math.max(240, Math.floor(rect.width));
+    const h = Math.max(180, Math.floor(rect.height));
+    this.canvas.width = Math.floor(w * dpr);
+    this.canvas.height = Math.floor(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const w = rect.width, h = rect.height;
-    this.cellSize = Math.floor(Math.min((w - 20) / this.cols, (h - 20) / this.rows));
+    this.cellSize = Math.floor(Math.min((w - 16) / this.cols, (h - 16) / this.rows));
     this.originX = Math.floor((w - this.cellSize * this.cols) / 2);
     this.originY = Math.floor((h - this.cellSize * this.rows) / 2);
   }
