@@ -56,3 +56,11 @@
   - `board.js`: Omnidirectional ripple max `2` hops (`maxHops = 2`, +1 via Pudding), `0.45s` per-item refractory cooldown (`lastImpulseAt`), energy decay per hop.
   - `battle.js`: Per-slime minimum cast gap `0.62s` (`0.42s` during Overdrive).
 - **Null-Guarded Minimalist DOM Refs**: `#inspector-bar`, `#synergy-summary`, `#tutorial-bubble`, and `#odds-badge` were removed in v4.0; keep all references in `js/main.js` guarded with `if (el...)`.
+
+## 5. Multi-Agent Simultaneous Collaboration Rules
+When multiple Agents work on this repository concurrently:
+1. **Read Contracts & Task Board First**: Check `docs/CONTRACTS.md` (strict schemas for `boardItem`, `projectile`, `runStats`, `defaultSave`, and engine callbacks) and `docs/TASK_BOARD.md` (file ownership & active locks) before editing.
+2. **Single-Writer File Ownership & Worktree Isolation**: Never edit files outside your assigned role's Write Lock. Always work in an isolated Git worktree created via `bash tools/worktree_setup.sh create <milestone> [compact|full]`.
+3. **Contract-First Cross-Module Changes**: Any new global field, callback, or save key must be documented in `docs/CONTRACTS.md` by the Coordinator before parallel implementation begins.
+4. **Mandatory Verification Gate Before Handoff**: Every branch must pass `bash tools/verify_gate.sh` (syntax check + deprecated v3.x pattern check + AI soak test with 0 critical bugs) before reporting `READY_TO_MERGE`.
+5. **Ordered Merge Train**: Coordinator merges in strict dependency order: `Data` → `Physics/Audio` → `Board/GravityBag` → `Battle` → `UI/Main/Codex` → `bash tools/verify_gate.sh --full` → `--no-ff` merge to `main`.

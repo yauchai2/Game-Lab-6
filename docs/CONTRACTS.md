@@ -1,0 +1,134 @@
+# 📜 Game-Lab-6 全域介面與資料契約手冊（`docs/CONTRACTS.md`）
+
+> **所有協作 Agent 必讀**：跨模組溝通一律以此文件為準。修改任何公開欄位、Callback 簽名或存檔結構前，必須由 Coordinator 先更新本文件再平行開工。
+
+---
+
+## 1. 全域命名空間與 `<script>` 載入順序（`index.html`）
+
+嚴格載入順序不可更動：
+1. `js/audio.js` → `window.SFX`
+2. `js/data.js` → `window.GAME_DATA`
+3. `js/physics.js` → `window.Physics2D` (`SpatialHash`, `ArenaPhysics`, `SoftBodyMesh`)
+4. `js/board.js` → `window.BoardEngine`
+5. `js/gravity_bag.js` → `window.GravityBagEngine`
+6. `js/battle.js` → `window.BattleEngine`
+7. `js/codex.js` → `window.CodexController`
+8. `js/debug_ai.js` → `window.AutoTestBot`
+9. `js/main.js` → IIFE 主控層（無全域匯出）
+
+---
+
+## 2. 核心資料結構契約（Strict Schemas）
+
+### 2.1 棋盤物件 `boardItem`（`BoardEngine.createItemInstance`）
+```ts
+interface BoardItem {
+  uid: number;
+  defId: string;
+  def: GameItemDef;          // GAME_DATA.ITEMS[defId]
+  gx: number; gy: number;    // 棋盤左上格座標
+  relCells: [number, number][];
+  volume: number;            // 1..4
+  isHybrid: boolean;
+  isShiny: boolean;          // v5.1: +25% 傷害, +20% 血量, 融合/切刀繼承
+  isFullBelly: boolean;      // v5.1: swallowed.length >= 2 -> +20% 傷害, ×1.45 擊退
+  swallowed: string[];       // 已吞噬的 defId 陣列
+  deflateTimer: number;      // > 0 時暫停充能，battle.js startWave 必須歸零
+  charge: number;            // 0..1 充能進度（果汁水位）
+  pressure: number;          // 0..100 擠壓壓力
+  shapeInfo: { type: "orb" | "capsule" | "beam" | "block" | "bent", glyph: string, label: string, shapePressure: number };
+  bleedKinds: ("steam" | "superconduct" | "caramel" | "plasma" | "overgrowth" | "prism" | "blend")[];
+  computed: ComputedSlimeStats | null;
+}
+```
+
+### 2.2 投射物 `projectile`（`BattleEngine.projectiles[]`）
+> [!CAUTION]
+> **嚴禁將 `dmg` 誤寫成 `damage`、或將 `hitSet` 誤寫成 `hitIds`！** 否則 `onProjectileHit()` 會產生 `NaN` 導致不死怪卡波。
+
+```ts
+interface Projectile {
+  x: number; y: number;
+  vx: number; vy: number;
+  dmg: number;               // 必填：必須為有限正數 (Number.isFinite)
+  crit: number;              // 必填：0..1 暴擊率
+  aoe: number;               // 0 表示單體
+  slow: number;              // 0..0.65
+  pierceLeft: number;        // 剩餘穿透次數
+  bouncesLeft: number;       // 剩餘彈射次數
+  homing: boolean;
+  knockback?: number;        // 選填：物理擊退衝量
+  forkLeft?: number;         // 選填：PoE2 分叉寶石剩餘次數
+  element?: string;          // 選填：觸發 PoE2 異常狀態用
+  color: string;
+  accent: string;
+  radius: number;            // 必填：碰撞半徑
+  life: number;              // 必填：剩餘秒數
+  hitSet: Set<Enemy>;        // 必填：已命中敵人集合
+  sourceUid: number | null;
+  sourceItem?: BoardItem | null;
+}
+```
+
+### 2.3 戰局統計 `battle.runStats`
+> [!IMPORTANT]
+> `totalDmgByUid` 為 **`Map<number, number>`**（非 Plain Object），跨模組讀取必須相容 `Map`（使用 `typeof m.entries === "function"` 或 `m instanceof Map`）。
+
+```ts
+interface RunStats {
+  wallSlams: number;
+  bleeds: number;
+  ailments: number;
+  mimicsKilled: number;
+  totalDmgByUid: Map<number, number>;
+}
+```
+
+### 2.4 敵人異常狀態欄位（`enemy` in `BattleEngine.enemies[]`）
+```ts
+interface EnemyAilments {
+  igniteTimer: number; igniteDps: number;           // 燃燒 🔥
+  freezeGauge: number; freezeTimer: number;         // 冰凍 ❄️ (2.0s / Boss 0.85s)
+  shockTimer: number;                               // 感電 ⚡ (+25% 承受傷害)
+  poisonStacks: { dps: number; timer: number }[];   // 中毒 ☠️ (最多 5 層)
+  bleedTimer: number; bleedDps: number;             // 流血 🩸 (移動時 ×2.0)
+}
+```
+
+### 2.5 存檔格式 `localStorage["slime_grid_proto_v4"]`
+- 新增欄位**必須**同時加入 `defaultSave` 並在 `loadSave()` 提供向下相容預設值。
+- 禁止變更既有機制鍵名：`crystals`, `upgrades`, `progress`, `unlockedCards`, `cardLevels`, `ownedEquipment`, `equipped`, `discoveredRecipes`, `discoveredShapes`, `codexSpoilerMode`。
+
+---
+
+## 3. 引擎 Callback 簽名契約
+
+### `BattleEngine` Callbacks
+- `getHero(): HeroDef`
+- `getCore(): CoreDef`
+- `onFieldGold(amount: number): void`
+- `onFieldSlimeDrop(def: GameItemDef, shapeCells: [number, number][]): void`
+- `onWaveCleared(eventMod: object | null): void`
+- `onDefeat(reason: "hero" | "base" | "timeout"): void` *(注意：不是 `onHeroDefeated`)*
+
+### `BoardEngine` Callbacks
+- `getCore()`, `getHero()`, `getMetaBonuses()`, `getEquipmentBonuses()`, `getCardLevel(defId)`
+- `isLocked(): boolean`
+- `onBoardChanged()`, `onSelect(item)`, `onHover(item, cx, cy)`
+- `onShopPurchase(shopIndex, price, bagBody): boolean`
+- `onCancelGravityDrag(bagBody)`, `onDropToGravityBag(boardItem)`, `onDropToSellChute(dragObj, cx, cy): boolean`
+- `onShapeDiscovered(defId, shapeType)`, `onRecipeDiscovered(recipe)`
+
+### `GravityBagEngine` Callbacks
+- `getFreePicksLeft(): number`
+- `rollShapeCells(def): [number, number][]`
+- `onHover(body, cx, cy)`, `onGrab(body, cx, cy, isTouch)`, `onTapBody(body)`, `onSellBody(body)`
+
+---
+
+## 4. 不可破壞的品質門禁指標（Quality Invariants）
+1. **零語法錯誤**：全部 `js/*.js`、`tools/*.js` 通過 `node --check`。
+2. **零嚴重執行期異常**：`ai_playtest_harness.js` 產出 `0` 筆 `RUNTIME_CRASH`、`NAN_*`、`WAVE_STALL`、`INVALID_GOLD`。
+3. **硬核平衡紅線**：`standard | hard | MetaLv.0` AI 勝率 **≤ 50%**；單波均時（1x）介於 **60s – 115s**。
+4. **語言規範**：所有遊戲內 UI／編年史／彈窗文字一律使用**正式繁體中文書面語**。
