@@ -33,7 +33,8 @@ class BattleEngine {
       x: 320, y: 260, vx: 0, vy: 0, facing: 1, moveSpeed: 118,
       hp: 100, maxHp: 100, shield: 0, baseAtk: 10, atkTimer: 0,
       hitFlash: 0, slashAnim: 0, wanderX: 320, wanderY: 260, wanderTimer: 0, dustTimer: 0,
-      targetEnemy: null, awakening: 0, overdriveTimer: 0, classAbilityTimer: 3.2, whistleBuffTimer: 0
+      targetEnemy: null, awakening: 0, overdriveTimer: 0, classAbilityTimer: 3.2, whistleBuffTimer: 0,
+      grievousTimer: 0
     };
 
     this.rallyFlag = null;
@@ -55,6 +56,8 @@ class BattleEngine {
     this.physics = window.Physics2D ? new window.Physics2D.ArenaPhysics() : null;
     this.physicsFields = [];
     this.bumpers = [];
+    this.draggingBumper = null;
+    this.waveDamageByUid = new Map();
     this.spawnQueue = [];
     this.waveTimer = 0;
     this.foodTimers = new Map();
@@ -74,24 +77,52 @@ class BattleEngine {
 
   bindCanvasInteraction() {
     this.canvas.addEventListener("pointerdown", (e) => {
-      if (!this.inBattle || this.paused || this.rallyCooldown > 0) return;
+      if (!this.inBattle || this.paused) return;
       const rect = this.canvas.getBoundingClientRect();
       const b = this.getArenaBounds();
       const fx = Math.max(b.minX, Math.min(b.maxX, e.clientX - rect.left));
       const fy = Math.max(b.minY, Math.min(b.maxY, e.clientY - rect.top));
+
+      // Interactive Arena Bouncy Mushroom micro-repositioning!
+      for (const bmp of this.bumpers) {
+        if (Math.hypot(fx - bmp.x, fy - bmp.y) <= bmp.radius + 16) {
+          this.draggingBumper = bmp;
+          bmp.squish = 0.85;
+          SFX.playPickup();
+          return;
+        }
+      }
+
+      if (this.rallyCooldown > 0) return;
       this.rallyFlag = { x: fx, y: fy, life: 3.6, auraRadius: 112, healTick: 0.9 };
       this.rallyCooldown = 4.0;
-      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 8);
+      const healMult = (this.hero.grievousTimer || 0) > 0 ? 0.45 : 1.0;
+      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + Math.max(2, Math.round(8 * healMult)));
       let healedAny = false;
       for (const c of this.companions) {
         if (!c.dead && Math.hypot(c.x - fx, c.y - fy) <= 135) {
-          c.hp = Math.min(c.maxHp, c.hp + Math.max(8, Math.round(c.maxHp * 0.18)));
+          c.hp = Math.min(c.maxHp, c.hp + Math.max(4, Math.round(c.maxHp * 0.16 * healMult)));
           healedAny = true;
         }
       }
       SFX.playPurr();
       this.floatingNums.push({ x: fx, y: fy - 24, text: healedAny ? "🚩 急救光環!" : "🚩 集結急救!", color: "#9ff078", scale: 1.05, life: 0.9 });
       this.effects.push({ type: "ring", x: fx, y: fy, radius: 112, color: "#7ce89e", life: 0.45, maxLife: 0.45 });
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!this.draggingBumper) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const b = this.getArenaBounds();
+      this.draggingBumper.x = Math.max(b.minX + 24, Math.min(b.maxX - 24, e.clientX - rect.left));
+      this.draggingBumper.y = Math.max(b.minY + 24, Math.min(b.maxY - 24, e.clientY - rect.top));
+    });
+
+    window.addEventListener("pointerup", () => {
+      if (!this.draggingBumper) return;
+      this.draggingBumper.squish = 1.0;
+      SFX.playBoing(1);
+      this.draggingBumper = null;
     });
   }
 
@@ -262,23 +293,34 @@ class BattleEngine {
     this.board.impulseQueue = [];
     this.board.waveRings = [];
     this.foodTimers.clear();
-    for (const it of this.board.items) { it.charge = 0; it.castLockout = 0; it.lastImpulseAt = 0; it.castCount = 0; it.bubbleCharge = 0; it.isFallen = false; it.deflateTimer = 0; }
+    this.waveDamageByUid.clear();
+    this.hero.grievousTimer = 0;
+    this.draggingBumper = null;
+    for (const it of this.board.items) { it.charge = 0; it.castLockout = 0; it.lastImpulseAt = 0; it.lastCaramelAt = 0; it.castCount = 0; it.bubbleCharge = 0; it.isFallen = false; it.deflateTimer = 0; }
 
+    const isHardPlus = this.difficulty && this.difficulty.id !== "normal";
     const slimeHpMod = 1 + (this.activeEventMod?.slimeHpBonus || 0);
     for (const c of this.companions) {
       c.maxHp = Math.round((c.item.computed?.maxHp || 80) * slimeHpMod);
-      c.hp = c.wasFallenPrevWave ? Math.round(c.maxHp * 0.65) : c.maxHp;
+      if (c.wasFallenPrevWave) {
+        c.hp = Math.round(c.maxHp * (isHardPlus ? 0.50 : 0.65));
+      } else if (isHardPlus && c.hp > 0 && c.hp < c.maxHp) {
+        c.hp = Math.min(c.maxHp, c.hp + Math.round(c.maxHp * 0.35));
+      } else {
+        c.hp = c.maxHp;
+      }
       c.wasFallenPrevWave = false;
       c.dead = false;
       c.hitFlash = 0;
     }
 
     this.spawnQueue = [];
+    const spawnRate = this.difficulty?.spawnRateMult || 1.0;
     let idx = 0;
     for (const group of waveDef.enemies) {
       for (let i = 0; i < group.count; i++) {
         const pt = this.pickEdgeSpawn(group.kind, idx++);
-        this.spawnQueue.push({ time: 0.65 + i * group.interval * 0.92 + Math.random() * 0.2, kind: group.kind, ...pt });
+        this.spawnQueue.push({ time: 0.55 + (i * group.interval * 0.92) / spawnRate + Math.random() * 0.18, kind: group.kind, ...pt });
       }
     }
     this.spawnQueue.sort((a, b) => a.time - b.time);
@@ -300,14 +342,27 @@ class BattleEngine {
   spawnEnemyFromEntry(entry) {
     const def = GAME_DATA.ENEMIES[entry.kind];
     const wNum = this.currentWaveDef ? this.currentWaveDef.wave : 1;
-    const waveHpScale = def.isBoss ? 1.0 : (1 + (wNum - 1) * 0.14);
+    const waveHpScale = def.isBoss ? 1.0 : (1 + (wNum - 1) * 0.15);
     const hpMult = (this.activeEventMod?.enemyHpMult || 1.0) * (this.difficulty?.hpMult || 1.0) * waveHpScale;
     const maxHp = Math.round(def.hp * hpMult);
+
+    // Hard & Nightmare Elite Affixes from W3/W4 onward
+    let affix = null;
+    const diffId = this.difficulty?.id || "normal";
+    const eligibleAffix = entry.kind === "knight" || entry.kind === "golem" || entry.kind === "mage";
+    if (eligibleAffix && ((diffId === "hard" && wNum >= 4) || (diffId === "nightmare" && wNum >= 3))) {
+      const chance = diffId === "nightmare" ? 0.62 : 0.38;
+      if (Math.random() < chance) {
+        const pool = ["armored", "grievous", "frenzied"];
+        affix = pool[Math.floor(Math.random() * pool.length)];
+      }
+    }
+
     this.enemies.push({
-      kind: entry.kind, def, x: entry.x, y: entry.y, vx: 0, vy: 0,
+      kind: entry.kind, def, affix, x: entry.x, y: entry.y, vx: 0, vy: 0,
       facing: entry.x > this.width * 0.5 ? -1 : 1,
-      hp: maxHp, maxHp, enraged: false, slowTimer: 0, slowFactor: 0, vulnTimer: 0,
-      atkTimer: 0.75, hitFlash: 0, wobble: 0, phase: Math.random() * Math.PI * 2, bossSkillTimer: 2.9
+      hp: maxHp, maxHp, shield: 0, enraged: false, slowTimer: 0, slowFactor: 0, vulnTimer: 0,
+      atkTimer: 0.72, hitFlash: 0, wobble: 0, phase: Math.random() * Math.PI * 2, bossSkillTimer: 2.7
     });
   }
 
@@ -434,14 +489,31 @@ class BattleEngine {
       if (this.callbacks.onDefeat) this.callbacks.onDefeat("base");
     } else if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
       this.inBattle = false;
+      this.draggingBumper = null;
       if (SFX.setBgmMood) SFX.setBgmMood("prep");
-      for (const it of this.board.items) it.isFallen = false;
-      for (const c of this.companions) { c.dead = false; c.hp = c.maxHp; }
+      // Compute Last-Wave MVP Crown & Damage Share!
+      let totalWaveDmg = 0;
+      let mvpUid = null;
+      let bestDmg = 0;
+      for (const [uid, d] of this.waveDamageByUid.entries()) {
+        totalWaveDmg += d;
+        if (d > bestDmg) { bestDmg = d; mvpUid = uid; }
+      }
+      this.board.mvpUid = mvpUid;
+      for (const it of this.board.items) {
+        it.isFallen = false;
+        const d = this.waveDamageByUid.get(it.uid) || 0;
+        it.lastWaveDmgShare = totalWaveDmg > 0 ? Math.round((d / totalWaveDmg) * 100) : 0;
+      }
+      for (const c of this.companions) {
+        if (c.dead) { c.wasFallenPrevWave = true; c.dead = false; }
+      }
       if (this.callbacks.onWaveCleared) this.callbacks.onWaveCleared(this.activeEventMod);
     }
   }
 
   castShapeMorphedSkill(item) {
+    this._activeCastUid = item.uid;
     const c = item.computed;
     const comp = this.companions.find(x => x.uid === item.uid);
     if (comp && comp.dead) return;
@@ -633,17 +705,20 @@ class BattleEngine {
       }
     }
     if (bleeds.includes("caramel")) {
-      if (SFX.playBleed) SFX.playBleed("caramel");
-      this.healHero(Math.max(4, Math.round(dmgVal * 0.14)));
-      this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 42, color: "#ffbe6b", life: 0.34, maxLife: 0.34 });
-      if (canSpawnFx) {
-        const dx = this.hero.x - sx, dy = this.hero.y - sy;
-        for (let k = 0; k < 4; k++) {
-          this.effects.push({
-            type: "droplet", x: sx + (Math.random() - 0.5) * 14, y: sy + (Math.random() - 0.5) * 14,
-            vx: dx * 1.9 + (Math.random() - 0.5) * 30, vy: dy * 1.9 - 20 + (Math.random() - 0.5) * 24,
-            radius: 4.5, color: k % 2 === 0 ? "#ffbe6b" : "#ffe699", life: 0.42, maxLife: 0.42
-          });
+      if (!item.lastCaramelAt || this.time - item.lastCaramelAt >= 1.8) {
+        item.lastCaramelAt = this.time;
+        if (SFX.playBleed) SFX.playBleed("caramel");
+        this.healHero(Math.max(3, Math.round(3 + dmgVal * 0.05)));
+        this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 42, color: "#ffbe6b", life: 0.34, maxLife: 0.34 });
+        if (canSpawnFx) {
+          const dx = this.hero.x - sx, dy = this.hero.y - sy;
+          for (let k = 0; k < 4; k++) {
+            this.effects.push({
+              type: "droplet", x: sx + (Math.random() - 0.5) * 14, y: sy + (Math.random() - 0.5) * 14,
+              vx: dx * 1.9 + (Math.random() - 0.5) * 30, vy: dy * 1.9 - 20 + (Math.random() - 0.5) * 24,
+              radius: 4.5, color: k % 2 === 0 ? "#ffbe6b" : "#ffe699", life: 0.42, maxLife: 0.42
+            });
+          }
         }
       }
     }
@@ -831,6 +906,7 @@ class BattleEngine {
       const spd = isPinball ? 320 : 285;
       const blockAoe = shape === "block" ? Math.max(c.aoe || 0, 56) : ((item.defId === "slime_fire_4" || item.defId === "slime_cloud_2") ? c.aoe : 0);
       this.projectiles.push({
+        sourceUid: item.uid,
         x: sx, y: sy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
         dmg: dmgVal, crit: c.crit, aoe: blockAoe, slow: c.slow,
         pierceLeft: 0, bouncesLeft: c.bounces, homing: false,
@@ -1141,10 +1217,16 @@ class BattleEngine {
     const livingComps = this.companions.filter(c => !c.dead);
     const boboMit = heroDef.id === "hero_bobo" ? Math.min(0.45, livingComps.length * 0.08) : 0;
     const wNum = this.currentWaveDef ? this.currentWaveDef.wave : 1;
-    const waveSpdScale = Math.min(1.35, 1 + (wNum - 1) * 0.03);
-    const waveDmgScale = 1 + (wNum - 1) * 0.10;
-    const evSpdMult = (this.activeEventMod?.enemySpeedMult || 1.0) * (this.difficulty?.spdMult || 1.0) * waveSpdScale;
-    const evDmgMult = (this.activeEventMod?.enemyDmgMult || 1.0) * (this.difficulty?.dmgMult || 1.0) * waveDmgScale;
+    const waveSpdScale = Math.min(1.42, 1 + (wNum - 1) * 0.035);
+    const waveDmgScale = 1 + (wNum - 1) * 0.09;
+    const enrageStart = this.currentWaveDef?.type === "boss" ? 48 : 28;
+    const enrageStacks = this.waveTimer > enrageStart ? Math.min(10, Math.floor((this.waveTimer - enrageStart) / 3)) : 0;
+    const enrageSpd = 1 + enrageStacks * 0.12;
+    const enrageDmg = 1 + enrageStacks * 0.15;
+    const atkSpdMult = this.difficulty?.atkSpeedMult || 1.0;
+    const evSpdMult = (this.activeEventMod?.enemySpeedMult || 1.0) * (this.difficulty?.spdMult || 1.0) * waveSpdScale * enrageSpd;
+    const evDmgMult = (this.activeEventMod?.enemyDmgMult || 1.0) * (this.difficulty?.dmgMult || 1.0) * waveDmgScale * enrageDmg;
+    if (this.hero.grievousTimer > 0) this.hero.grievousTimer = Math.max(0, this.hero.grievousTimer - dt);
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -1154,12 +1236,24 @@ class BattleEngine {
       if (e.vulnTimer > 0) e.vulnTimer -= dt;
       if (e.def.isBoss && !e.enraged && e.hp <= e.maxHp * 0.5) {
         e.enraged = true;
-        this.screenShake = 8;
+        e.shield = Math.round(e.maxHp * 0.20);
+        e.slowTimer = 0; e.vulnTimer = 0;
+        this.screenShake = 9;
         if (SFX.playBossRoar) SFX.playBossRoar();
-        this.floatingNums.push({ x: e.x, y: e.y - e.def.radius - 14, text: "🔥 魔龍狂暴!", color: "#ff5e3a", scale: 1.35, life: 1.2 });
-        this.effects.push({ type: "ring", x: e.x, y: e.y, radius: 130, color: e.def.isFrostBoss ? "#66d4ff" : "#ff5238", life: 0.45, maxLife: 0.45 });
+        this.floatingNums.push({ x: e.x, y: e.y - e.def.radius - 14, text: "🔥 魔龍狂暴·龍鱗護盾!", color: "#ff5e3a", scale: 1.35, life: 1.3 });
+        this.effects.push({ type: "ring", x: e.x, y: e.y, radius: 138, color: e.def.isFrostBoss ? "#66d4ff" : "#ff5238", life: 0.45, maxLife: 0.45 });
+        // 8-way radial enrage nova
+        for (let k = 0; k < 8; k++) {
+          const ang = (Math.PI * 2 * k) / 8;
+          this.enemyProjectiles.push({
+            x: e.x, y: e.y, vx: Math.cos(ang) * 235, vy: Math.sin(ang) * 235,
+            dmg: Math.round(16 * (this.difficulty?.dmgMult || 1.0)),
+            color: e.def.isFrostBoss ? "#8ee4ff" : "#ff883d", radius: 9.5, grievous: true
+          });
+        }
       }
-      const rageSpd = e.enraged ? 1.3 : 1.0;
+      const frenzied = e.affix === "frenzied" && e.hp <= e.maxHp * 0.5;
+      const rageSpd = (e.enraged ? 1.32 : 1.0) * (frenzied ? 1.4 : 1.0);
       const spd = e.def.speed * evSpdMult * rageSpd * (e.slowTimer > 0 ? (1 - e.slowFactor) : 1);
 
       // Select Target: Decoy -> Base (Defense Mode) or Nearest Living Companion / Hero
@@ -1197,22 +1291,24 @@ class BattleEngine {
         e.vx = (dx / dist) * spd * steerScale; e.vy = (dy / dist) * spd * steerScale;
         e.x += e.vx * dt; e.y += e.vy * dt;
       } else {
-        e.atkTimer -= dt;
+        e.atkTimer -= dt * atkSpdMult * (frenzied ? 1.4 : 1.0);
         if (e.atkTimer <= 0 && targetObj.kind !== "decoy") {
-          e.atkTimer = e.def.isBoss ? 1.45 : (e.def.ranged ? 1.7 : 1.15);
+          e.atkTimer = e.def.isBoss ? 1.35 : (e.def.ranged ? 1.6 : 1.1);
           const dealt = Math.max(1, Math.round(e.def.dmg * evDmgMult));
           if (e.def.ranged) {
             this.enemyProjectiles.push({
-              x: e.x, y: e.y, vx: (dx / dist) * 210, vy: (dy / dist) * 210,
+              x: e.x, y: e.y, vx: (dx / dist) * 225, vy: (dy / dist) * 225,
               dmg: dealt, color: e.def.isFrostBoss ? "#7ee0ff" : (e.def.isBoss ? "#ff683b" : "#b380f2"),
-              radius: e.def.isBoss ? 10 : 6
+              radius: e.def.isBoss ? 10 : 6, grievous: e.affix === "grievous"
             });
           } else if (targetObj.kind === "base") {
             this.damageBase(dealt);
           } else if (targetObj.kind === "comp" && targetObj.ref) {
             this.damageCompanion(targetObj.ref, dealt);
+            if (e.affix === "grievous") this.hero.grievousTimer = Math.max(this.hero.grievousTimer || 0, 4.0);
           } else {
             this.damageHero(Math.max(1, Math.round(dealt * (1 - boboMit))));
+            if (e.affix === "grievous") this.hero.grievousTimer = Math.max(this.hero.grievousTimer || 0, 4.0);
           }
         }
       }
@@ -1325,7 +1421,10 @@ class BattleEngine {
           });
           this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 34, text: "🛡 盾反!", color: "#8ce0ff", scale: 1.0, life: 0.7 });
           SFX.playClang();
-        } else this.damageHero(p.dmg);
+        } else {
+          this.damageHero(p.dmg);
+          if (p.grievous) this.hero.grievousTimer = Math.max(this.hero.grievousTimer || 0, 4.0);
+        }
         consumed = true;
       }
 
@@ -1373,7 +1472,7 @@ class BattleEngine {
     this.physics.step(dt, this.enemies, fields, this.bumpers, this.getArenaBounds(), {
       onWallSlam: (e, impactSpeed) => {
         const slamDmg = Math.max(4, Math.round(impactSpeed * 0.085));
-        this.damageEnemy(e, slamDmg, false, "#fff0a8");
+        this.damageEnemy(e, slamDmg, false, "#fff0a8", true);
         this.floatingNums.push({ x: e.x, y: e.y - e.def.radius - 10, text: `💥撞牆 ${slamDmg}`, color: "#ffe478", scale: 0.95, life: 0.65 });
         this.effects.push({ type: "ring", x: e.x, y: e.y, radius: e.def.radius + 18, color: "#fff4c2", life: 0.24, maxLife: 0.24 });
         this.screenShake = Math.max(this.screenShake, 3);
@@ -1397,6 +1496,7 @@ class BattleEngine {
   }
 
   onProjectileHit(p, enemy) {
+    this._activeCastUid = p.sourceUid ?? null;
     const isCrit = Math.random() < p.crit;
     const dmg = Math.round(p.dmg * (isCrit ? 1.65 : 1));
     this.damageEnemy(enemy, dmg, isCrit, p.accent);
@@ -1419,7 +1519,7 @@ class BattleEngine {
       for (const other of [...this.enemies]) {
         if (other === enemy) continue;
         if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= p.aoe + other.def.radius) {
-          this.damageEnemy(other, Math.round(dmg * 0.65), false, p.accent);
+          this.damageEnemy(other, Math.round(dmg * 0.65), false, p.accent, true);
         }
       }
     }
@@ -1439,9 +1539,20 @@ class BattleEngine {
     }
   }
 
-  damageEnemy(enemy, rawDmg, isCrit, color) {
-    const dmg = Math.round(rawDmg * (enemy.vulnTimer > 0 ? 1.25 : 1));
-    enemy.hp -= dmg; enemy.hitFlash = 1.0; enemy.wobble = 1.0;
+  damageEnemy(enemy, rawDmg, isCrit, color, isAoeOrWall = false) {
+    let mult = enemy.vulnTimer > 0 ? 1.25 : 1;
+    if (isAoeOrWall && enemy.affix === "armored") mult *= 0.6;
+    const dmg = Math.max(1, Math.round(rawDmg * mult));
+    if (this._activeCastUid != null) {
+      this.waveDamageByUid.set(this._activeCastUid, (this.waveDamageByUid.get(this._activeCastUid) || 0) + dmg);
+    }
+    let rem = dmg;
+    if ((enemy.shield || 0) > 0) {
+      const abs = Math.min(enemy.shield, rem);
+      enemy.shield -= abs;
+      rem -= abs;
+    }
+    enemy.hp -= rem; enemy.hitFlash = 1.0; enemy.wobble = 1.0;
     this.floatingNums.push({
       x: enemy.x + (Math.random() - 0.5) * 14, y: enemy.y - enemy.def.radius - 4,
       text: isCrit ? `${dmg}!` : `${dmg}`, color: isCrit ? "#ffe156" : (color || "#ffffff"),
@@ -1462,9 +1573,10 @@ class BattleEngine {
 
   damageCompanion(comp, dmg) {
     if (comp.dead) return;
-    comp.hp = Math.max(0, comp.hp - dmg);
+    const taken = (comp.item && comp.item.deflateTimer > 0) ? Math.round(dmg * 1.25) : dmg;
+    comp.hp = Math.max(0, comp.hp - taken);
     comp.hitFlash = 1.0;
-    this.floatingNums.push({ x: comp.x, y: comp.y - 18, text: `-${dmg}`, color: "#ff9b85", scale: 0.9, life: 0.6 });
+    this.floatingNums.push({ x: comp.x, y: comp.y - 18, text: `-${taken}`, color: "#ff9b85", scale: 0.9, life: 0.6 });
     SFX.playHit();
     if (comp.hp <= 0) {
       comp.dead = true;
@@ -1498,9 +1610,11 @@ class BattleEngine {
 
   healHero(amount) {
     if (this.hero.hp <= 0) return;
-    this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + amount);
-    this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 32, text: `+${amount}`, color: "#9ff078", scale: 1.05, life: 0.75 });
-    const compHeal = Math.max(3, Math.round(amount * 0.85));
+    const mult = (this.hero.grievousTimer || 0) > 0 ? 0.45 : 1.0;
+    const eff = Math.max(1, Math.round(amount * mult));
+    this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + eff);
+    this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 32, text: mult < 1 ? `+${eff}🩸` : `+${eff}`, color: mult < 1 ? "#f2a472" : "#9ff078", scale: 1.05, life: 0.75 });
+    const compHeal = Math.max(2, Math.round(eff * 0.85));
     for (const c of this.companions) {
       if (!c.dead && c.hp < c.maxHp) c.hp = Math.min(c.maxHp, c.hp + compHeal);
     }
@@ -1863,7 +1977,20 @@ class BattleEngine {
     ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-r * 0.14, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.arc(r * 0.32, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-r * 0.1, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.arc(r * 0.36, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.fill();
     if (1 - e.hp / e.maxHp > 0.45) { ctx.fillStyle = "#8ce0ff"; ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.4 + ((this.time * 14) % 6), 3.2, 0, Math.PI * 2); ctx.fill(); }
+    // Boss Dragon-Scale Shield Aura
+    if ((e.shield || 0) > 0) {
+      ctx.strokeStyle = "#ffe580"; ctx.lineWidth = 3.2;
+      ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.stroke();
+    }
     ctx.restore();
+    // Elite Affix Diegetic Badge (upright, unflipped)
+    if (e.affix) {
+      const icon = e.affix === "armored" ? "🛡️" : e.affix === "grievous" ? "🩸" : "⚡";
+      ctx.save();
+      ctx.font = "13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(icon, e.x, e.y - r - hop - 9);
+      ctx.restore();
+    }
   }
 
   roundRect(ctx, x, y, w, h, r) {

@@ -90,7 +90,9 @@
 
     applyImpulse(body, ix, iy) {
       this.initBody(body);
-      const invMass = 1 / Math.max(0.5, body.mass);
+      if (body.affix === "armored") return; // 🛡️ Armored affix is knockback-immune
+      const resist = (body.def?.isBoss || body.def?.elite) ? 0.55 : 1.0;
+      const invMass = resist / Math.max(0.5, body.mass);
       body.kbx += ix * invMass;
       body.kby += iy * invMass;
       const spd = Math.hypot(body.kbx, body.kby);
@@ -207,7 +209,7 @@
 
         if (wallHit && impactSpeed >= 155 && e.wallSlamCd <= 0) {
           e.wallSlamCd = 0.45;
-          if (!e.def?.isBoss) e.stunTimer = Math.max(e.stunTimer, 0.36);
+          if (!e.def?.isBoss && !e.def?.elite && e.affix !== "armored") e.stunTimer = Math.max(e.stunTimer, 0.36);
           pendingWallSlams.push([e, impactSpeed, nx, ny]);
         }
 

@@ -5,11 +5,11 @@ window.GAME_DATA = {
   GRID_COLS: 7,
   GRID_ROWS: 6,
 
-  // 3 階難度選擇（預設「困難」提供高壓戰術挑戰）
+  // 3 階難度選擇（預設「困難」經 40 場 AI 壓測校準，勝率嚴格壓在 50% 以下）
   DIFFICULTIES: [
-    { id: "normal", name: "普通", icon: "🌿", hpMult: 1.0, dmgMult: 1.0, spdMult: 1.0, crystalMult: 1.0, desc: "標準魔物成長曲線" },
-    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.5, dmgMult: 1.4, spdMult: 1.12, crystalMult: 1.35, desc: "敵血 +50%、敵攻 +40%、結晶 ×1.35" },
-    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 2.05, dmgMult: 1.75, spdMult: 1.22, crystalMult: 1.85, desc: "敵血 +105%、敵攻 +75%、結晶 ×1.85" }
+    { id: "normal", name: "普通", icon: "🌿", hpMult: 0.78, dmgMult: 0.72, spdMult: 0.96, spawnRateMult: 0.95, atkSpeedMult: 0.95, crystalMult: 1.0, desc: "標準繪本體驗，適合熟悉拼圖、混色與物理撞擊" },
+    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.05, dmgMult: 0.95, spdMult: 1.06, spawnRateMult: 1.08, atkSpeedMult: 1.06, crystalMult: 1.5, desc: "高壓戰術挑戰：啟用精英詞綴、重傷與超時狂潮，結晶 ×1.5" },
+    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.32, dmgMult: 1.18, spdMult: 1.14, spawnRateMult: 1.16, atkSpeedMult: 1.14, crystalMult: 2.2, desc: "極限硬核煉獄：高頻詞綴精英與狂暴雙龍，結晶 ×2.2" }
   ],
 
   // 4 種隨進度開放的遊戲模式（不同勝負規則）
@@ -882,13 +882,13 @@ window.GAME_DATA = {
   ],
 
   ENEMIES: {
-    goblin: { name: "草叢哥布林", hp: 48, speed: 55, dmg: 9, radius: 15, mass: 1.0, restitution: 0.68, drag: 4.4, color: "#589e52", accent: "#c9e67c", ranged: false },
-    bat: { name: "夜羽小蝠", hp: 34, speed: 94, dmg: 8, radius: 13, mass: 0.75, restitution: 0.76, drag: 4.0, color: "#4d4559", accent: "#f2d679", ranged: false },
-    knight: { name: "圓盔騎士", hp: 125, speed: 40, dmg: 16, radius: 18, mass: 2.2, restitution: 0.48, drag: 5.0, color: "#6889b0", accent: "#e4edf5", ranged: false },
-    mage: { name: "紫帽術士", hp: 74, speed: 46, dmg: 14, radius: 15, mass: 1.15, restitution: 0.62, drag: 4.5, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 205 },
-    golem: { name: "遺跡巨像", hp: 340, speed: 28, dmg: 26, radius: 26, mass: 4.2, restitution: 0.34, drag: 5.8, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
-    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 1850, speed: 26, dmg: 26, radius: 42, mass: 14.0, restitution: 0.22, drag: 6.2, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 235, isBoss: true, elite: true },
-    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 2600, speed: 28, dmg: 28, radius: 44, mass: 15.0, restitution: 0.22, drag: 6.2, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 250, isBoss: true, elite: true, isFrostBoss: true }
+    goblin: { name: "草叢哥布林", hp: 52, speed: 58, dmg: 10, radius: 15, mass: 1.1, restitution: 0.65, drag: 4.5, color: "#589e52", accent: "#c9e67c", ranged: false },
+    bat: { name: "夜羽小蝠", hp: 38, speed: 98, dmg: 9, radius: 13, mass: 0.85, restitution: 0.74, drag: 4.1, color: "#4d4559", accent: "#f2d679", ranged: false },
+    knight: { name: "圓盔騎士", hp: 145, speed: 44, dmg: 18, radius: 18, mass: 3.4, restitution: 0.42, drag: 5.4, color: "#6889b0", accent: "#e4edf5", ranged: false },
+    mage: { name: "紫帽術士", hp: 82, speed: 48, dmg: 16, radius: 15, mass: 1.3, restitution: 0.58, drag: 4.6, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 215 },
+    golem: { name: "遺跡巨像", hp: 410, speed: 31, dmg: 30, radius: 26, mass: 9.0, restitution: 0.25, drag: 6.4, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
+    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 2800, speed: 29, dmg: 30, radius: 42, mass: 18.0, restitution: 0.18, drag: 6.6, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 240, isBoss: true, elite: true },
+    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 3900, speed: 31, dmg: 32, radius: 44, mass: 20.0, restitution: 0.18, drag: 6.6, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 255, isBoss: true, elite: true, isFrostBoss: true }
   },
 
   // 局外永久星象天賦樹
@@ -1091,6 +1091,19 @@ window.GAME_DATA = {
         "撞牆與保齡球連鎖：被擊飛的魔物撞擊戰場邊界會觸發「💥撞牆」額外傷害與短暫暈眩；撞上其他魔物則傳導動量造成雙重撞擊傷害。",
         "元素物理場與彈跳菇：冰霜命中留下低摩擦冰面讓敵人滑行撞牆；蒸氣霧產生擴散氣流；沼澤奇點形成引力漩渦；場邊彈性菇菇柱可反彈魔物與彈射彈幕。",
         "棋盤軟物質：拖曳史萊姆掠過鄰居會產生真實果凍凹陷，全向波紋會帶動輪廓實體震波。"
+      ]
+    },
+    {
+      id: "mech_hardcore",
+      icon: "🔥",
+      title: "精英詞綴、重傷、超時狂潮與重力袋挑貨（v4.4）",
+      tag: "硬核挑戰",
+      summary: "困難與夢魘啟用高張力戰術機制：每回合重力背包限免費取用 1 件、精英怪帶有特殊詞綴，戰鬥過久魔物會進入狂潮！",
+      details: [
+        "重力背包挑貨：每波自動跌入 3 件戰利品，限免費取出 1 件（其餘需付金幣）；右鍵或拖至右下角「💰回收」可直接變現；點空白處可搖晃背包。",
+        "精英詞綴：🛡️ 堅韌（免疫擊退、AoE/撞牆減傷 40%）、🩸 裂傷（施加 4 秒重傷，治療減半）、⚡ 狂怒（半血移速攻速 +40%）。",
+        "戰場互動與歸因：戰鬥中可直接拖曳場邊彈性菇菇柱反彈魔物與彈球；每波結束後，傷害最高的史萊姆頭頂會戴上 👑 MVP 皇冠！",
+        "留白風道：留白風鈴周圍的薄荷草空白格可跨格傳導並放大果凍波紋。"
       ]
     },
     {

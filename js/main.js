@@ -56,7 +56,8 @@
     selectedHeroId: GAME_DATA.HEROES[0].id,
     selectedCoreId: GAME_DATA.CORES[0].id,
     waveIndex: 0,
-    gold: 12,
+    gold: 8,
+    freeBagPicksLeft: 1,
     freeRerollsLeft: 0,
     rerollCountThisWave: 0,
     shopMode: "items",
@@ -204,25 +205,29 @@
       showTooltip(item.def, item, cx, cy);
     },
     onShopPurchase: (shopIndex, price, bagBody) => {
-      if (state.gold < price) { SFX.playShiver(); return false; }
-      state.gold -= price;
+      const actualCost = bagBody ? gravityBag.getEffectivePrice(bagBody) : price;
+      if (state.gold < actualCost) { SFX.playShiver(); return false; }
+      state.gold -= actualCost;
+      if (bagBody && !bagBody.stashed && bagBody.free && state.freeBagPicksLeft > 0) {
+        state.freeBagPicksLeft--;
+      }
       if (!bagBody && state.shopSlots[shopIndex]) {
         state.shopSlots[shopIndex].sold = true;
         state.shopSlots[shopIndex].locked = false;
       }
-      if (price > 0) SFX.playCoin();
+      if (actualCost > 0) SFX.playCoin();
       renderShop(false);
       refreshUI();
       return true;
     },
     onCancelGravityDrag: (bagBody) => {
       if (typeof gravityBag !== "undefined" && bagBody && bagBody.def) {
-        gravityBag.spawnBody(bagBody.def, bagBody.free);
+        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed));
       }
     },
     onDropToGravityBag: (boardItem) => {
       if (typeof gravityBag !== "undefined" && boardItem && boardItem.def) {
-        gravityBag.spawnBody(boardItem.def, true);
+        gravityBag.spawnBody(boardItem.def, true, null, null, true);
         SFX.playDrop(false, false);
       }
     }
@@ -230,13 +235,24 @@
 
   const elGravityBagWrap = document.getElementById("gravity-bag-wrap");
   const gravityBag = new GravityBagEngine(document.getElementById("gravity-bag-canvas"), {
+    getFreePicksLeft: () => state.freeBagPicksLeft,
     onHover: (body, cx, cy) => {
       if (!body) { elTooltip.classList.add("hidden"); return; }
       showTooltip(body.def, null, cx, cy);
     },
+    onSellBody: (body) => {
+      if (battle.inBattle || !body) return;
+      const refund = Math.max(2, Math.floor((body.def.price || 4) * 0.55));
+      gravityBag.removeBody(body.uid);
+      state.gold += refund;
+      SFX.playCoin();
+      showWaveBanner(`💰 已回收「${body.def.name}」獲得 +${refund} 金幣！`, "normal");
+      refreshUI();
+    },
     onGrab: (body, clientX, clientY) => {
       if (battle.inBattle) { showWaveBanner("戰鬥中無法更動行囊，請等待本波結束！", "normal"); return; }
-      if (state.gold < body.price) { SFX.playShiver(); showWaveBanner("金幣不足！", "normal"); return; }
+      const effPrice = gravityBag.getEffectivePrice(body);
+      if (state.gold < effPrice) { SFX.playShiver(); showWaveBanner(`金幣不足（需要 ${effPrice}💰，可右鍵回收袋內多餘物品）！`, "normal"); return; }
       elTooltip.classList.add("hidden");
       gravityBag.removeBody(body.uid);
       if (window.innerWidth <= 640) setMobileTab("board");
@@ -266,7 +282,8 @@
 
     const diff = getActiveDifficulty();
     state.waveIndex = 0;
-    state.gold = 10 + meta.startGold;
+    state.gold = 8 + meta.startGold;
+    state.freeBagPicksLeft = 1;
     state.freeRerollsLeft = meta.freeRerolls + (core.extraFreeReroll || 0);
     state.rerollCountThisWave = 0;
     state.pityCounter = 0;
@@ -298,7 +315,7 @@
 
   function getRerollCost() {
     if (state.freeRerollsLeft > 0) return 0;
-    return 2 + state.rerollCountThisWave;
+    return 3 + state.rerollCountThisWave * 2;
   }
 
   function rollShop(ignoreLocks = false, animate = true, guaranteeRare = false, dropCount = 3, isFreeDrop = true) {
@@ -551,10 +568,11 @@
     const clearedWaveDef = waveDef;
     state.waveIndex++;
     const meta = getMetaBonuses(), core = getActiveCore();
+    state.freeBagPicksLeft = 1;
     state.freeRerollsLeft = meta.freeRerolls + (core.extraFreeReroll || 0);
     state.rerollCountThisWave = 0;
     state.shopMode = "items";
-    rollShop(false, true);
+    rollShop(false, true, false, 3, true);
     refreshUI();
 
     const nextWave = GAME_DATA.WAVES[state.waveIndex];
@@ -1094,7 +1112,7 @@
       state.pityCounter = 0;
       showWaveBanner("✨ 抽獎 3 次保底觸發！本輪必出稀有史萊姆或質變寶石！", "trial");
     }
-    rollShop(false, true, hitPity, 2, true);
+    rollShop(false, true, hitPity, 2, false);
     refreshUI();
   });
 
@@ -1178,7 +1196,7 @@
     spendGold: (amt) => { state.gold = Math.max(0, state.gold - amt); },
     getFreeRerolls: () => state.freeRerollsLeft,
     getWaveIndex: () => state.waveIndex,
-    getShopSlots: () => gravityBag.bodies.map(b => ({ def: { ...b.def, price: b.price }, sold: false, bagUid: b.uid })),
+    getShopSlots: () => gravityBag.bodies.map(b => ({ def: { ...b.def, price: gravityBag.getEffectivePrice(b) }, sold: false, bagUid: b.uid })),
     getSpeedMult: () => battle.speedMult,
     isModalOpen: (w) => w === "start" ? !modalStart.classList.contains("hidden") : w === "gameover" ? !modalGameOver.classList.contains("hidden") : false,
     selectHero: (id) => { state.selectedHeroId = id; renderHeroChoices(); },
@@ -1200,8 +1218,10 @@
     feedShopItemToSlime: (slotIdx, slimeUid) => {
       const body = gravityBag.bodies[slotIdx];
       const slime = board.items.find(i => i.uid === slimeUid);
-      if (!body || !slime || state.gold < body.price || !board.canSwallow(slime, body.def)) return false;
-      state.gold -= body.price;
+      const effPrice = body ? gravityBag.getEffectivePrice(body) : 999;
+      if (!body || !slime || state.gold < effPrice || !board.canSwallow(slime, body.def)) return false;
+      state.gold -= effPrice;
+      if (!body.stashed && body.free && state.freeBagPicksLeft > 0) state.freeBagPicksLeft--;
       gravityBag.removeBody(body.uid);
       slime.swallowed.push(body.def.id);
       board.squishItem(slime, 1.35, 0.7);
@@ -1211,9 +1231,11 @@
     },
     buyShopItemWithCells: (slotIdx, gx, gy, relCells) => {
       const body = gravityBag.bodies[slotIdx];
-      if (!body || state.gold < body.price) return false;
+      const effPrice = body ? gravityBag.getEffectivePrice(body) : 999;
+      if (!body || state.gold < effPrice) return false;
       if (!board.canPlaceCells(gx, gy, relCells)) return false;
-      state.gold -= body.price;
+      state.gold -= effPrice;
+      if (!body.stashed && body.free && state.freeBagPicksLeft > 0) state.freeBagPicksLeft--;
       gravityBag.removeBody(body.uid);
       const inst = board.createItemInstance(body.def.id, gx, gy, relCells);
       board.squishItem(inst, 1.32, 0.7);

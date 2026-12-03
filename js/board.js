@@ -516,9 +516,29 @@ class BoardEngine {
     const adj = this.getAdjacentItems(sourceItem).filter(nb => nb.def.isSlime && !nb.isFallen && nb.deflateTimer <= 0);
     const power = isMegaBurst ? 1.05 : (sourceItem.swallowed.includes("item_gear") ? 0.95 : 0.75);
 
-    for (const nb of adj) {
+    // Wind-Channel Cross-Tile Ripple: Mint grass tiles around Wind Chime conduct jelly ripples across empty space!
+    const targets = new Map();
+    for (const nb of adj) targets.set(nb.uid, { nb, mult: 1.0 });
+    if (this.emptyHighlightCells && this.emptyHighlightCells.length > 0) {
+      const grassSet = new Set(this.emptyHighlightCells.map(([c, r]) => `${c},${r}`));
+      for (const [dx, dy] of sourceItem.relCells) {
+        const cx = sourceItem.gx + dx, cy = sourceItem.gy + dy;
+        for (const [ox, oy] of this.ORTHO_DIRS) {
+          const gx = cx + ox, gy = cy + oy;
+          if (!grassSet.has(`${gx},${gy}`)) continue;
+          for (const [ox2, oy2] of this.ORTHO_DIRS) {
+            const nb = this.getItemAtCell(gx + ox2, gy + oy2, sourceItem.uid);
+            if (nb && nb.def.isSlime && !nb.isFallen && nb.deflateTimer <= 0 && !targets.has(nb.uid)) {
+              targets.set(nb.uid, { nb, mult: 1.15 });
+            }
+          }
+        }
+      }
+    }
+
+    for (const { nb, mult } of targets.values()) {
       if (this.impulseQueue.length >= 14) break;
-      this.impulseQueue.push({ delay: 0.1, targetUid: nb.uid, power, depth: 1, visited, srcX: srcCenter.x, srcY: srcCenter.y });
+      this.impulseQueue.push({ delay: 0.1, targetUid: nb.uid, power: power * mult, depth: 1, visited, srcX: srcCenter.x, srcY: srcCenter.y });
     }
   }
 
@@ -1641,6 +1661,15 @@ class BoardEngine {
       ctx.fill();
 
       this.drawDiegeticSlimeFace(ctx, faceX, faceY, item, isFloating);
+
+      // Last-Wave MVP Golden Crown (pure diegetic attribution, zero text wall!)
+      if (!isFloating && this.mvpUid === item.uid) {
+        const crownBob = Math.sin(this.time * 5) * 2.2;
+        ctx.font = "15px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("👑", faceX, hry + 4 + crownBob);
+      }
 
       if (item.evolvedRecipeId) {
         ctx.font = "12px sans-serif"; ctx.textAlign = "center";
