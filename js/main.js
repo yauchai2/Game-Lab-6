@@ -408,7 +408,10 @@
     state.tutorialStep = state.save.tutorialDone ? 3 : 0;
     renderTutorialBubble();
     modalStart.classList.add("hidden");
+    const modalCoreDraft = document.getElementById("modal-core-draft");
+    if (modalCoreDraft) modalCoreDraft.classList.add("hidden");
     modalGameOver.classList.add("hidden");
+    battle.paused = false;
     refreshUI();
     showWaveBanner(`${mode.icon} ${mode.name}開始！拖曳史萊姆按 R 硬塞變形，或把裝備塞進肚裡！`, "normal");
   }
@@ -658,12 +661,24 @@
   if (btnMobileMenu && elTopSecondary) {
     btnMobileMenu.addEventListener("click", (e) => {
       e.stopPropagation();
-      elTopSecondary.classList.toggle("open");
+      const willOpen = !elTopSecondary.classList.contains("open");
+      elTopSecondary.classList.toggle("open", willOpen);
+      if (battle.inBattle) battle.paused = willOpen;
     });
-    elTopSecondary.addEventListener("click", () => elTopSecondary.classList.remove("open"));
-    document.addEventListener("pointerdown", (e) => {
-      if (!elTopSecondary.contains(e.target) && e.target !== btnMobileMenu) {
+    elTopSecondary.addEventListener("click", (e) => {
+      if (e.target.closest("summary")) return;
+      if (e.target.closest("button")) {
         elTopSecondary.classList.remove("open");
+        if (battle.inBattle) battle.paused = false;
+      }
+    });
+    document.addEventListener("pointerdown", (e) => {
+      const gearBtn = document.getElementById("btn-camp-settings");
+      if (!elTopSecondary.contains(e.target) && e.target !== btnMobileMenu && e.target !== gearBtn) {
+        if (elTopSecondary.classList.contains("open")) {
+          elTopSecondary.classList.remove("open");
+          if (battle.inBattle) battle.paused = false;
+        }
       }
     });
   }
@@ -1130,6 +1145,20 @@
       card.addEventListener("click", () => { state.selectedHeroId = hero.id; SFX.playRotate(); renderHeroChoices(); });
       wrap.appendChild(card);
     });
+    // Sync Camp Home Hero Spotlight Banner
+    const curHero = getActiveHero();
+    const hIcon = document.getElementById("camp-hero-preview-icon");
+    const hName = document.getElementById("camp-hero-preview-name");
+    const hSub = document.getElementById("camp-hero-preview-sub");
+    const cProg = document.getElementById("camp-progress-sub");
+    if (hIcon) hIcon.textContent = curHero.icon;
+    if (hName) hName.textContent = `${curHero.name} · ${curHero.title}`;
+    if (hSub) hSub.textContent = curHero.battleRule || "準備好展開史萊姆冒險！";
+    if (cProg) {
+      const best = state.save.progress.bestWave || 0;
+      const vic = state.save.progress.victories || 0;
+      cProg.textContent = best > 0 ? `最高第 ${best} 波 · 通關 ${vic} 次` : "冒險營地 · 首次出擊";
+    }
   }
 
   function renderHeroEquipmentRow() {
@@ -1519,10 +1548,76 @@
       }
     }
   });
-  btnSpeed.addEventListener("click", () => { battle.speedMult = battle.speedMult === 1 ? 2 : battle.speedMult === 2 ? 4 : 1; btnSpeed.textContent = `${battle.speedMult}x`; SFX.playRotate(); });
-  btnMute.addEventListener("click", () => { btnMute.textContent = SFX.toggleMute() ? "🔇" : "🔊"; });
+  btnSpeed.addEventListener("click", () => {
+    battle.speedMult = battle.speedMult === 1 ? 2 : battle.speedMult === 2 ? 4 : 1;
+    btnSpeed.textContent = `⚡ ${battle.speedMult}x 倍速`;
+    SFX.playRotate();
+  });
+  btnMute.addEventListener("click", () => { btnMute.textContent = SFX.toggleMute() ? "🔇 靜音" : "🔊 音效"; });
   const btnBgm = document.getElementById("btn-bgm");
-  if (btnBgm) btnBgm.addEventListener("click", () => { btnBgm.textContent = SFX.toggleBgm() ? "🎵" : "🎵✕"; });
+  if (btnBgm) btnBgm.addEventListener("click", () => { btnBgm.textContent = SFX.toggleBgm() ? "🎵 音樂" : "🎵 關閉"; });
+
+  // v6.5 Camp Hub 5-Tab Navigation + Independent Core Draft + Clean Pause Menu
+  const campNavBtns = document.querySelectorAll("[data-camp-tab]");
+  campNavBtns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.campTab;
+      campNavBtns.forEach(b => b.classList.toggle("active", b.dataset.campTab === target));
+      document.querySelectorAll(".camp-page").forEach(p => p.classList.remove("active"));
+      const page = document.getElementById(`camp-page-${target}`);
+      if (page) page.classList.add("active");
+      SFX.playRotate();
+    });
+  });
+
+  const modalCoreDraft = document.getElementById("modal-core-draft");
+  const btnGoCoreDraft = document.getElementById("btn-go-core-draft");
+  const btnBackToCamp = document.getElementById("btn-back-to-camp");
+  if (btnGoCoreDraft && modalCoreDraft) {
+    btnGoCoreDraft.addEventListener("click", () => {
+      renderCoreChoices();
+      modalCoreDraft.classList.remove("hidden");
+      SFX.playRotate();
+    });
+  }
+  if (btnBackToCamp && modalCoreDraft) {
+    btnBackToCamp.addEventListener("click", () => {
+      modalCoreDraft.classList.add("hidden");
+      SFX.playRotate();
+    });
+  }
+
+  const btnCampSettings = document.getElementById("btn-camp-settings");
+  if (btnCampSettings && elTopSecondary) {
+    btnCampSettings.addEventListener("click", (e) => {
+      e.stopPropagation();
+      elTopSecondary.classList.toggle("open");
+      SFX.playRotate();
+    });
+  }
+
+  const btnResumeBattle = document.getElementById("btn-resume-battle");
+  if (btnResumeBattle && elTopSecondary) {
+    btnResumeBattle.addEventListener("click", () => {
+      elTopSecondary.classList.remove("open");
+      battle.paused = false;
+      SFX.playRotate();
+    });
+  }
+
+  const btnGameOverAgain = document.getElementById("btn-gameover-again");
+  if (btnGameOverAgain) {
+    btnGameOverAgain.addEventListener("click", () => {
+      modalGameOver.classList.add("hidden");
+      if (modalCoreDraft) {
+        renderCoreChoices();
+        modalCoreDraft.classList.remove("hidden");
+      } else {
+        startNewRun();
+      }
+      SFX.playRotate();
+    });
+  }
   const btnForgeEquip = document.getElementById("btn-forge-equip");
   if (btnForgeEquip) {
     btnForgeEquip.addEventListener("click", () => {
@@ -1730,6 +1825,8 @@
     if (battle.inBattle) {
       const flags = "🚩".repeat(Math.max(0, battle.rallyChargesLeft || 0));
       elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}${flags ? ` ${flags}` : ""}`;
+      const elTacticRally = document.getElementById("tactic-rally-text");
+      if (elTacticRally) elTacticRally.textContent = `急救旗 ×${Math.max(0, battle.rallyChargesLeft || 0)}`;
       if (battle.hero.shield > 0) { elHeroShield.textContent = `🛡 ${Math.ceil(battle.hero.shield)}`; elHeroShield.classList.remove("hidden"); }
       else elHeroShield.classList.add("hidden");
 
