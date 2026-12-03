@@ -820,13 +820,13 @@ window.GAME_DATA = {
   ],
 
   ENEMIES: {
-    goblin: { name: "草叢哥布林", hp: 48, speed: 55, dmg: 9, radius: 15, color: "#589e52", accent: "#c9e67c", ranged: false },
-    bat: { name: "夜羽小蝠", hp: 34, speed: 94, dmg: 8, radius: 13, color: "#4d4559", accent: "#f2d679", ranged: false },
-    knight: { name: "圓盔騎士", hp: 125, speed: 40, dmg: 16, radius: 18, color: "#6889b0", accent: "#e4edf5", ranged: false },
-    mage: { name: "紫帽術士", hp: 74, speed: 46, dmg: 14, radius: 15, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 205 },
-    golem: { name: "遺跡巨像", hp: 340, speed: 28, dmg: 26, radius: 26, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
-    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 1850, speed: 26, dmg: 26, radius: 42, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 235, isBoss: true, elite: true },
-    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 2600, speed: 28, dmg: 28, radius: 44, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 250, isBoss: true, elite: true, isFrostBoss: true }
+    goblin: { name: "草叢哥布林", hp: 48, speed: 55, dmg: 9, radius: 15, mass: 1.0, restitution: 0.68, drag: 4.4, color: "#589e52", accent: "#c9e67c", ranged: false },
+    bat: { name: "夜羽小蝠", hp: 34, speed: 94, dmg: 8, radius: 13, mass: 0.75, restitution: 0.76, drag: 4.0, color: "#4d4559", accent: "#f2d679", ranged: false },
+    knight: { name: "圓盔騎士", hp: 125, speed: 40, dmg: 16, radius: 18, mass: 2.2, restitution: 0.48, drag: 5.0, color: "#6889b0", accent: "#e4edf5", ranged: false },
+    mage: { name: "紫帽術士", hp: 74, speed: 46, dmg: 14, radius: 15, mass: 1.15, restitution: 0.62, drag: 4.5, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 205 },
+    golem: { name: "遺跡巨像", hp: 340, speed: 28, dmg: 26, radius: 26, mass: 4.2, restitution: 0.34, drag: 5.8, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
+    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 1850, speed: 26, dmg: 26, radius: 42, mass: 14.0, restitution: 0.22, drag: 6.2, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 235, isBoss: true, elite: true },
+    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 2600, speed: 28, dmg: 28, radius: 44, mass: 15.0, restitution: 0.22, drag: 6.2, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 250, isBoss: true, elite: true, isFrostBoss: true }
   },
 
   // 局外永久星象天賦樹
@@ -991,6 +991,18 @@ window.GAME_DATA = {
       details: [
         "果汁水位由下而上填滿即施法；紅溫冒氣泡代表即將觸發高壓爆漿。",
         "質變寶石（分裂／星環／新星／彈射）可直接貼鄰或拖進史萊姆肚內吞噬改寫技能。"
+      ]
+    },
+    {
+      id: "mech_physics",
+      icon: "🎱",
+      title: "2D 戰場撞擊與軟物質果凍物理（Physics2D）",
+      tag: "物理系統",
+      summary: "所有魔物具備真實質量、彈性與動量！高壓爆漿與重型技能可將魔物轟飛撞牆、連環推倒，棋盤史萊姆則擁有真實質點彈簧果凍輪廓。",
+      details: [
+        "撞牆與保齡球連鎖：被擊飛的魔物撞擊戰場邊界會觸發「💥撞牆」額外傷害與短暫暈眩；撞上其他魔物則傳導動量造成雙重撞擊傷害。",
+        "元素物理場與彈跳菇：冰霜命中留下低摩擦冰面讓敵人滑行撞牆；蒸氣霧產生擴散氣流；沼澤奇點形成引力漩渦；場邊彈性菇菇柱可反彈魔物與彈射彈幕。",
+        "棋盤軟物質：拖曳史萊姆掠過鄰居會產生真實果凍凹陷，全向波紋會帶動輪廓實體震波。"
       ]
     },
     {

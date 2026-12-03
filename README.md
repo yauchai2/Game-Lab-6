@@ -1,7 +1,7 @@
 # Game-Lab-6：《史萊姆拼圖防衛戰》（Slime Grid Auto-Battler）
 
-- **目前版本**：`v4.0 Diegetic Storybook Minimalist Edition`（Commit `5ec6c89`）
-- **技術棧**：零建置純原生 HTML5 Canvas 2D + CSS3 + ES6 JS + Web Audio API 程式合成音樂與音效
+- **目前版本**：`v4.2 Diegetic Storybook + 2D Physics Prototype`
+- **技術棧**：零建置純原生 HTML5 Canvas 2D + CSS3 + ES6 JS + 自研輕量 2D 物理模組（`js/physics.js`）+ Web Audio API 程式合成音樂與音效
 - **視覺方向**：Amelicart 暖色水彩繪本風＋極簡去 UI 化（以動畫、果汁水位、水彩混色與表情傳達狀態）
 
 ---
@@ -51,6 +51,10 @@
   - 20 場連測基準：標準冒險（W8）困難 100%、夢魘 95%～100%；無盡深淵（W12，Meta Lv.2）困難 95%、夢魘 60%（平均 10.8/12 波）。
 - [x] **無文字新手引導動效（P1）**：
   - 首局第 1 波備戰期以柔和金色光環＋`R ⟳` 鍵帽與 `👆` 手勢暗示拖曳變形，完成後接續以青色虛線弧光引導將木劍拖進史萊姆肚內吞噬；互動一次即持久化消失（相容 `slime_grid_proto_v4` 存檔）。
+- [x] **2D 物理系統原型（v4.2 `js/physics.js`）**：
+  - **Phase 1（戰場剛體與撞擊）**：`SpatialHash` + 固定步長 `ArenaPhysics`，實作質量／彈性／阻尼、Pop & Deflate 與 Idea A 形狀擊退衝量、撞牆額外傷害與暈眩（Wall-Slam）、魔物間保齡球動量傳導（Domino）與 Debug 速度向量疊層。
+  - **Phase 2（元素力場與彈性菇菇柱）**：冰面低阻尼滑行、蒸氣擴散氣流、沼澤奇點引力漩渦，以及戰場兩側可反彈魔物與彈射彈幕的彈性菇菇柱。
+  - **Phase 3（棋盤軟物質果凍網格）**：`SoftBodyMesh` 真實多格輪廓質點彈簧、拖曳掠過鄰居即時果凍凹陷（Poke）、全向波紋實體震波與高壓膨脹／漏氣重力扁塌。
 - *(目前仍處於原型研發階段，暫不進行 Godot 4 移植。)*
 
 ---

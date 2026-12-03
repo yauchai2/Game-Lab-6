@@ -516,7 +516,7 @@ class BoardEngine {
 
     for (const nb of adj) {
       if (this.impulseQueue.length >= 14) break;
-      this.impulseQueue.push({ delay: 0.1, targetUid: nb.uid, power, depth: 1, visited });
+      this.impulseQueue.push({ delay: 0.1, targetUid: nb.uid, power, depth: 1, visited, srcX: srcCenter.x, srcY: srcCenter.y });
     }
   }
 
@@ -546,6 +546,9 @@ class BoardEngine {
       SFX.playBoing(imp.depth);
     }
     target.castFlash = 0.36;
+    if (target.softBody && imp.srcX !== undefined) {
+      target.softBody.applyDirectionalWave(center.x - imp.srcX, center.y - imp.srcY, rig === "pudding" ? 145 : rig === "rigid" ? 35 : 95);
+    }
 
     if (this.waveRings.length < 6) {
       this.waveRings.push({
@@ -1076,6 +1079,16 @@ class BoardEngine {
 
       item.castFlash = Math.max(0, item.castFlash - dt * 2.8);
 
+      // Phase 3: Step Soft-Body Spring-Mass Jelly Contour
+      if (item.def.isSlime && window.Physics2D && this.cellSize > 0) {
+        if (!item.softBody) {
+          item.softBody = new window.Physics2D.SoftBodyMesh(item.relCells, this.cellSize);
+        } else {
+          item.softBody.rebuild(item.relCells, this.cellSize);
+        }
+        item.softBody.step(dt, item.effectiveRigidity, item.pressure || 0, item.deflateTimer > 0);
+      }
+
       // Rising white steam puffs on high-pressure slimes (pure visual diegetic feedback!)
       if (item.def.isSlime && !item.isFallen && item.deflateTimer <= 0 && item.pressure >= 65 && Math.random() < dt * (item.pressure >= 85 ? 4.5 : 2.2)) {
         const pos = this.getItemCenterPx(item);
@@ -1113,6 +1126,19 @@ class BoardEngine {
       d.item.sy += (targetSy - d.item.sy) * Math.min(1, dt * 16);
       d.item.tilt += (targetTilt - d.item.tilt) * Math.min(1, dt * 14);
       d.vx *= 0.82; d.vy *= 0.82;
+
+      // Phase 3: Live Jelly Indentation — dragging a piece gently pokes nearby slimes!
+      if (window.Physics2D && this.cellSize > 0) {
+        const pokeR = this.cellSize * 1.15;
+        for (const it of this.items) {
+          if (!it.softBody) continue;
+          const pos = this.getItemCenterPx(it);
+          const dist = Math.hypot(d.mouseX - pos.x, d.mouseY - pos.y);
+          if (dist < pokeR + this.cellSize * 0.65) {
+            it.softBody.applyPoke(d.mouseX - pos.x, d.mouseY - pos.y, pokeR, Math.min(160, 55 + speed * 4.5));
+          }
+        }
+      }
     }
 
     for (let i = this.waveRings.length - 1; i >= 0; i--) {
@@ -1507,25 +1533,47 @@ class BoardEngine {
       ctx.fillStyle = item.def.color;
     }
 
-    // Translucent jelly body
+    // Translucent jelly body (Phase 3: True Soft-Body Spring Contour for placed Slimes!)
     ctx.save();
-    if (isSlime) ctx.globalAlpha = item.isFallen ? 0.48 : 0.82;
-    for (const [dx, dy] of cells) {
-      const rx = dx * cs - ((maxX + 1) * cs) / 2;
-      const ry = dy * cs - ((maxY + 1) * cs) / 2;
-      const extR = cellSet.has(`${dx + 1},${dy}`) ? pad + 3 : 0;
-      const extB = cellSet.has(`${dx},${dy + 1}`) ? pad + 3 : 0;
-      this.roundRect(ctx, rx + pad, ry + pad, cs - pad * 2 + extR, cs - pad * 2 + extB, cornerRad);
+    if (isSlime) ctx.globalAlpha = item.isFallen ? 0.48 : 0.84;
+    if (isSlime && !isFloating && item.softBody && item.softBody.nodes.length >= 6) {
+      item.softBody.traceSmoothPath(ctx);
       ctx.fill();
 
-      // Diegetic Juice-Level Fill Charge (fills from bottom to top during battle!)
-      if (!isFloating && isSlime && item.def.category === "active" && !item.isFallen && !isDeflated && item.charge > 0.02) {
+      // Diegetic Juice-Level Fill Charge clipped smoothly inside the elastic contour!
+      if (item.def.category === "active" && !item.isFallen && !isDeflated && item.charge > 0.02) {
         ctx.save();
         ctx.clip();
-        const fillH = (cs - pad * 2) * Math.min(1, item.charge);
+        const totalW = (maxX + 1) * cs;
+        const totalH = (maxY + 1) * cs;
+        const fillH = totalH * Math.min(1, item.charge);
         ctx.fillStyle = "rgba(255, 255, 240, 0.34)";
-        ctx.fillRect(rx + pad, ry + cs - pad - fillH, cs - pad * 2 + extR, fillH);
+        ctx.fillRect(-totalW / 2 - 12, totalH / 2 - fillH, totalW + 24, fillH + 12);
         ctx.restore();
+      }
+
+      // Soft storybook jelly rim highlight
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.32)";
+      ctx.lineWidth = 2;
+      item.softBody.traceSmoothPath(ctx);
+      ctx.stroke();
+    } else {
+      for (const [dx, dy] of cells) {
+        const rx = dx * cs - ((maxX + 1) * cs) / 2;
+        const ry = dy * cs - ((maxY + 1) * cs) / 2;
+        const extR = cellSet.has(`${dx + 1},${dy}`) ? pad + 3 : 0;
+        const extB = cellSet.has(`${dx},${dy + 1}`) ? pad + 3 : 0;
+        this.roundRect(ctx, rx + pad, ry + pad, cs - pad * 2 + extR, cs - pad * 2 + extB, cornerRad);
+        ctx.fill();
+
+        if (!isFloating && isSlime && item.def.category === "active" && !item.isFallen && !isDeflated && item.charge > 0.02) {
+          ctx.save();
+          ctx.clip();
+          const fillH = (cs - pad * 2) * Math.min(1, item.charge);
+          ctx.fillStyle = "rgba(255, 255, 240, 0.34)";
+          ctx.fillRect(rx + pad, ry + cs - pad - fillH, cs - pad * 2 + extR, fillH);
+          ctx.restore();
+        }
       }
     }
     ctx.restore();

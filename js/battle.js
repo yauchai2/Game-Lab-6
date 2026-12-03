@@ -52,6 +52,9 @@ class BattleEngine {
     this.fieldDrops = [];
     this.effects = [];
     this.floatingNums = [];
+    this.physics = window.Physics2D ? new window.Physics2D.ArenaPhysics() : null;
+    this.physicsFields = [];
+    this.bumpers = [];
     this.spawnQueue = [];
     this.waveTimer = 0;
     this.foodTimers = new Map();
@@ -196,11 +199,24 @@ class BattleEngine {
     this.inBattle = false;
   }
 
+  spawnArenaBumpers(waveDef) {
+    const w = this.width || 640;
+    const h = this.height || 420;
+    this.bumpers = [
+      { x: w * 0.24, y: h * 0.33, radius: 19, restitution: 1.28, squish: 0 },
+      { x: w * 0.76, y: h * 0.67, radius: 19, restitution: 1.28, squish: 0 }
+    ];
+    if (waveDef && (waveDef.type === "trial" || waveDef.type === "boss")) {
+      this.bumpers.push({ x: w * 0.74, y: h * 0.28, radius: 18, restitution: 1.32, squish: 0 });
+    }
+  }
+
   clearTransientBattleState() {
     this.enemies = []; this.projectiles = []; this.enemyProjectiles = [];
     this.groundZones = []; this.vortices = []; this.beams = [];
     this.mines = []; this.decoys = []; this.fieldDrops = [];
     this.effects = []; this.floatingNums = []; this.rallyFlag = null;
+    this.physicsFields = [];
   }
 
   pickEdgeSpawn(kind, indexHint = 0) {
@@ -232,6 +248,7 @@ class BattleEngine {
     this.hero.baseAtk = 10 + (stats.heroAtkBonus || 0);
     this.hero.atkTimer = 0.35;
     this.hero.classAbilityTimer = 2.6;
+    this.spawnArenaBumpers(waveDef);
 
     if (this.gameMode === "defense") {
       this.base.active = true;
@@ -403,6 +420,7 @@ class BattleEngine {
     this.updateMinesAndDecoys(dt);
     this.updateFieldDrops(dt);
     this.updateEnemies(dt);
+    this.stepArenaPhysics(dt);
     this.updateProjectiles(dt);
     this.updateEffectsAndNumbers(dt);
 
@@ -541,7 +559,7 @@ class BattleEngine {
       }
     } else if (c.evolvedRecipeId === "recipe_swamp_singularity") {
       this.groundZones.push({
-        x: target.x, y: target.y, radius: Math.max(66, c.aoe * 0.85), dmg: Math.round(dmgVal * 0.55), tickTimer: 0.12, life: 4.0, maxLife: 4.0
+        x: target.x, y: target.y, radius: Math.max(66, c.aoe * 0.85), dmg: Math.round(dmgVal * 0.55), tickTimer: 0.12, life: 4.0, maxLife: 4.0, physKind: "vortex"
       });
     }
 
@@ -550,6 +568,9 @@ class BattleEngine {
     const canSpawnFx = this.effects.length < 140;
     if (bleeds.includes("steam")) {
       if (SFX.playBleed) SFX.playBleed("steam");
+      if (this.physicsFields.length < 8) {
+        this.physicsFields.push({ kind: "steam_push", x: target.x, y: target.y, radius: 96, strength: 250, life: 0.75, maxLife: 0.75 });
+      }
       this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 92, color: "#d4f0ff", life: 0.34, maxLife: 0.34 });
       if (canSpawnFx) {
         for (let k = 0; k < 5; k++) {
@@ -664,6 +685,7 @@ class BattleEngine {
           });
         }
       }
+      if (this.physics) this.physics.applyRadialImpulse(this.enemies, sx, sy, 145, 440);
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - sx, e.y - sy) <= 122) this.damageEnemy(e, Math.round(dmgVal * 2.0), true, item.def.accent);
       }
@@ -697,7 +719,7 @@ class BattleEngine {
         this.projectiles.push({
           x: sx, y: sy, vx: Math.cos(ang) * 280, vy: Math.sin(ang) * 280,
           dmg: Math.round(dmgVal * 0.92), crit: c.crit, aoe: 38, slow: c.slow,
-          pierceLeft: 2, bouncesLeft: c.bounces, homing: false,
+          pierceLeft: 2, bouncesLeft: c.bounces, homing: false, knockback: 185,
           color: item.def.color, accent: item.def.accent, radius: 10, life: 2.0, hitSet: new Set()
         });
       }
@@ -746,6 +768,7 @@ class BattleEngine {
         x: sx, y: sy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
         dmg: dmgVal, crit: c.crit, aoe: blockAoe, slow: c.slow,
         pierceLeft: 0, bouncesLeft: c.bounces, homing: false,
+        knockback: shape === "block" ? 250 : (isPinball ? 165 : 70),
         color: item.def.color, accent: item.def.accent, radius: shape === "block" ? 12 : 9.5, life: isPinball ? 3.2 : 2.1, hitSet: new Set()
       });
     }
@@ -968,11 +991,13 @@ class BattleEngine {
     for (let i = this.vortices.length - 1; i >= 0; i--) {
       const v = this.vortices[i];
       v.life -= dt;
-      for (const e of this.enemies) {
-        const dx = v.x - e.x, dy = v.y - e.y, d = Math.hypot(dx, dy) || 1;
-        if (d < v.radius * 1.45 && d > 10) {
-          const pull = (e.def.isBoss ? 35 : 115) * dt;
-          e.x += (dx / d) * pull; e.y += (dy / d) * pull;
+      if (!this.physics) {
+        for (const e of this.enemies) {
+          const dx = v.x - e.x, dy = v.y - e.y, d = Math.hypot(dx, dy) || 1;
+          if (d < v.radius * 1.45 && d > 10) {
+            const pull = (e.def.isBoss ? 35 : 115) * dt;
+            e.x += (dx / d) * pull; e.y += (dy / d) * pull;
+          }
         }
       }
       if (v.life <= 0) {
@@ -1000,6 +1025,7 @@ class BattleEngine {
           if (this.pointToSegmentDist(e.x, e.y, bm.sx, bm.sy, ex, ey) <= e.def.radius + bm.width * 0.5) {
             const isCrit = Math.random() < bm.crit;
             this.damageEnemy(e, Math.round(bm.dmg * (isCrit ? 1.6 : 1)), isCrit, bm.accent);
+            if (this.physics) this.physics.applyImpulse(e, Math.cos(bm.angle) * 145, Math.sin(bm.angle) * 145);
           }
         }
       }
@@ -1096,9 +1122,13 @@ class BattleEngine {
 
       const dx = targetObj.x - e.x, dy = targetObj.y - e.y, dist = Math.hypot(dx, dy) || 1;
       const stopRange = e.def.ranged ? e.def.range : (e.def.radius + targetObj.radius + 4);
+      const kbSpd = Math.hypot(e.kbx || 0, e.kby || 0);
 
-      if (dist > stopRange) {
-        e.vx = (dx / dist) * spd; e.vy = (dy / dist) * spd;
+      if ((e.stunTimer || 0) > 0) {
+        e.vx = 0; e.vy = 0;
+      } else if (dist > stopRange) {
+        const steerScale = kbSpd > 140 ? 0.25 : 1.0;
+        e.vx = (dx / dist) * spd * steerScale; e.vy = (dy / dist) * spd * steerScale;
         e.x += e.vx * dt; e.y += e.vy * dt;
       } else {
         e.atkTimer -= dt;
@@ -1170,6 +1200,26 @@ class BattleEngine {
       if (p.bouncesLeft > 0) {
         if (p.x < b.minX || p.x > b.maxX) { p.vx *= -1; p.x = Math.max(b.minX, Math.min(b.maxX, p.x)); p.bouncesLeft--; p.hitSet.clear(); }
         if (p.y < b.minY || p.y > b.maxY) { p.vy *= -1; p.y = Math.max(b.minY, Math.min(b.maxY, p.y)); p.bouncesLeft--; p.hitSet.clear(); }
+        // Elastic reflection off Arena Bouncy Mushrooms
+        for (const bmp of this.bumpers) {
+          const dx = p.x - bmp.x, dy = p.y - bmp.y;
+          const dist = Math.hypot(dx, dy);
+          const minD = bmp.radius + p.radius;
+          if (dist < minD && dist > 0.01) {
+            const nx = dx / dist, ny = dy / dist;
+            const dot = p.vx * nx + p.vy * ny;
+            if (dot < 0) {
+              p.vx = (p.vx - 2 * dot * nx) * 1.12;
+              p.vy = (p.vy - 2 * dot * ny) * 1.12;
+              p.x = bmp.x + nx * (minD + 1);
+              p.y = bmp.y + ny * (minD + 1);
+              p.bouncesLeft--;
+              p.hitSet.clear();
+              bmp.squish = 0.85;
+              SFX.playBoing(1);
+            }
+          }
+        }
       }
 
       if (p.life <= 0 || p.x > this.width + 60 || p.x < -60 || p.y < -60 || p.y > this.height + 60) {
@@ -1235,14 +1285,71 @@ class BattleEngine {
     }
   }
 
+  stepArenaPhysics(dt) {
+    if (!this.physics || this.enemies.length === 0) return;
+    for (let i = this.physicsFields.length - 1; i >= 0; i--) {
+      this.physicsFields[i].life -= dt;
+      if (this.physicsFields[i].life <= 0) this.physicsFields.splice(i, 1);
+    }
+    for (const bmp of this.bumpers) {
+      if (bmp.squish > 0) bmp.squish = Math.max(0, bmp.squish - dt * 5.2);
+    }
+    for (let i = 0; i < this.enemies.length; i++) this.enemies[i]._physIdx = i;
+
+    const fields = [...this.physicsFields];
+    for (const v of this.vortices) {
+      fields.push({ kind: "vortex", x: v.x, y: v.y, radius: v.radius * 1.5, strength: 420 });
+    }
+    for (const z of this.groundZones) {
+      fields.push({ kind: z.physKind || "caramel", x: z.x, y: z.y, radius: z.radius, strength: 300 });
+    }
+
+    this.physics.step(dt, this.enemies, fields, this.bumpers, this.getArenaBounds(), {
+      onWallSlam: (e, impactSpeed) => {
+        const slamDmg = Math.max(4, Math.round(impactSpeed * 0.085));
+        this.damageEnemy(e, slamDmg, false, "#fff0a8");
+        this.floatingNums.push({ x: e.x, y: e.y - e.def.radius - 10, text: `💥撞牆 ${slamDmg}`, color: "#ffe478", scale: 0.95, life: 0.65 });
+        this.effects.push({ type: "ring", x: e.x, y: e.y, radius: e.def.radius + 18, color: "#fff4c2", life: 0.24, maxLife: 0.24 });
+        this.screenShake = Math.max(this.screenShake, 3);
+        SFX.playClang();
+      },
+      onDominoHit: (a, b, impactSpeed) => {
+        const hitDmg = Math.max(3, Math.round(impactSpeed * 0.06));
+        this.damageEnemy(a, hitDmg, false, "#ffd88a");
+        this.damageEnemy(b, hitDmg, false, "#ffd88a");
+        const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5;
+        this.effects.push({ type: "spark", x: mx, y: my, vx: 0, vy: -18, radius: 5, color: "#fff099", life: 0.22, maxLife: 0.22 });
+        SFX.playHit();
+      },
+      onBumperHit: (e, bmp, boost) => {
+        const bmpDmg = Math.max(4, Math.round(boost * 0.065));
+        this.damageEnemy(e, bmpDmg, false, "#ff9ec4");
+        this.effects.push({ type: "ring", x: bmp.x, y: bmp.y, radius: bmp.radius + 22, color: "#ffb8d2", life: 0.26, maxLife: 0.26 });
+        SFX.playBoing(2);
+      }
+    });
+  }
+
   onProjectileHit(p, enemy) {
     const isCrit = Math.random() < p.crit;
     const dmg = Math.round(p.dmg * (isCrit ? 1.65 : 1));
     this.damageEnemy(enemy, dmg, isCrit, p.accent);
     SFX.playHit();
-    if (p.slow > 0) { enemy.slowTimer = 2.4; enemy.slowFactor = Math.min(0.65, p.slow); }
+    if (this.physics && (p.knockback || 0) > 0) {
+      const pSpd = Math.hypot(p.vx, p.vy) || 1;
+      this.physics.applyImpulse(enemy, (p.vx / pSpd) * p.knockback, (p.vy / pSpd) * p.knockback);
+    }
+    if (p.slow > 0) {
+      enemy.slowTimer = 2.4; enemy.slowFactor = Math.min(0.65, p.slow);
+      if (p.slow >= 0.32 && this.physicsFields.filter(f => f.kind === "ice").length < 4) {
+        this.physicsFields.push({ kind: "ice", x: enemy.x, y: enemy.y, radius: 66, life: 3.2, maxLife: 3.2 });
+      }
+    }
     if (p.aoe > 0) {
       this.effects.push({ type: "ring", x: enemy.x, y: enemy.y, radius: p.aoe, color: p.color, life: 0.25, maxLife: 0.25 });
+      if (this.physics && p.aoe >= 36) {
+        this.physics.applyRadialImpulse(this.enemies, enemy.x, enemy.y, p.aoe + 14, p.knockback || 180);
+      }
       for (const other of [...this.enemies]) {
         if (other === enemy) continue;
         if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= p.aoe + other.def.radius) {
@@ -1384,6 +1491,25 @@ class BattleEngine {
       ctx.restore();
     }
 
+    // Phase 2: Render Elemental Physics Fields (Ice Slippery Patches & Steam Gusts)
+    for (const fld of this.physicsFields) {
+      const a = Math.max(0, Math.min(1, fld.life / (fld.maxLife || 1)));
+      ctx.save();
+      if (fld.kind === "ice") {
+        ctx.globalAlpha = a * 0.34;
+        ctx.fillStyle = "#b8ecff";
+        ctx.beginPath(); ctx.arc(fld.x, fld.y, fld.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = a * 0.65;
+        ctx.strokeStyle = "#e8f9ff"; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+        ctx.beginPath(); ctx.arc(fld.x, fld.y, fld.radius - 2, 0, Math.PI * 2); ctx.stroke();
+      } else if (fld.kind === "steam_push") {
+        ctx.globalAlpha = a * 0.28;
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(fld.x, fld.y, fld.radius * (1.15 - a * 0.45), 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     for (const z of this.groundZones) {
       ctx.save(); ctx.globalAlpha = Math.min(0.72, z.life);
       ctx.fillStyle = "#8bc936"; ctx.beginPath(); ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2); ctx.fill();
@@ -1430,6 +1556,29 @@ class BattleEngine {
       ctx.strokeStyle = bm.color || "#ff7847"; ctx.globalAlpha = 0.65; ctx.lineWidth = bm.width;
       ctx.beginPath(); ctx.moveTo(bm.sx, bm.sy); ctx.lineTo(ex, ey); ctx.stroke();
       ctx.strokeStyle = bm.accent || "#ffffff"; ctx.globalAlpha = 0.95; ctx.lineWidth = bm.width * 0.42; ctx.stroke();
+      ctx.restore();
+    }
+
+    // Phase 2: Render Arena Bouncy Mushroom Bumpers
+    for (const bmp of this.bumpers) {
+      const sq = bmp.squish || 0;
+      const sx = 1 + sq * 0.28;
+      const sy = 1 - sq * 0.24;
+      ctx.save();
+      ctx.translate(bmp.x, bmp.y);
+      ctx.scale(sx, sy);
+      // Soft ground shadow
+      ctx.fillStyle = "rgba(68, 49, 35, 0.2)";
+      ctx.beginPath(); ctx.ellipse(0, bmp.radius * 0.65, bmp.radius * 0.9, bmp.radius * 0.38, 0, 0, Math.PI * 2); ctx.fill();
+      // Cream stem
+      ctx.fillStyle = "#f7ead2"; ctx.strokeStyle = "#5c3d28"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 5, bmp.radius * 0.48, bmp.radius * 0.56, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Coral-red bouncy cap
+      ctx.fillStyle = "#e8685a";
+      ctx.beginPath(); ctx.arc(0, -3, bmp.radius * 0.88, Math.PI, Math.PI * 2); ctx.quadraticCurveTo(bmp.radius * 0.88, 6, 0, 6); ctx.quadraticCurveTo(-bmp.radius * 0.88, 6, -bmp.radius * 0.88, -3); ctx.fill(); ctx.stroke();
+      // Cute cream polka-dots
+      ctx.fillStyle = "#fff8eb";
+      ctx.beginPath(); ctx.arc(-6, -8, 3.2, 0, Math.PI * 2); ctx.arc(6, -6, 2.8, 0, Math.PI * 2); ctx.arc(0, -13, 2.4, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
 
@@ -1530,6 +1679,21 @@ class BattleEngine {
     }
 
     if (this.debugOverlay) {
+      // Draw physical knockback velocity vectors on enemies
+      ctx.save();
+      ctx.strokeStyle = "#78ffe0";
+      ctx.lineWidth = 2;
+      for (const e of this.enemies) {
+        const kbs = Math.hypot(e.kbx || 0, e.kby || 0);
+        if (kbs > 18) {
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y);
+          ctx.lineTo(e.x + e.kbx * 0.22, e.y + e.kby * 0.22);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
       ctx.fillStyle = "rgba(25, 18, 12, 0.78)"; this.roundRect(ctx, w - 186, 12, 174, 44, 8); ctx.fill();
       ctx.fillStyle = "#9ef590"; ctx.font = "11px monospace"; ctx.textAlign = "left";
       ctx.fillText(`FPS: ${Math.round(this.fps)} | SPD: ${this.speedMult}x`, w - 176, 29);
