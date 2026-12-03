@@ -916,10 +916,13 @@
     const biome = battle.getCurrentBiome ? battle.getCurrentBiome() : { icon: "🌿", name: "晨露花圃" };
     let mvpName = "無";
     let mvpDmg = 0;
-    for (const [uidStr, dmg] of Object.entries(rs.totalDmgByUid || {})) {
+    const dmgEntries = rs.totalDmgByUid instanceof Map
+      ? [...rs.totalDmgByUid.entries()]
+      : Object.entries(rs.totalDmgByUid || {});
+    for (const [uidKey, dmg] of dmgEntries) {
       if (dmg > mvpDmg) {
         mvpDmg = dmg;
-        const found = board.items.find(it => String(it.uid) === uidStr);
+        const found = board.items.find(it => String(it.uid) === String(uidKey));
         if (found) mvpName = `${found.isShiny ? "✨" : ""}${found.evolvedName || found.def.name}`;
       }
     }

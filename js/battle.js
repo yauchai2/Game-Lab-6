@@ -229,7 +229,7 @@ class BattleEngine {
     this.hero.x = this.width * 0.5; this.hero.y = this.height * 0.52;
     this.hero.vx = 0; this.hero.vy = 0;
     this.hero.awakening = 0; this.hero.overdriveTimer = 0; this.hero.whistleBuffTimer = 0;
-    this.base = { active: this.gameMode === "defense", x: this.width * 0.5, y: this.height * 0.52, hp: 160, maxHp: 160, hitFlash: 0 };
+    this.base = { active: this.gameMode === "defense", x: this.width * 0.5, y: this.height * 0.52, hp: 220, maxHp: 220, hitFlash: 0 };
     this.waveTimeLimit = 0; this.waveTimeLeft = 0;
     this.activeEventMod = null;
     this.killsThisRun = 0;
@@ -303,9 +303,9 @@ class BattleEngine {
     if (this.gameMode === "defense") {
       this.base.active = true;
       this.base.x = this.width * 0.5; this.base.y = this.height * 0.52;
-      this.base.hp = Math.min(this.base.maxHp, this.base.hp + 12);
+      this.base.hp = Math.min(this.base.maxHp, this.base.hp + 22);
     }
-    this.waveTimeLimit = this.gameMode === "time_attack" ? (waveDef.type === "boss" ? 72 : 38) : 0;
+    this.waveTimeLimit = this.gameMode === "time_attack" ? (waveDef.type === "boss" ? 135 : 95) : 0;
     this.waveTimeLeft = this.waveTimeLimit;
 
     this.clearTransientBattleState();
@@ -367,10 +367,6 @@ class BattleEngine {
       const mpt = this.pickEdgeSpawn("mimic", 99);
       this.spawnQueue.push({ time: 20 + Math.random() * 18, kind: "mimic", ...mpt });
       this.spawnQueue.sort((a, b) => a.time - b.time);
-    }
-
-    if (this.gameMode === "time_attack") {
-      this.timeAttackLimit = isBossWave ? 160 : 120;
     }
 
     this.waveTimer = 0;
@@ -1099,16 +1095,35 @@ class BattleEngine {
       this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 95, color: "#7fe0ff", life: 0.4, maxLife: 0.4 });
       this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 38, text: "🎵 果凍口哨！", color: "#9ee8ff", scale: 1.05, life: 0.9 });
       SFX.playPurr();
+    } else if (heroDef.id === "hero_green") {
+      this.hero.classAbilityTimer = 4.2;
+      const target = this.findNearestEnemy(this.hero.x, this.hero.y);
+      const dmg = 26 + Math.round(this.hero.baseAtk * 1.6);
+      const elem = this.board.boardStats?.heroEnchantElement || "leaf";
+      this.hero.shield = Math.min(60, this.hero.shield + 8);
+      if (target) {
+        const ang = Math.atan2(target.y - this.hero.y, target.x - this.hero.x);
+        this.projectiles.push({
+          x: this.hero.x, y: this.hero.y,
+          vx: Math.cos(ang) * 340, vy: Math.sin(ang) * 340,
+          dmg, crit: 0.15, aoe: 46, slow: 0, pierceLeft: 2, bouncesLeft: 0, homing: false, knockback: 160,
+          element: elem, color: "#69db7c", accent: "#d8f5a2", radius: 10, life: 1.2,
+          hitSet: new Set(), sourceUid: null
+        });
+      }
+      this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 52, color: "#69db7c", life: 0.3, maxLife: 0.3 });
+      SFX.playCast(elem);
     } else if (heroDef.id === "hero_ding") {
-      this.hero.classAbilityTimer = 3.2;
-      this.mines.push({ x: this.hero.x, y: this.hero.y, dmg: 26 + this.hero.baseAtk, life: 9.0 });
+      this.hero.classAbilityTimer = 3.0;
+      this.mines.push({ x: this.hero.x, y: this.hero.y, dmg: 38 + Math.round(this.hero.baseAtk * 1.4), life: 10.0 });
+      this.hero.shield = Math.min(60, this.hero.shield + 6);
       SFX.playRotate();
     } else if (heroDef.id === "hero_dango") {
-      this.hero.classAbilityTimer = 5.5;
+      this.hero.classAbilityTimer = 6.2;
       const target = this.findNearestEnemy(this.hero.x, this.hero.y);
       const tx = target ? (this.hero.x + target.x) * 0.5 : this.width * 0.5;
       const ty = target ? (this.hero.y + target.y) * 0.5 : this.height * 0.5;
-      this.decoys.push({ x: tx, y: ty, life: 3.6 });
+      this.decoys.push({ x: tx, y: ty, life: 2.8 });
       this.floatingNums.push({ x: tx, y: ty - 20, text: "🍙 飯糰誘餌！", color: "#fff0c2", scale: 1.0, life: 0.85 });
       SFX.playDrop(true, false);
     } else {
@@ -1899,6 +1914,7 @@ class BattleEngine {
   }
 
   damageEnemy(enemy, rawDmg, isCrit, color, isAoeOrWall = false, isDot = false) {
+    if (!enemy || !Number.isFinite(rawDmg) || rawDmg <= 0) return;
     let mult = (enemy.vulnTimer > 0 ? 1.25 : 1) * ((enemy.shockTimer || 0) > 0 ? 1.25 : 1);
     if (isAoeOrWall && enemy.affix === "armored") mult *= 0.6;
     const caster = this._activeCastItem;

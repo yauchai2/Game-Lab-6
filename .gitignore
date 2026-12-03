@@ -3,3 +3,4 @@ Thumbs.db
 *.log
 temporary/
 node_modules/
+playtest_logs/

@@ -862,8 +862,11 @@ class BoardEngine {
         const hybridBonus = item.isHybrid ? (0.28 + (meta.synthMastery || 0)) : 0;
 
         let swDmg = 0, swHeal = 0, swCrit = 0, hasSword = false;
+        const coreSwBonus = core?.swallowDmgBonus || 0;
+        const greenSwBonus = hero?.id === "hero_green" ? 0.16 : 0;
         for (const swId of item.swallowed) {
-          if (swId === "item_sword") { swDmg += 0.28 + (hero?.id === "hero_green" ? 0.2 : 0); hasSword = true; }
+          swDmg += coreSwBonus + greenSwBonus;
+          if (swId === "item_sword") { swDmg += 0.28 + (hero?.id === "hero_green" ? 0.22 : 0); hasSword = true; }
           if (swId === "item_chili") swDmg += 0.35;
           if (swId === "item_onigiri") swHeal += 7;
           if (swId === "item_clover") swCrit += 0.25;
