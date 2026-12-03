@@ -138,23 +138,24 @@ class BattleEngine {
   }
 
   getArenaBounds() {
-    return { minX: 34, maxX: this.width - 34, minY: 56, maxY: this.height - 60 };
+    const horizonY = Math.round(this.height * 0.44);
+    return { minX: 24, maxX: this.width - 24, minY: horizonY, maxY: this.height - 20 };
   }
 
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.width = Math.max(300, Math.floor(rect.width));
-    this.height = Math.max(220, Math.floor(rect.height));
+    this.width = Math.max(280, Math.floor(rect.width));
+    this.height = Math.max(190, Math.floor(rect.height));
     this.canvas.width = Math.floor(this.width * dpr);
     this.canvas.height = Math.floor(this.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const b = this.getArenaBounds();
-    this.hero.x = Math.max(b.minX, Math.min(b.maxX, this.hero.x || this.width * 0.5));
-    this.hero.y = Math.max(b.minY, Math.min(b.maxY, this.hero.y || this.height * 0.52));
-    this.base.x = this.width * 0.5;
-    this.base.y = this.height * 0.52;
+    this.hero.x = Math.max(b.minX, Math.min(b.maxX, this.hero.x || this.width * 0.24));
+    this.hero.y = Math.max(b.minY, Math.min(b.maxY, this.hero.y || this.height * 0.72));
+    this.base.x = this.width * 0.14;
+    this.base.y = this.height * 0.70;
     this.syncCompanionsFromBoard();
     if (window.PhaserFX) window.PhaserFX.syncSize(this.width, this.height);
   }
@@ -227,10 +228,10 @@ class BattleEngine {
     this.difficulty = difficulty || { id: "hard", hpMult: 1.35, dmgMult: 1.25, spdMult: 1.1 };
     this.agilityMult = agilityMult;
     this.hero.maxHp = maxHp; this.hero.hp = maxHp; this.hero.shield = 0;
-    this.hero.x = this.width * 0.5; this.hero.y = this.height * 0.52;
-    this.hero.vx = 0; this.hero.vy = 0;
+    this.hero.x = this.width * 0.24; this.hero.y = this.height * 0.72;
+    this.hero.vx = 0; this.hero.vy = 0; this.hero.facing = 1;
     this.hero.awakening = 0; this.hero.overdriveTimer = 0; this.hero.whistleBuffTimer = 0;
-    this.base = { active: this.gameMode === "defense", x: this.width * 0.5, y: this.height * 0.52, hp: 220, maxHp: 220, hitFlash: 0 };
+    this.base = { active: this.gameMode === "defense", x: this.width * 0.14, y: this.height * 0.70, hp: 220, maxHp: 220, hitFlash: 0 };
     this.waveTimeLimit = 0; this.waveTimeLeft = 0;
     this.activeEventMod = null;
     this.killsThisRun = 0;
@@ -240,14 +241,14 @@ class BattleEngine {
   }
 
   spawnArenaBumpers(waveDef) {
-    const w = this.width || 640;
-    const h = this.height || 420;
+    const w = this.width || 460;
+    const h = this.height || 260;
     this.bumpers = [
-      { x: w * 0.24, y: h * 0.33, radius: 19, restitution: 1.28, squish: 0 },
-      { x: w * 0.76, y: h * 0.67, radius: 19, restitution: 1.28, squish: 0 }
+      { x: w * 0.46, y: h * 0.58, radius: 17, restitution: 1.28, squish: 0 },
+      { x: w * 0.64, y: h * 0.82, radius: 17, restitution: 1.28, squish: 0 }
     ];
     if (waveDef && (waveDef.type === "trial" || waveDef.type === "boss")) {
-      this.bumpers.push({ x: w * 0.74, y: h * 0.28, radius: 18, restitution: 1.32, squish: 0 });
+      this.bumpers.push({ x: w * 0.78, y: h * 0.62, radius: 16, restitution: 1.32, squish: 0 });
     }
   }
 
@@ -264,15 +265,14 @@ class BattleEngine {
 
   pickEdgeSpawn(kind, indexHint = 0) {
     const def = GAME_DATA.ENEMIES[kind];
-    const pad = def.radius + 14;
-    const sides = ["top", "right", "bottom", "left"];
-    const side = def.isBoss ? sides[Math.floor(Math.random() * 2)] : sides[(indexHint + Math.floor(Math.random() * 4)) % 4];
-    let x = 0, y = 0, edgeX = 0, edgeY = 0;
-    if (side === "left") { x = -pad; y = 64 + Math.random() * Math.max(40, this.height - 130); edgeX = 16; edgeY = y; }
-    else if (side === "right") { x = this.width + pad; y = 64 + Math.random() * Math.max(40, this.height - 130); edgeX = this.width - 16; edgeY = y; }
-    else if (side === "top") { x = 50 + Math.random() * Math.max(60, this.width - 100); y = -pad; edgeX = x; edgeY = 18; }
-    else { x = 50 + Math.random() * Math.max(60, this.width - 100); y = this.height + pad; edgeX = x; edgeY = this.height - 18; }
-    return { side, x, y, edgeX, edgeY };
+    const pad = def.radius + 12;
+    const b = this.getArenaBounds();
+    const laneSpan = Math.max(28, b.maxY - b.minY - 16);
+    const y = def.isBoss
+      ? (b.minY + laneSpan * 0.52)
+      : (b.minY + 8 + ((indexHint * 37 + Math.random() * 60) % 100) / 100 * laneSpan);
+    const x = this.width + pad;
+    return { side: "right", x, y, edgeX: this.width - 14, edgeY: y };
   }
 
   startWave(waveDef, baseHeroMaxHp, startShieldBonus = 0, agilityMult = 1.0, eventMod = null) {
@@ -371,6 +371,7 @@ class BattleEngine {
     }
 
     this.waveTimer = 0;
+    this.waveTotalEnemies = Math.max(1, this.spawnQueue.length);
     this.inBattle = true;
     this.currentWaveDef = waveDef;
     if (window.PhaserFX) window.PhaserFX.setBiome(this.getCurrentBiome().id);
@@ -2150,18 +2151,96 @@ class BattleEngine {
     ctx.clearRect(-10, -10, w + 20, h + 20);
 
     const biome = this.getCurrentBiome();
-    const grassGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-    grassGrad.addColorStop(0, biome.bgTop); grassGrad.addColorStop(1, biome.bgBot);
-    ctx.fillStyle = grassGrad; ctx.fillRect(0, 0, w, h);
+    const horizonY = Math.round(h * 0.44);
 
-    ctx.fillStyle = "rgba(232, 200, 138, 0.42)";
-    ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.52, w * 0.24, h * 0.22, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillRect(0, h * 0.52 - 34, w, 68);
-    ctx.fillRect(w * 0.5 - 38, 0, 76, h);
+    // 1. Storybook Side-View Sky (Biome-themed!)
+    const skyMap = {
+      meadow: ["#68bff7", "#c4ebff"],
+      honeywood: ["#f4b362", "#ffebc0"],
+      frostglass: ["#8acdf2", "#e4f6ff"],
+      caldera: ["#b04a3b", "#f2a06b"],
+      rift: ["#4b367a", "#a17cd4"]
+    };
+    const [skyTop, skyBot] = skyMap[biome.id] || skyMap.meadow;
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+    skyGrad.addColorStop(0, skyTop);
+    skyGrad.addColorStop(1, skyBot);
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, horizonY + 8);
 
-    this.drawBush(ctx, 24, 26, 26, biome.bushA); this.drawBush(ctx, w - 26, 28, 28, biome.bushB);
-    this.drawBush(ctx, 28, h - 26, 28, biome.bushA); this.drawBush(ctx, w - 26, h - 24, 26, biome.bushB);
-    for (const f of this.flowers) { ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(f.x * w, f.y * h, f.size, 0, Math.PI * 2); ctx.fill(); }
+    // Fluffy gouache storybook clouds drifting slowly
+    ctx.fillStyle = "rgba(255, 252, 244, 0.85)";
+    const cShift = (this.time * 6) % (w + 120);
+    const drawCloud = (cx, cy, sc) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 16 * sc, 0, Math.PI * 2);
+      ctx.arc(cx + 14 * sc, cy - 5 * sc, 14 * sc, 0, Math.PI * 2);
+      ctx.arc(cx + 27 * sc, cy, 13 * sc, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawCloud((w * 0.28 + cShift) % (w + 120) - 60, horizonY * 0.42, 1.0);
+    drawCloud((w * 0.78 + cShift * 0.7) % (w + 120) - 60, horizonY * 0.34, 0.85);
+
+    // Distant rolling storybook hills
+    ctx.fillStyle = biome.bushB || "#76a256";
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY + 4);
+    ctx.quadraticCurveTo(w * 0.25, horizonY - 36, w * 0.54, horizonY - 8);
+    ctx.quadraticCurveTo(w * 0.82, horizonY - 42, w, horizonY - 6);
+    ctx.lineTo(w, horizonY + 12);
+    ctx.lineTo(0, horizonY + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Ancient stone arch ruin silhouette in background
+    const rx = w * 0.34, ry = horizonY - 32;
+    ctx.fillStyle = "rgba(148, 152, 162, 0.78)";
+    ctx.fillRect(rx - 18, ry, 10, 34);
+    ctx.fillRect(rx + 8, ry, 10, 34);
+    ctx.beginPath();
+    ctx.arc(rx, ry + 2, 18, Math.PI, 0);
+    ctx.lineTo(rx + 8, ry + 2);
+    ctx.arc(rx, ry + 2, 8, 0, Math.PI, true);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cute red slime banner flag on the left meadow edge
+    const fx = 24, fy = horizonY - 24;
+    ctx.strokeStyle = "#7a5136"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(fx, fy + 28); ctx.lineTo(fx, fy - 14); ctx.stroke();
+    ctx.fillStyle = "#d95b4b";
+    ctx.beginPath();
+    ctx.moveTo(fx + 1, fy - 12);
+    ctx.lineTo(fx + 22, fy - 7 + Math.sin(this.time * 4) * 2);
+    ctx.lineTo(fx + 1, fy + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Lush Painterly Meadow Ground Lane (horizonY .. h)
+    const grassGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+    grassGrad.addColorStop(0, biome.bgTop);
+    grassGrad.addColorStop(1, biome.bgBot);
+    ctx.fillStyle = grassGrad;
+    ctx.fillRect(0, horizonY, w, h - horizonY);
+
+    // Subtle sunlit horizontal dirt trail where party & monsters clash
+    ctx.fillStyle = "rgba(232, 200, 138, 0.32)";
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, horizonY + (h - horizonY) * 0.52, w * 0.48, (h - horizonY) * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Meadow bushes & wildflowers confined to ground plane
+    this.drawBush(ctx, 18, horizonY + 8, 20, biome.bushA);
+    this.drawBush(ctx, w - 18, horizonY + 6, 22, biome.bushB);
+    this.drawBush(ctx, 20, h - 14, 18, biome.bushA);
+    this.drawBush(ctx, w - 20, h - 14, 18, biome.bushB);
+    for (const f of this.flowers) {
+      const fyPos = horizonY + 10 + f.y * (h - horizonY - 22);
+      ctx.fillStyle = f.color;
+      ctx.beginPath(); ctx.arc(f.x * w, fyPos, f.size, 0, Math.PI * 2); ctx.fill();
+    }
 
     // Wind Strip environmental mechanic (W1-W6)
     if (this.windStrip) {
@@ -2620,7 +2699,8 @@ class BattleEngine {
   }
 
   roundRect(ctx, x, y, w, h, r) {
-    const rad = Math.min(r, w / 2, h / 2);
+    if (w <= 0 || h <= 0) { ctx.beginPath(); return; }
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
     ctx.beginPath();
     ctx.moveTo(x + rad, y);
     ctx.arcTo(x + w, y, x + w, y + h, rad);

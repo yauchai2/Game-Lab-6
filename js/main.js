@@ -995,12 +995,27 @@
     const hero = getActiveHero(), core = getActiveCore();
     const stats = board.boardStats || board.evaluateBoard();
 
-    elWave.textContent = `${mode.icon} ${state.waveIndex + 1} / ${mode.maxWaves}`;
+    elWave.textContent = `${mode.icon} Stage ${state.waveIndex + 1} / ${mode.maxWaves}`;
+    const elStageSub = document.getElementById("stage-sub-label");
+    if (elStageSub) {
+      elStageSub.textContent = waveDef.type === "boss" ? "BOSS BATTLE" : waveDef.type === "trial" ? "TRIAL WAVE" : "ADVENTURE";
+    }
+    const elProgIcon = document.getElementById("stage-progress-icon");
+    const elProgLabel = document.getElementById("stage-progress-label");
+    const elProgCount = document.getElementById("stage-progress-count");
+    const elProgFill = document.getElementById("stage-progress-fill");
+    if (!battle.inBattle && elProgLabel) {
+      const biome = battle.getCurrentBiome ? battle.getCurrentBiome() : { icon: "🌿", name: "晨露花圃" };
+      if (elProgIcon) elProgIcon.textContent = waveDef.type === "boss" ? "👑" : biome.icon;
+      elProgLabel.textContent = waveDef.title.split(" · ")[1] || biome.name;
+      if (elProgCount) elProgCount.textContent = "備戰";
+      if (elProgFill) elProgFill.style.width = "100%";
+    }
     elCore.textContent = `${hero.icon} ${core.icon}`;
     elCore.title = `${hero.name} · ${core.name}`;
     elGold.textContent = `💰 ${state.gold}`;
     elCrystal.textContent = `💎 ${state.save.crystals}`;
-    elSlotsCounter.textContent = `${board.getUnlockedCount()} / ${GAME_DATA.GRID_COLS * GAME_DATA.GRID_ROWS}`;
+    elSlotsCounter.textContent = `${board.getUnlockedCount()} / ${GAME_DATA.GRID_COLS * GAME_DATA.GRID_ROWS} 格`;
 
     elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}`;
     if (battle.hero.shield > 0) { elHeroShield.textContent = `🛡 ${Math.ceil(battle.hero.shield)}`; elHeroShield.classList.remove("hidden"); }
@@ -1025,11 +1040,11 @@
     }
 
     if (btnDeck) {
-      btnDeck.textContent = isDeckUnlocked() ? "🃏" : "🔒";
+      btnDeck.textContent = isDeckUnlocked() ? "🃏 卡池" : "🔒 卡池";
     }
 
     btnStartWave.disabled = battle.inBattle;
-    btnStartWave.textContent = battle.inBattle ? "戰鬥進行中..." : `開始 ${waveDef.title.split(" · ")[0]} ▶`;
+    btnStartWave.textContent = battle.inBattle ? "⚔️ 戰鬥中" : "✓ 開戰!";
     btnReroll.disabled = battle.inBattle;
     btnBuyBag.disabled = battle.inBattle;
     btnSell.disabled = battle.inBattle || board.selectedUid == null;
@@ -1687,16 +1702,47 @@
       elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}${flags ? ` ${flags}` : ""}`;
       if (battle.hero.shield > 0) { elHeroShield.textContent = `🛡 ${Math.ceil(battle.hero.shield)}`; elHeroShield.classList.remove("hidden"); }
       else elHeroShield.classList.add("hidden");
+
+      const elAwake = document.getElementById("awakening-bar-fill");
+      if (elAwake) {
+        const pct = battle.hero.overdriveTimer > 0 ? 100 : Math.min(100, Math.round(battle.hero.awakening || 0));
+        elAwake.style.width = `${pct}%`;
+      }
+
+      const boss = battle.enemies.find(e => e.def?.isBoss);
+      const elProgIcon = document.getElementById("stage-progress-icon");
+      const elProgLabel = document.getElementById("stage-progress-label");
+      const elProgCount = document.getElementById("stage-progress-count");
+      const elProgFill = document.getElementById("stage-progress-fill");
+      if (elProgLabel && elProgFill) {
+        if (boss) {
+          if (elProgIcon) elProgIcon.textContent = "👑";
+          elProgLabel.textContent = boss.def.name || "Boss";
+          if (elProgCount) elProgCount.textContent = `×1`;
+          elProgFill.style.width = `${Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100))}%`;
+        } else {
+          const left = battle.enemies.length + battle.spawnQueue.length;
+          if (elProgIcon) elProgIcon.textContent = "👾";
+          elProgLabel.textContent = battle.currentWaveDef ? (battle.currentWaveDef.title.split(" · ")[1] || "魔物來襲") : "魔物來襲";
+          if (elProgCount) elProgCount.textContent = `×${left}`;
+          const totalEst = Math.max(1, battle.waveTotalEnemies || left || 1);
+          elProgFill.style.width = `${Math.max(0, Math.min(100, (left / totalEst) * 100))}%`;
+        }
+      }
     }
     requestAnimationFrame(loop);
-  }
-
-  if (window.PhaserFX) {
-    window.PhaserFX.init("phaser-fx-layer");
-    window.PhaserFX.syncSize(battle.width, battle.height);
   }
 
   openAltarModal();
   refreshUI();
   requestAnimationFrame(loop);
+
+  if (window.PhaserFX) {
+    try {
+      window.PhaserFX.init("phaser-fx-layer");
+      window.PhaserFX.syncSize(battle.width, battle.height);
+    } catch (err) {
+      console.warn("[PhaserFX] Non-fatal init error:", err);
+    }
+  }
 })();

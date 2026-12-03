@@ -332,72 +332,73 @@ class GravityBagEngine {
     const h = this.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Cozy warm leather gravity pouch interior
+    // v6.0 Warm Cream Storybook Pouch Interior (matches vertical Next Slime Blocks card!)
     const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-    bgGrad.addColorStop(0, "#ead9bd");
-    bgGrad.addColorStop(1, "#d9c099");
+    bgGrad.addColorStop(0, "#fdf8ec");
+    bgGrad.addColorStop(1, "#f2e5c9");
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle stitched leather floor line & near-full border pulse
+    // Subtle stitched floor line & near-full border pulse
     ctx.save();
     ctx.strokeStyle = this.bodies.length >= this.maxCapacity - 2
       ? `rgba(217, 91, 60, ${0.45 + 0.35 * Math.sin(this.time * 7)})`
-      : "rgba(110, 74, 42, 0.28)";
-    ctx.lineWidth = this.bodies.length >= this.maxCapacity - 2 ? 3 : 2;
-    ctx.setLineDash([6, 5]);
+      : "rgba(138, 104, 68, 0.25)";
+    ctx.lineWidth = this.bodies.length >= this.maxCapacity - 2 ? 3 : 1.8;
+    ctx.setLineDash([5, 4]);
     ctx.beginPath();
-    ctx.moveTo(10, h - 8);
-    ctx.lineTo(w - 64, h - 8);
+    ctx.moveTo(8, h - 8);
+    ctx.lineTo(Math.max(12, w - 58), h - 8);
     ctx.stroke();
     ctx.restore();
 
-    // Top-left Free-Pick Quota Pill (🎁 免費 1/1)
+    // Top-left Free-Pick Quota Pill (🎁 免費 1)
     const freeLeft = this.callbacks.getFreePicksLeft ? this.callbacks.getFreePicksLeft() : 0;
     if (freeLeft > 0) {
       ctx.save();
-      ctx.fillStyle = "rgba(255, 244, 209, 0.92)";
+      ctx.fillStyle = "rgba(255, 240, 194, 0.96)";
       ctx.strokeStyle = "#d9a438";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(7, 6, 74, 20, 9);
+      ctx.roundRect(6, 6, 68, 19, 9);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = "#7a4b06";
-      ctx.font = "800 10.5px sans-serif";
+      ctx.font = "800 10px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(`🎁 免費 ${freeLeft}`, 44, 16.5);
+      ctx.fillText(`🎁 免費 ${freeLeft}`, 40, 15.5);
       ctx.restore();
     }
 
     // Bottom-right Coin Sell Chute (right-click OR drag-and-drop to sell!)
     const chuteHot = Boolean(this.sellChuteHighlight);
     ctx.save();
-    ctx.fillStyle = chuteHot ? "rgba(255, 217, 90, 0.45)" : "rgba(122, 75, 6, 0.14)";
-    ctx.strokeStyle = chuteHot ? "#e68a00" : "rgba(173, 114, 24, 0.65)";
-    ctx.lineWidth = chuteHot ? 2.8 : 1.8;
+    ctx.fillStyle = chuteHot ? "rgba(255, 217, 90, 0.5)" : "rgba(122, 75, 6, 0.1)";
+    ctx.strokeStyle = chuteHot ? "#e68a00" : "rgba(173, 114, 24, 0.55)";
+    ctx.lineWidth = chuteHot ? 2.6 : 1.6;
     ctx.setLineDash(chuteHot ? [] : [4, 3]);
     ctx.beginPath();
-    ctx.roundRect(w - (chuteHot ? 62 : 56), h - (chuteHot ? 46 : 42), chuteHot ? 56 : 50, chuteHot ? 40 : 36, 10);
+    ctx.roundRect(w - (chuteHot ? 58 : 52), h - (chuteHot ? 40 : 36), chuteHot ? 52 : 46, chuteHot ? 34 : 30, 9);
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = chuteHot ? "#5c2e00" : "#7a4b06";
-    ctx.font = chuteHot ? "900 12px sans-serif" : "800 11px sans-serif";
+    ctx.font = chuteHot ? "900 11px sans-serif" : "800 10px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(chuteHot ? "💰放手賣" : "💰回收", w - (chuteHot ? 34 : 31), h - (chuteHot ? 26 : 24));
+    ctx.fillText(chuteHot ? "💰放手" : "💰回收", w - (chuteHot ? 32 : 29), h - (chuteHot ? 23 : 21));
     ctx.restore();
 
-    // Empty pouch subtle visual hint
+    // Empty pouch subtle visual hint (vertical-friendly!)
     if (this.bodies.length === 0 && this.pendingDrops.length === 0) {
       ctx.save();
-      ctx.fillStyle = "rgba(110, 74, 42, 0.42)";
-      ctx.font = "700 12px sans-serif";
+      ctx.fillStyle = "rgba(110, 74, 42, 0.45)";
+      ctx.font = "700 11px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("🎒 過波自動掉落戰利品 · 點「🎲 空投」補充", w * 0.5, h * 0.5);
+      ctx.fillText("🎒 過波掉落戰利品", w * 0.5, h * 0.46);
+      ctx.fillText("點下方 🎲 空投", w * 0.5, h * 0.56);
       ctx.restore();
       return;
     }

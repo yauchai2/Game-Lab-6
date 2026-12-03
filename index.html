@@ -7,112 +7,125 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <title>史萊姆拼圖防衛戰 — 軟物質物理版 (Game-Lab-6)</title>
-  <link rel="stylesheet" href="styles.css" />
+  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v6.0</title>
+  <link rel="stylesheet" href="styles.css?v=6.0.0" />
 </head>
-<body>
-  <div id="app">
-    <!-- 頂部極簡狀態列 -->
-    <header id="top-bar">
-      <div class="brand-group">
-        <span class="brand-badge">SLIME</span>
-        <h1>史萊姆拼圖防衛戰 <small>v5.4</small></h1>
+<body class="portrait-storybook">
+  <div id="app" class="storybook-shell">
+    <!-- 頂部隱藏式功能抽屜（點擊 ⏸ 展開） -->
+    <div id="top-secondary-actions" class="storybook-menu-drawer">
+      <div class="drawer-meta-row">
+        <span class="pill pill-core" id="core-indicator" title="目前主角與核心">🧢 🔥</span>
+        <span class="pill pill-crystal" id="crystal-indicator">💎 0</span>
+        <span class="drawer-ver">v6.0</span>
       </div>
-
-      <div class="status-pills">
-        <div class="pill pill-wave" id="wave-indicator">🌿 1 / 8</div>
-        <div class="pill pill-core" id="core-indicator" title="目前主角與核心">🧢 🔥</div>
-        <div class="pill pill-gold" id="gold-indicator">💰 3</div>
-        <div class="pill pill-crystal" id="crystal-indicator">💎 0</div>
+      <div class="drawer-btn-grid">
+        <button id="btn-codex" class="btn btn-codex" title="開啟《史萊姆編年史》圖鑑 (W)">📖 編年史</button>
+        <button id="btn-speed" class="btn btn-soft" title="切換戰鬥速度 (1x / 2x / 4x)">⚡ 1x</button>
+        <button id="btn-deck" class="btn btn-soft" title="卡池抽包解鎖與卡牌升級">🃏 卡池</button>
+        <button id="btn-upgrades" class="btn btn-warm" title="星象天賦樹">🌳 天賦</button>
+        <button id="btn-bgm" class="btn btn-soft" title="開關繪本背景音樂">🎵 音樂</button>
+        <button id="btn-mute" class="btn btn-soft" title="開關全部聲音">🔊 音效</button>
+        <button id="btn-ai-toggle" class="btn btn-ai" title="開啟/關閉 AI 自動玩">🤖 AI</button>
+        <button id="btn-debug-toggle" class="btn btn-soft" title="開啟/關閉 Debug 面板">🛠 除錯</button>
+        <button id="btn-restart" class="btn btn-danger" title="返回開局祭壇" style="grid-column:1/-1;">↺ 返回開局祭壇</button>
       </div>
+    </div>
 
-      <div class="top-actions" id="top-actions">
-        <button id="btn-speed" class="btn btn-soft" title="切換戰鬥速度 (1x / 2x / 4x)">1x</button>
-        <button id="btn-codex" class="btn btn-codex" title="開啟《史萊姆編年史》圖鑑與數值百科 (W)">📖</button>
-        <button id="btn-mobile-menu" class="btn btn-warm mobile-only-btn" title="展開更多功能">☰</button>
-        <div id="top-secondary-actions" class="top-secondary-actions">
-          <button id="btn-deck" class="btn btn-soft" title="卡池抽包解鎖與卡牌升級">🃏</button>
-          <button id="btn-upgrades" class="btn btn-warm" title="星象天賦樹">🌳</button>
-          <button id="btn-bgm" class="btn btn-soft" title="開關繪本背景音樂">🎵</button>
-          <button id="btn-mute" class="btn btn-soft" title="開關全部聲音">🔊</button>
-          <button id="btn-ai-toggle" class="btn btn-ai" title="開啟/關閉 AI 自動玩">🤖</button>
-          <button id="btn-debug-toggle" class="btn btn-soft" title="開啟/關閉 Debug 面板">🛠</button>
-          <button id="btn-restart" class="btn btn-soft" title="返回開局祭壇">↺</button>
-        </div>
-      </div>
-    </header>
+    <!-- 一、上方 36%：橫向繪本側面戰場舞台 -->
+    <section id="battle-pane" class="sb-battle-pane">
+      <div class="canvas-frame sb-battle-frame">
+        <canvas id="battle-canvas"></canvas>
+        <div id="phaser-fx-layer" class="phaser-fx-layer" aria-hidden="true"></div>
 
-    <!-- 左右分割主畫面 -->
-    <main id="split-layout">
-      <!-- 左側：自動戰鬥草地畫面 -->
-      <section id="battle-pane">
-        <div class="canvas-frame">
-          <canvas id="battle-canvas"></canvas>
-          <div id="phaser-fx-layer" class="phaser-fx-layer" aria-hidden="true"></div>
-
-          <div id="battle-overlay-top">
-            <div id="hero-diegetic-badge" title="英雄體力與護盾">
-              <span class="heart-icon">❤</span>
-              <span id="hero-hp-text">100 / 100</span>
-              <span id="hero-shield-badge" class="hidden">🛡 0</span>
+        <!-- 左上角：圓形暫停/選單鈕 + 關卡標籤 -->
+        <div class="sb-hud-top">
+          <div class="sb-hud-left">
+            <button id="btn-mobile-menu" class="sb-pause-btn" title="開啟選單與圖鑑">⏸</button>
+            <div class="sb-stage-ribbon">
+              <span class="sb-stage-sub" id="stage-sub-label">ADVENTURE</span>
+              <strong id="wave-indicator">🌿 Stage 1 / 8</strong>
             </div>
-            <div id="wave-banner" class="hidden"></div>
           </div>
 
-          <div id="battle-overlay-bottom" class="minimal-battle-bottom">
-            <button id="btn-start-wave" class="btn btn-primary btn-large">開始第 1 波 ▶</button>
+          <!-- 右上角：Boss / 波次進度條 -->
+          <div class="sb-boss-bar" id="stage-progress-pill">
+            <div class="sb-boss-avatar" id="stage-progress-icon">🫧</div>
+            <div class="sb-boss-track-wrap">
+              <div class="sb-boss-name-row">
+                <span id="stage-progress-label">草地魔物群</span>
+                <strong id="stage-progress-count">×0</strong>
+              </div>
+              <div class="sb-boss-track">
+                <div class="sb-boss-fill" id="stage-progress-fill" style="width:100%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="wave-banner" class="hidden"></div>
+      </div>
+    </section>
+
+    <!-- 二、中段細長皮革狀態帶：愛心生命 + 星星覺醒條 + 金幣 -->
+    <div id="mid-status-ribbon" class="sb-mid-ribbon">
+      <div id="hero-diegetic-badge" class="sb-pill-hearts" title="英雄體力、護盾與急救旗">
+        <span class="heart-icon">❤️</span>
+        <span id="hero-hp-text">100 / 100</span>
+        <span id="hero-shield-badge" class="hidden">🛡 0</span>
+      </div>
+
+      <div class="sb-star-gauge" title="英雄覺醒／過載能量條">
+        <span class="sb-star-icon">⭐</span>
+        <div class="sb-star-track">
+          <div id="awakening-bar-fill" class="sb-star-fill" style="width:0%"></div>
+        </div>
+      </div>
+
+      <div class="sb-pill-gold" id="gold-indicator">💰 3</div>
+    </div>
+
+    <!-- 三、下方 58%：暖棕繪本拼圖台（左：暗可可色棋盤 / 右：直立奶油行囊＋大金按鈕） -->
+    <main id="puzzle-stage" class="sb-puzzle-stage">
+      <section id="board-pane" class="sb-board-col">
+        <div id="board-canvas-wrap" class="sb-board-frame">
+          <canvas id="board-canvas"></canvas>
+          <button id="btn-touch-morph" type="button" class="touch-morph-fab hidden" title="旋轉史萊姆">⟳</button>
+          <div id="synthesis-bar" class="hidden">
+            <span id="synthesis-text">✨ 可合成進化</span>
+            <button id="btn-synthesize" class="btn btn-gold btn-mini">合成 (4💰)</button>
+          </div>
+        </div>
+        <div class="sb-board-footer">
+          <span id="slots-counter" class="sb-slot-chip">12 / 42 格</span>
+          <div class="sb-board-mini-btns">
+            <button id="btn-spit" class="sb-mini-chip" title="吐出肚內裝備" disabled>🫧 吐出</button>
+            <button id="btn-sell" class="sb-mini-chip danger" title="出售選中史萊姆" disabled>💰 出售</button>
           </div>
         </div>
       </section>
 
-      <!-- 右側：極簡背包棋盤 + 視覺化抽獎商店 -->
-      <section id="board-pane">
-        <div class="satchel-panel">
-          <div class="board-header">
-            <div class="board-title-group">
-              <h2>🎒 行囊</h2>
-              <span id="slots-counter" class="sub-tag">16 / 42</span>
-            </div>
-            <div class="board-controls">
-              <button id="btn-rotate" class="btn btn-mini" title="拖曳中旋轉 90° (R / 右鍵)">旋轉 (R)</button>
-              <button id="btn-spit" class="btn btn-mini btn-soft" title="將選中史萊姆肚內的裝備吐出來" disabled>吐出</button>
-              <button id="btn-sell" class="btn btn-mini btn-danger" title="出售目前選中的道具">出售</button>
+      <aside id="shop-section" class="sb-side-col">
+        <div class="sb-next-card">
+          <div class="sb-next-header">
+            <span class="sb-next-title">待放行囊</span>
+            <div class="sb-next-tools">
+              <span id="pity-badge" class="pity-badge" title="每重抽 3 次必出稀有">○○○</span>
+              <button id="btn-buy-bag" class="sb-bag-toggle" title="切換購買擴張格數">🎒</button>
             </div>
           </div>
-
-          <div id="mobile-pane-tabs" class="mobile-pane-tabs">
-            <button id="tab-board" class="mobile-tab active">🎒 行囊</button>
-            <button id="tab-shop" class="mobile-tab">🧺 重力袋</button>
+          <div id="gravity-bag-wrap" class="sb-gravity-wrap">
+            <canvas id="gravity-bag-canvas"></canvas>
           </div>
-
-          <div id="board-canvas-wrap" class="board-canvas-wrap">
-            <canvas id="board-canvas"></canvas>
-            <button id="btn-touch-morph" type="button" class="touch-morph-fab hidden" title="切換史萊姆變形">⟳</button>
-            <div id="synthesis-bar" class="hidden">
-              <span id="synthesis-text">✨ 可合成進化</span>
-              <button id="btn-synthesize" class="btn btn-gold btn-mini">合成 (3💰) ✨</button>
-            </div>
-          </div>
-
-          <div id="shop-section" class="shop-section">
-            <div class="shop-header">
-              <div class="shop-title-row">
-                <h3 title="每回合獲得的史萊姆與道具會自動跌入重力背包">🧺</h3>
-                <span id="pity-badge" class="pity-badge" title="每空投 3 次必出稀有">○○○</span>
-              </div>
-              <div class="shop-actions">
-                <button id="btn-reroll" class="btn btn-warm btn-mini">🎲 空投</button>
-                <button id="btn-buy-bag" class="btn btn-soft btn-mini" title="切換顯示擴張容器">🎒 擴張</button>
-                <button id="btn-mobile-start-wave" class="btn btn-primary btn-mini mobile-only-btn">▶ 開戰</button>
-              </div>
-            </div>
-            <div id="gravity-bag-wrap" class="gravity-bag-wrap">
-              <canvas id="gravity-bag-canvas"></canvas>
-            </div>
-            <div id="shop-tray" class="shop-tray hidden"></div>
-          </div>
+          <div id="shop-tray" class="shop-tray hidden"></div>
         </div>
-      </section>
+
+        <div class="sb-action-row">
+          <button id="btn-reroll" class="sb-sq-btn" title="花費金幣空投新戰利品">🎲</button>
+          <button id="btn-rotate" class="sb-sq-btn" title="旋轉選中或拖曳中的史萊姆 (R)">⟳</button>
+        </div>
+        <button id="btn-start-wave" class="sb-place-cta">✓ 開戰!</button>
+      </aside>
     </main>
 
     <!-- 浮動工具提示（桌機 Hover）、跨區拖曳殘影與手機輕點迷你資訊卡 -->
@@ -358,15 +371,15 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-  <script src="js/phaser_fx.js"></script>
-  <script src="js/audio.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/physics.js"></script>
-  <script src="js/board.js"></script>
-  <script src="js/battle.js"></script>
-  <script src="js/codex.js"></script>
-  <script src="js/gravity_bag.js"></script>
-  <script src="js/debug_ai.js"></script>
-  <script src="js/main.js"></script>
+  <script src="js/phaser_fx.js?v=5.4.1"></script>
+  <script src="js/audio.js?v=5.4.1"></script>
+  <script src="js/data.js?v=5.4.1"></script>
+  <script src="js/physics.js?v=5.4.1"></script>
+  <script src="js/board.js?v=5.4.1"></script>
+  <script src="js/battle.js?v=5.4.1"></script>
+  <script src="js/codex.js?v=5.4.1"></script>
+  <script src="js/gravity_bag.js?v=5.4.1"></script>
+  <script src="js/debug_ai.js?v=5.4.1"></script>
+  <script src="js/main.js?v=5.4.1"></script>
 </body>
 </html>

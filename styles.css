@@ -3042,3 +3042,571 @@ html, body {
   display: block;
   pointer-events: none;
 }
+
+/* ==========================================================================
+   v6.0 STORYBOOK PORTRAIT GOUACHE UI OVERHAUL (Centered 9:16 Phone Card)
+   ========================================================================== */
+body.portrait-storybook {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 25%, #e5d4b7 0%, #c8ad85 100%);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.storybook-shell {
+  position: relative;
+  width: min(468px, 100vw);
+  height: min(96dvh, 890px);
+  display: flex;
+  flex-direction: column;
+  background: #b58b67;
+  border-radius: 26px;
+  border: 4px solid #7d593e;
+  box-shadow: 0 24px 64px rgba(58, 36, 20, 0.36), inset 0 0 0 2px rgba(255, 245, 224, 0.25);
+  overflow: hidden;
+}
+
+@media (max-width: 540px) {
+  .storybook-shell {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+  }
+}
+
+/* --- Tier 1: Top Side-View Diorama Battle Stage (36%) --- */
+.sb-battle-pane {
+  position: relative;
+  flex: 0 0 36%;
+  min-height: 215px;
+  width: 100%;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden;
+}
+
+.sb-battle-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  overflow: hidden;
+}
+
+.sb-battle-frame canvas#battle-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.sb-hud-top {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.sb-hud-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.sb-pause-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid #7d583c;
+  background: #f5ebd3;
+  color: #6b4930;
+  font-size: 16px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #7d583c;
+  transition: transform 0.1s ease;
+}
+
+.sb-pause-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #7d583c;
+}
+
+.sb-stage-ribbon {
+  background: rgba(94, 67, 48, 0.9);
+  border: 2px solid #f2e4c7;
+  border-radius: 12px;
+  padding: 3px 10px;
+  color: #fff6e2;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  box-shadow: 0 3px 8px rgba(48, 30, 16, 0.28);
+}
+
+.sb-stage-sub {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  font-weight: 800;
+  color: #ffe08a;
+  text-transform: uppercase;
+}
+
+.sb-stage-ribbon strong {
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+.sb-boss-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(94, 67, 48, 0.9);
+  border: 2px solid #f2e4c7;
+  border-radius: 999px;
+  padding: 3px 10px 3px 4px;
+  min-width: 158px;
+  max-width: 52%;
+  box-shadow: 0 3px 8px rgba(48, 30, 16, 0.28);
+}
+
+.sb-boss-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f5ebd3;
+  border: 2px solid #7d583c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.sb-boss-track-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sb-boss-name-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: #fff6e2;
+  font-weight: 800;
+}
+
+.sb-boss-name-row span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-boss-name-row strong {
+  color: #ffe08a;
+  flex-shrink: 0;
+}
+
+.sb-boss-track {
+  width: 100%;
+  height: 8px;
+  background: #473021;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 245, 224, 0.28);
+}
+
+.sb-boss-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e86b58, #f29274);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+/* Floating Pause / Menu Drawer */
+.storybook-menu-drawer {
+  position: absolute;
+  top: 56px;
+  left: 12px;
+  width: 256px;
+  z-index: 45;
+  background: #f6ecd7;
+  border: 3px solid #7d583c;
+  border-radius: 18px;
+  padding: 10px;
+  box-shadow: 0 14px 32px rgba(45, 28, 14, 0.42);
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.storybook-menu-drawer.open {
+  display: flex;
+}
+
+.drawer-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1.5px dashed #d3be97;
+}
+
+.drawer-ver {
+  font-size: 11px;
+  font-weight: 900;
+  color: #8c6546;
+}
+
+.drawer-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.drawer-btn-grid .btn {
+  width: 100%;
+  justify-content: center;
+  padding: 7px 6px;
+  font-size: 12px;
+}
+
+/* --- Tier 2: Middle Earth-Brown Status Ribbon --- */
+.sb-mid-ribbon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: linear-gradient(180deg, #9d7351 0%, #b58b67 100%);
+  border-top: 3px solid #78553a;
+  z-index: 4;
+}
+
+.sb-pill-hearts,
+.sb-pill-gold {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #6c4d38;
+  border: 2.5px solid #e9d9b8;
+  border-radius: 999px;
+  padding: 3px 10px;
+  color: #fff8e7;
+  font-size: 12px;
+  font-weight: 900;
+  box-shadow: 0 2px 0 rgba(56, 36, 22, 0.35);
+  white-space: nowrap;
+}
+
+.sb-star-gauge {
+  flex: 1;
+  min-width: 80px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #6c4d38;
+  border: 2.5px solid #e9d9b8;
+  border-radius: 999px;
+  padding: 2px 8px 2px 4px;
+  box-shadow: 0 2px 0 rgba(56, 36, 22, 0.35);
+}
+
+.sb-star-icon {
+  font-size: 15px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 1px rgba(56, 36, 22, 0.4));
+}
+
+.sb-star-track {
+  flex: 1;
+  height: 10px;
+  background: #4a3222;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.sb-star-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f5b700, #ffe066);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+/* --- Tier 3: Bottom Puzzle Stage (Left Dark Cocoa Board + Right Cream Satchel & CTA) --- */
+.sb-puzzle-stage {
+  position: relative;
+  flex: 1 1 58%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.78fr 1fr;
+  gap: 10px;
+  padding: 4px 10px max(12px, env(safe-area-inset-bottom));
+  background: #b58b67;
+  overflow: hidden;
+}
+
+/* Subtle wildflower & grass corner accents */
+.sb-puzzle-stage::after {
+  content: "🌼  🌿";
+  position: absolute;
+  bottom: 2px;
+  right: 10px;
+  font-size: 13px;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.sb-board-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sb-board-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: #f4e8cf;
+  border: 3px solid #e3d1ae;
+  border-radius: 20px;
+  padding: 6px;
+  box-shadow: 0 4px 0 rgba(92, 65, 46, 0.28), inset 0 0 0 2px #fdf6e6;
+  overflow: hidden;
+}
+
+.sb-board-frame canvas#board-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 13px;
+}
+
+.sb-board-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.sb-slot-chip {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff4dd;
+  background: rgba(94, 67, 48, 0.58);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.sb-board-mini-btns {
+  display: flex;
+  gap: 5px;
+}
+
+.sb-mini-chip {
+  border: 2px solid #e9d9b8;
+  background: #6c4d38;
+  color: #fff6e2;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.sb-mini-chip.danger {
+  background: #b84b3e;
+}
+
+.sb-mini-chip:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* Right Side Column: Cream Satchel + Tactile Buttons + Big Gold CTA */
+.sb-side-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sb-next-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #f4e8cf;
+  border: 3px solid #e3d1ae;
+  border-radius: 20px;
+  padding: 7px 6px 6px;
+  box-shadow: 0 4px 0 rgba(92, 65, 46, 0.28);
+  overflow: hidden;
+}
+
+.sb-next-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 3px 5px;
+}
+
+.sb-next-title {
+  font-size: 12px;
+  font-weight: 900;
+  color: #5e422e;
+}
+
+.sb-next-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sb-bag-toggle {
+  border: 1.5px solid #c9b086;
+  background: #fff9eb;
+  border-radius: 8px;
+  padding: 1px 5px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sb-gravity-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #fbf5e7;
+  border: 2px solid #e5d5b5;
+}
+
+.sb-gravity-wrap canvas#gravity-bag-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.sb-next-card .shop-tray {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sb-action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.sb-sq-btn {
+  height: 40px;
+  border-radius: 14px;
+  border: 3px solid #e6d5b2;
+  background: #8f6748;
+  color: #fff6e2;
+  font-size: 18px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #63442d;
+  transition: transform 0.1s ease;
+}
+
+.sb-sq-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #63442d;
+}
+
+.sb-sq-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sb-place-cta {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 16px;
+  border: 3px solid #fff3c4;
+  background: linear-gradient(180deg, #ffe066 0%, #f5be35 100%);
+  color: #543519;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  box-shadow: 0 5px 0 #c98c1c, 0 8px 16px rgba(68, 42, 16, 0.25);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.sb-place-cta:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 #c98c1c;
+}
+
+.sb-place-cta:disabled {
+  background: linear-gradient(180deg, #d6c5a3 0%, #bda882 100%);
+  color: #786248;
+  border-color: #e6dac0;
+  box-shadow: 0 3px 0 #8c7656;
+  cursor: not-allowed;
+}
+
+/* Keep Wave Banner centered cleanly inside Top Battle Frame */
+.sb-battle-frame #wave-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  max-width: 92%;
+  z-index: 8;
+  font-size: 12px;
+  padding: 5px 12px;
+}
+
+/* Override older mobile flex rules so 9:16 portrait layout stays intact on all widths */
+@media (max-width: 768px) {
+  .storybook-shell.in-battle #battle-pane {
+    flex: 0 0 38% !important;
+  }
+  .storybook-shell #board-pane {
+    display: flex !important;
+  }
+  .storybook-shell #shop-section {
+    display: flex !important;
+  }
+}
