@@ -16,7 +16,7 @@
     <header id="top-bar">
       <div class="brand-group">
         <span class="brand-badge">SLIME</span>
-        <h1>史萊姆拼圖防衛戰 <small>v4.5</small></h1>
+        <h1>史萊姆拼圖防衛戰 <small>v4.6</small></h1>
       </div>
 
       <div class="status-pills">
@@ -102,6 +102,7 @@
               <div class="shop-actions">
                 <button id="btn-reroll" class="btn btn-warm btn-mini">🎲 空投</button>
                 <button id="btn-buy-bag" class="btn btn-soft btn-mini" title="切換顯示擴張容器">🎒 擴張</button>
+                <button id="btn-mobile-start-wave" class="btn btn-primary btn-mini mobile-only-btn">▶ 開戰</button>
               </div>
             </div>
             <div id="gravity-bag-wrap" class="gravity-bag-wrap">
@@ -113,8 +114,9 @@
       </section>
     </main>
 
-    <!-- 浮動工具提示（桌機 Hover）與手機輕點迷你資訊卡 -->
+    <!-- 浮動工具提示（桌機 Hover）、跨區拖曳殘影與手機輕點迷你資訊卡 -->
     <div id="tooltip" class="tooltip hidden"></div>
+    <div id="mobile-drag-ghost" class="mobile-drag-ghost hidden"></div>
     <div id="mobile-mini-sheet" class="mobile-mini-sheet hidden">
       <div class="mini-sheet-info">
         <strong id="mini-sheet-name">史萊姆</strong>

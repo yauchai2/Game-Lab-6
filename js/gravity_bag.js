@@ -26,9 +26,10 @@ class GravityBagEngine {
   resize() {
     if (!this.canvas || !this.canvas.parentElement) return;
     const rect = this.canvas.parentElement.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.max(220, Math.floor(rect.width));
-    const h = Math.max(118, Math.floor(rect.height));
+    const w = Math.floor(rect.width);
+    const h = Math.floor(rect.height);
     this.width = w;
     this.height = h;
     this.canvas.width = Math.floor(w * dpr);
