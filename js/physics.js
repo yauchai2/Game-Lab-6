@@ -126,9 +126,15 @@
       const n = enemies.length;
       if (n === 0) return;
 
+      const pendingWallSlams = [];
+      const pendingBumperHits = [];
+      const pendingDominoHits = [];
+
       this.hash.clear();
       for (let i = 0; i < n; i++) {
-        const e = this.initBody(enemies[i]);
+        const e = enemies[i];
+        if (!e || e.hp <= 0) continue;
+        this.initBody(e);
         if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
         if (e.wallSlamCd > 0) e.wallSlamCd = Math.max(0, e.wallSlamCd - dt);
         if (e.dominoCd > 0) e.dominoCd = Math.max(0, e.dominoCd - dt);
@@ -202,7 +208,7 @@
         if (wallHit && impactSpeed >= 155 && e.wallSlamCd <= 0) {
           e.wallSlamCd = 0.45;
           if (!e.def?.isBoss) e.stunTimer = Math.max(e.stunTimer, 0.36);
-          if (cb.onWallSlam) cb.onWallSlam(e, impactSpeed, nx, ny);
+          pendingWallSlams.push([e, impactSpeed, nx, ny]);
         }
 
         // Arena Bouncy Mushroom Bumpers
@@ -226,7 +232,7 @@
               bmp.squish = 1.0;
               if (e.wallSlamCd <= 0 && totalSpd >= 115) {
                 e.wallSlamCd = 0.35;
-                if (cb.onBumperHit) cb.onBumperHit(e, bmp, boost);
+                pendingBumperHits.push([e, bmp, boost]);
               }
             }
           }
@@ -238,11 +244,12 @@
       // Enemy-to-Enemy Soft Separation & Domino Knockback Transfer
       for (let i = 0; i < n; i++) {
         const a = enemies[i];
+        if (!a || a.hp <= 0) continue;
         const ra = a.def?.radius || 16;
         const nearby = this.hash.query(a.x, a.y, ra + 44);
         for (let j = 0; j < nearby.length; j++) {
           const b = nearby[j];
-          if (b === a || b._physIdx <= a._physIdx) continue;
+          if (!b || b.hp <= 0 || b === a || b._physIdx <= a._physIdx) continue;
           const rb = b.def?.radius || 16;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
@@ -280,9 +287,26 @@
             if (impact >= 165 && (a.dominoCd <= 0 || b.dominoCd <= 0)) {
               a.dominoCd = 0.4;
               b.dominoCd = 0.4;
-              if (cb.onDominoHit) cb.onDominoHit(a, b, impact);
+              pendingDominoHits.push([a, b, impact]);
             }
           }
+        }
+      }
+
+      // Dispatch deferred collision damage callbacks safely outside physics iteration
+      if (cb.onWallSlam) {
+        for (const [e, spd, nx, ny] of pendingWallSlams) {
+          if (e.hp > 0) cb.onWallSlam(e, spd, nx, ny);
+        }
+      }
+      if (cb.onBumperHit) {
+        for (const [e, bmp, boost] of pendingBumperHits) {
+          if (e.hp > 0) cb.onBumperHit(e, bmp, boost);
+        }
+      }
+      if (cb.onDominoHit) {
+        for (const [a, b, imp] of pendingDominoHits) {
+          if (a.hp > 0 && b.hp > 0) cb.onDominoHit(a, b, imp);
         }
       }
     }
