@@ -138,7 +138,7 @@ class BoardEngine {
 
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.max(280, Math.floor(rect.width * dpr));
     this.canvas.height = Math.max(220, Math.floor(rect.height * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -823,9 +823,10 @@ class BoardEngine {
     return this.boardStats;
   }
 
-  startShopDrag(shopItem, shopIndex, clientX, clientY, bagBody = null) {
+  startShopDrag(shopItem, shopIndex, clientX, clientY, bagBody = null, isTouch = false) {
     const rect = this.canvas.getBoundingClientRect();
-    const mx = clientX - rect.left, my = clientY - rect.top;
+    const yOff = isTouch ? -52 : 0;
+    const mx = clientX - rect.left, my = clientY - rect.top + yOff;
     const isBag = shopItem.category === "bag";
     const isTool = shopItem.category === "tool";
     const tempItem = (isBag || isTool)
@@ -833,10 +834,41 @@ class BoardEngine {
       : this.createItemInstance(shopItem.id, 0, 0);
 
     this.dragging = {
-      item: tempItem, isFromShop: true, shopIndex, bagBody, isBag, isTool, squishVariant: 0,
-      origGx: -1, origGy: -1, origRelCells: null, mouseX: mx, mouseY: my, lastMouseX: mx, lastMouseY: my, vx: 0, vy: 0
+      item: tempItem, isFromShop: true, shopIndex, bagBody, isBag, isTool, isTouch, squishVariant: 0,
+      origGx: -1, origGy: -1, origRelCells: null, mouseX: mx, mouseY: my, rawMouseY: clientY - rect.top,
+      lastMouseX: mx, lastMouseY: my, vx: 0, vy: 0
     };
+    if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(this.dragging);
     SFX.playPickup();
+  }
+
+  // Cycle a placed slime's shape in place (used by double-tap and mobile mini-sheet morph button!)
+  morphSelectedInPlace() {
+    if (this.selectedUid == null || (this.callbacks.isLocked && this.callbacks.isLocked())) return false;
+    const idx = this.items.findIndex(i => i.uid === this.selectedUid);
+    if (idx === -1) return false;
+    const item = this.items[idx];
+    if (!item.def.isSlime || (item.volume || item.relCells.length) < 2) return false;
+    this.items.splice(idx, 1);
+    const fits = this.findValidSquishPlacements(item.volume || item.relCells.length, item.gx, item.gy);
+    let applied = false;
+    if (fits.length > 1) {
+      const curSig = item.relCells.map(([x, y]) => `${x},${y}`).sort().join(";");
+      const curIdx = fits.findIndex(f => f.gx === item.gx && f.gy === item.gy && f.relCells.map(([x, y]) => `${x},${y}`).sort().join(";") === curSig);
+      const nextFit = fits[(curIdx + 1) % fits.length];
+      item.gx = nextFit.gx;
+      item.gy = nextFit.gy;
+      item.relCells = nextFit.relCells;
+      applied = true;
+    }
+    this.items.push(item);
+    this.squishItem(item, 0.8, 1.26);
+    this.evaluateBoard();
+    SFX.playRotate();
+    if (applied && this.callbacks.onTutorialAction) this.callbacks.onTutorialAction("rotate");
+    if (this.callbacks.onSelect) this.callbacks.onSelect(item);
+    if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+    return applied;
   }
 
   rotateActive() {
@@ -888,27 +920,40 @@ class BoardEngine {
     this.canvas.addEventListener("pointerdown", (e) => {
       if (e.button === 2) return;
       const rect = this.canvas.getBoundingClientRect();
+      const isTouch = e.pointerType === "touch";
+      const yOff = isTouch ? -52 : 0;
       const mx = e.clientX - rect.left, my = e.clientY - rect.top;
       this.mouseX = mx; this.mouseY = my;
 
-      if (this.dragging && this.dragging.isFromShop) { this.finishDrop(mx, my); return; }
+      if (this.dragging && this.dragging.isFromShop) { this.finishDrop(mx, my + yOff, e.clientX, e.clientY); return; }
 
       const cx = Math.floor((mx - this.originX) / this.cellSize);
       const cy = Math.floor((my - this.originY) / this.cellSize);
       const hit = this.getItemAtCell(cx, cy);
       if (hit) {
+        const now = performance.now();
+        const isDoubleTap = this._lastTapUid === hit.uid && (now - (this._lastTapTime || 0)) < 320;
+        this._lastTapUid = hit.uid;
+        this._lastTapTime = now;
+
         this.selectedUid = hit.uid;
         if (this.callbacks.onSelect) this.callbacks.onSelect(hit);
         if (this.callbacks.isLocked && this.callbacks.isLocked()) {
           this.squishItem(hit, 1.28, 0.74); SFX.playBoing(0); return;
         }
+        if (isDoubleTap && hit.def.isSlime && (hit.volume || hit.relCells.length) >= 2) {
+          this._lastTapUid = null;
+          this.morphSelectedInPlace();
+          return;
+        }
         this.items = this.items.filter(i => i.uid !== hit.uid);
         this.dragging = {
-          item: hit, isFromShop: false, isBag: false, isTool: false, squishVariant: 0,
+          item: hit, isFromShop: false, isBag: false, isTool: false, isTouch, squishVariant: 0,
           origGx: hit.gx, origGy: hit.gy, origRelCells: hit.relCells.map(p => [...p]),
-          mouseX: mx, mouseY: my, lastMouseX: mx, lastMouseY: my, vx: 0, vy: 0
+          mouseX: mx, mouseY: my + yOff, rawMouseY: my, lastMouseX: mx, lastMouseY: my + yOff, vx: 0, vy: 0
         };
         hit.sx = 0.82; hit.sy = 1.25;
+        if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(this.dragging);
         SFX.playPickup();
       } else {
         this.selectedUid = null;
@@ -922,10 +967,14 @@ class BoardEngine {
       this.mouseX = mx; this.mouseY = my;
 
       if (this.dragging) {
+        const yOff = this.dragging.isTouch ? -52 : 0;
+        const adjY = my + yOff;
         this.dragging.vx = mx - this.dragging.lastMouseX;
-        this.dragging.vy = my - this.dragging.lastMouseY;
-        this.dragging.lastMouseX = mx; this.dragging.lastMouseY = my;
-        this.dragging.mouseX = mx; this.dragging.mouseY = my;
+        this.dragging.vy = adjY - this.dragging.lastMouseY;
+        this.dragging.lastMouseX = mx; this.dragging.lastMouseY = adjY;
+        this.dragging.mouseX = mx; this.dragging.mouseY = adjY;
+        this.dragging.rawMouseY = my;
+        if (this.callbacks.onDragMove) this.callbacks.onDragMove(e.clientX, e.clientY, this.dragging);
         return;
       }
 
@@ -952,9 +1001,10 @@ class BoardEngine {
     window.addEventListener("pointerup", (e) => {
       if (!this.dragging) return;
       const rect = this.canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      const yOff = this.dragging.isTouch ? -52 : 0;
+      const mx = e.clientX - rect.left, my = e.clientY - rect.top + yOff;
       if (this.dragging.isFromShop && !this.dragging.bagBody && (mx < 0 || my < 0 || mx > rect.width || my > rect.height)) return;
-      this.finishDrop(mx, my);
+      this.finishDrop(mx, my, e.clientX, e.clientY);
     });
   }
 
@@ -995,10 +1045,25 @@ class BoardEngine {
     return null;
   }
 
-  finishDrop(mx, my) {
+  finishDrop(mx, my, clientX = null, clientY = null) {
     const d = this.dragging;
     if (!d) return;
     d.mouseX = mx; d.mouseY = my;
+    const clearDrag = () => {
+      this.dragging = null;
+      if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(null);
+    };
+
+    // Check if released directly over Gravity Bag's Coin Sell Chute!
+    if (clientX !== null && clientY !== null && this.callbacks.onDropToSellChute && this.callbacks.onDropToSellChute(d, clientX, clientY)) {
+      if (!d.isFromShop) {
+        this.evaluateBoard();
+        if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+      }
+      clearDrag();
+      return;
+    }
+
     const plan = this.getDragTargetPlacement(d);
 
     if (plan) {
@@ -1006,7 +1071,7 @@ class BoardEngine {
         const cost = d.bagBody ? d.bagBody.price : d.item.def.price;
         if (this.callbacks.onShopPurchase && !this.callbacks.onShopPurchase(d.shopIndex, cost, d.bagBody)) {
           if (d.bagBody && this.callbacks.onCancelGravityDrag) this.callbacks.onCancelGravityDrag(d.bagBody);
-          this.dragging = null; return;
+          clearDrag(); return;
         }
       }
 
@@ -1050,11 +1115,12 @@ class BoardEngine {
         if (this.callbacks.onSelect) this.callbacks.onSelect(d.item);
         if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
       }
-      this.dragging = null;
+      clearDrag();
     } else {
       if (!d.isFromShop) {
         const rect = this.canvas.getBoundingClientRect();
-        if (my > rect.height - 4 && this.callbacks.onDropToGravityBag && !d.item.isHybrid && (!d.item.swallowed || d.item.swallowed.length === 0)) {
+        const dropY = d.rawMouseY !== undefined ? d.rawMouseY : my;
+        if (dropY > rect.height - 4 && this.callbacks.onDropToGravityBag && !d.item.isHybrid && (!d.item.swallowed || d.item.swallowed.length === 0)) {
           this.callbacks.onDropToGravityBag(d.item);
           this.evaluateBoard();
           if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
@@ -1071,7 +1137,7 @@ class BoardEngine {
         }
         SFX.playShiver();
       }
-      this.dragging = null;
+      clearDrag();
     }
   }
 
@@ -1365,8 +1431,21 @@ class BoardEngine {
       ctx.restore();
     }
 
-    // 6. Dragged Piece
-    if (this.dragging) this.drawPiece(ctx, this.dragging.item, true, this.dragging.mouseX, this.dragging.mouseY);
+    // 6. Dragged Piece (+ subtle touch tether line so finger never obscures target!)
+    if (this.dragging) {
+      if (this.dragging.isTouch && this.dragging.rawMouseY !== undefined) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(110, 74, 42, 0.36)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(this.dragging.mouseX, this.dragging.rawMouseY);
+        ctx.lineTo(this.dragging.mouseX, this.dragging.mouseY);
+        ctx.stroke();
+        ctx.restore();
+      }
+      this.drawPiece(ctx, this.dragging.item, true, this.dragging.mouseX, this.dragging.mouseY);
+    }
 
     // 7. Sparkles & Steam
     for (const p of this.particles) {

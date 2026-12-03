@@ -230,6 +230,41 @@
         gravityBag.spawnBody(boardItem.def, true, null, null, true);
         SFX.playDrop(false, false);
       }
+    },
+    onDragStateChange: (dragging) => {
+      const fab = document.getElementById("btn-touch-morph");
+      if (fab) {
+        const show = Boolean(dragging && dragging.item?.def?.isSlime && (dragging.isTouch || window.innerWidth <= 768));
+        fab.classList.toggle("hidden", !show);
+      }
+      if (!dragging && typeof gravityBag !== "undefined") {
+        gravityBag.sellChuteHighlight = false;
+      }
+    },
+    onDragMove: (clientX, clientY) => {
+      if (typeof gravityBag === "undefined" || !gravityBag.canvas) return;
+      const rect = gravityBag.canvas.getBoundingClientRect();
+      const px = clientX - rect.left;
+      const py = clientY - rect.top;
+      const inBounds = px >= 0 && px <= rect.width && py >= 0 && py <= rect.height;
+      gravityBag.sellChuteHighlight = inBounds && gravityBag.isInSellChute(px, py);
+    },
+    onDropToSellChute: (dragObj, clientX, clientY) => {
+      if (typeof gravityBag === "undefined" || !gravityBag.canvas) return false;
+      const rect = gravityBag.canvas.getBoundingClientRect();
+      const px = clientX - rect.left;
+      const py = clientY - rect.top;
+      if (px >= 0 && px <= rect.width && py >= 0 && py <= rect.height && gravityBag.isInSellChute(px, py)) {
+        gravityBag.sellChuteHighlight = false;
+        const def = dragObj.item.def;
+        const refund = Math.max(2, Math.floor((def.price || 4) * 0.55) + ((dragObj.item.swallowed || []).length * 2));
+        state.gold += refund;
+        SFX.playCoin();
+        showWaveBanner(`💰 已回收「${def.name}」獲得 +${refund} 金幣！`, "normal");
+        refreshUI();
+        return true;
+      }
+      return false;
     }
   });
 
@@ -249,14 +284,13 @@
       showWaveBanner(`💰 已回收「${body.def.name}」獲得 +${refund} 金幣！`, "normal");
       refreshUI();
     },
-    onGrab: (body, clientX, clientY) => {
+    onGrab: (body, clientX, clientY, isTouch = false) => {
       if (battle.inBattle) { showWaveBanner("戰鬥中無法更動行囊，請等待本波結束！", "normal"); return; }
       const effPrice = gravityBag.getEffectivePrice(body);
-      if (state.gold < effPrice) { SFX.playShiver(); showWaveBanner(`金幣不足（需要 ${effPrice}💰，可右鍵回收袋內多餘物品）！`, "normal"); return; }
+      if (state.gold < effPrice) { SFX.playShiver(); showWaveBanner(`金幣不足（需要 ${effPrice}💰，可拖進右下 💰回收）！`, "normal"); return; }
       elTooltip.classList.add("hidden");
       gravityBag.removeBody(body.uid);
-      if (window.innerWidth <= 640) setMobileTab("board");
-      board.startShopDrag(body.def, -1, clientX, clientY, body);
+      board.startShopDrag(body.def, -1, clientX, clientY, body, isTouch);
     },
     shouldPulseSwallow: () => getOnboardingCue() === "swallow" && !board.items.some(it => it.def.swallowable)
   });
@@ -463,15 +497,73 @@
     elTooltip.style.top = `${Math.min(window.innerHeight - 150, Math.max(12, cy - 16))}px`;
   }
 
+  const elMiniSheet = document.getElementById("mobile-mini-sheet");
+  const elMiniName = document.getElementById("mini-sheet-name");
+  const elMiniChips = document.getElementById("mini-sheet-chips");
+  const btnMiniMorph = document.getElementById("mini-btn-morph");
+  const btnMiniSpit = document.getElementById("mini-btn-spit");
+  const btnMiniSell = document.getElementById("mini-btn-sell");
+  const btnMiniClose = document.getElementById("mini-btn-close");
+
+  if (btnMiniMorph) btnMiniMorph.addEventListener("click", () => board.morphSelectedInPlace());
+  if (btnMiniSpit) btnMiniSpit.addEventListener("click", () => { if (!battle.inBattle) board.spitSelectedItem(); });
+  if (btnMiniSell) btnMiniSell.addEventListener("click", () => { if (!battle.inBattle) { const g = board.sellSelected(); if (g > 0) { state.gold += g; refreshUI(); } } });
+  if (btnMiniClose) btnMiniClose.addEventListener("click", () => { board.selectedUid = null; updateInspector(null); });
+
+  const btnTouchMorph = document.getElementById("btn-touch-morph");
+  if (btnTouchMorph) {
+    btnTouchMorph.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      board.rotateActive();
+    });
+  }
+
+  const btnMobileMenu = document.getElementById("btn-mobile-menu");
+  const elTopSecondary = document.getElementById("top-secondary-actions");
+  if (btnMobileMenu && elTopSecondary) {
+    btnMobileMenu.addEventListener("click", (e) => {
+      e.stopPropagation();
+      elTopSecondary.classList.toggle("open");
+    });
+    elTopSecondary.addEventListener("click", () => elTopSecondary.classList.remove("open"));
+    document.addEventListener("pointerdown", (e) => {
+      if (!elTopSecondary.contains(e.target) && e.target !== btnMobileMenu) {
+        elTopSecondary.classList.remove("open");
+      }
+    });
+  }
+
   function updateInspector(item) {
     if (!item) {
       if (elInspector) elInspector.innerHTML = "";
       btnSell.disabled = true;
       if (btnSpit) btnSpit.disabled = true;
+      if (elMiniSheet) elMiniSheet.classList.add("hidden");
       return;
     }
     btnSell.disabled = battle.inBattle;
     if (btnSpit) btnSpit.disabled = battle.inBattle || !(item.swallowed && item.swallowed.length > 0);
+
+    // Compact Tap Mini-Sheet for Mobile / Touch Viewports (replaces hover tooltip!)
+    if (elMiniSheet && window.innerWidth <= 768) {
+      const c = item.computed;
+      elMiniName.textContent = item.evolvedName ? `${item.evolvedIcon || "👑"} ${item.evolvedName}` : item.def.name;
+      const chips = [];
+      if (c && item.def.isSlime) {
+        chips.push(`${c.shapeGlyph || "●"} ${c.shapeLabel || ""}`);
+        if (item.def.category === "active") chips.push(`⚔ ${c.finalDamage}`);
+        chips.push(`⚡${item.pressure}%`);
+        if (item.lastWaveDmgShare > 0) chips.push(`${board.mvpUid === item.uid ? "👑" : "📊"}${item.lastWaveDmgShare}%`);
+      } else {
+        chips.push(item.def.swallowable ? "🫧 可吞噬" : "道具");
+      }
+      elMiniChips.innerHTML = chips.map(t => `<span>${t}</span>`).join("");
+      if (btnMiniMorph) btnMiniMorph.classList.toggle("hidden", battle.inBattle || !item.def.isSlime || (item.volume || item.relCells.length) < 2);
+      if (btnMiniSpit) btnMiniSpit.classList.toggle("hidden", battle.inBattle || !(item.swallowed && item.swallowed.length > 0));
+      if (btnMiniSell) btnMiniSell.classList.toggle("hidden", battle.inBattle);
+      elMiniSheet.classList.remove("hidden");
+    }
   }
 
   // === Wave Milestone 3-Choose-1 Reward Modal ===
@@ -650,7 +742,17 @@
     bannerTimer = setTimeout(() => elWaveBanner.classList.add("hidden"), 3400);
   }
 
+  let _lastMobileBattleFlag = false;
   function refreshUI() {
+    const appEl = document.getElementById("app");
+    if (appEl) {
+      appEl.classList.toggle("in-battle", Boolean(battle.inBattle));
+      if (Boolean(battle.inBattle) !== _lastMobileBattleFlag) {
+        _lastMobileBattleFlag = Boolean(battle.inBattle);
+        if (battle.inBattle && elMiniSheet) elMiniSheet.classList.add("hidden");
+        setTimeout(() => { board.resize(); battle.resize(); gravityBag.resize(); }, 300);
+      }
+    }
     const mode = getActiveMode();
     const waveDef = GAME_DATA.WAVES[state.waveIndex] || GAME_DATA.WAVES[GAME_DATA.WAVES.length - 1];
     const hero = getActiveHero(), core = getActiveCore();

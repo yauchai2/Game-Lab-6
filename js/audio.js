@@ -25,6 +25,13 @@ class SoundEngine {
     return this.ctx;
   }
 
+  vibrate(pattern = 10) {
+    if (this.muted) return;
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      try { navigator.vibrate(pattern); } catch {}
+    }
+  }
+
   toggleMute() {
     this.muted = !this.muted;
     if (this.muted) this.stopBgmLoop();
@@ -127,6 +134,7 @@ class SoundEngine {
   }
 
   playPickup() {
+    this.vibrate(8);
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -367,6 +375,7 @@ class SoundEngine {
 
   // v4.0 High-Pressure Pop & Deflate: bubbly pop + playful balloon deflate whoosh
   playPopDeflate() {
+    this.vibrate([16, 22, 18]);
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;

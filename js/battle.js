@@ -136,7 +136,7 @@ class BattleEngine {
 
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.width = Math.max(300, Math.floor(rect.width));
     this.height = Math.max(220, Math.floor(rect.height));
     this.canvas.width = Math.floor(this.width * dpr);
