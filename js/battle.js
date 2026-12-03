@@ -16,6 +16,7 @@ class BattleEngine {
     this.speedMult = 1;
     this.inBattle = false;
     this.paused = false;
+    this.godMode = false;
     this.debugOverlay = false;
     this.fps = 60;
     this.agilityMult = 1.0;
@@ -383,6 +384,17 @@ class BattleEngine {
       }
     }
     SFX.playSynthesize();
+  }
+
+  spawnDebugEnemy(kind) {
+    const def = GAME_DATA.ENEMIES[kind];
+    if (!def) return false;
+    const b = this.getArenaBounds();
+    const x = Math.max(b.minX + 40, b.maxX - Math.max(36, def.radius * 0.9));
+    const y = b.minY + (b.maxY - b.minY) * (0.32 + Math.random() * 0.36);
+    this.spawnEnemyFromEntry({ kind, x, y, edgeX: this.width - 14, edgeY: y });
+    this.waveTotalEnemies = Math.max(this.waveTotalEnemies || 0, this.enemies.length + this.spawnQueue.length);
+    return true;
   }
 
   clearAllEnemies() {
@@ -2058,6 +2070,7 @@ class BattleEngine {
 
   damageCompanion(comp, dmg) {
     if (comp.dead) return;
+    if (this.godMode) { comp.hitFlash = 0.5; return; }
     const taken = (comp.item && comp.item.deflateTimer > 0) ? Math.round(dmg * 1.25) : dmg;
     comp.hp = Math.max(0, comp.hp - taken);
     comp.hitFlash = 1.0;
@@ -2076,6 +2089,7 @@ class BattleEngine {
 
   damageBase(dmg) {
     if (!this.base.active) return;
+    if (this.godMode) { this.base.hitFlash = 0.5; return; }
     this.base.hp = Math.max(0, this.base.hp - dmg);
     this.base.hitFlash = 1.0;
     this.floatingNums.push({ x: this.base.x, y: this.base.y - 42, text: `基地 -${dmg}`, color: "#ff6b57", scale: 1.1, life: 0.8 });
@@ -2084,6 +2098,7 @@ class BattleEngine {
 
   damageHero(dmg) {
     this.hero.hitFlash = 1.0;
+    if (this.godMode) return;
     let rem = dmg;
     if (this.hero.shield > 0) { const abs = Math.min(this.hero.shield, rem); this.hero.shield -= abs; rem -= abs; }
     if (rem > 0) {
@@ -2554,10 +2569,10 @@ class BattleEngine {
       }
       ctx.restore();
 
-      ctx.fillStyle = "rgba(25, 18, 12, 0.78)"; this.roundRect(ctx, w - 186, 12, 174, 44, 8); ctx.fill();
+      ctx.fillStyle = "rgba(25, 18, 12, 0.78)"; this.roundRect(ctx, w - 186, 56, 174, 42, 8); ctx.fill();
       ctx.fillStyle = "#9ef590"; ctx.font = "11px monospace"; ctx.textAlign = "left";
-      ctx.fillText(`FPS: ${Math.round(this.fps)} | SPD: ${this.speedMult}x`, w - 176, 29);
-      ctx.fillText(`AWK: ${Math.round(this.hero.awakening)}% | E: ${this.enemies.length}`, w - 176, 46);
+      ctx.fillText(`FPS: ${Math.round(this.fps)} | SPD: ${this.speedMult}x`, w - 176, 72);
+      ctx.fillText(`AWK: ${Math.round(this.hero.awakening)}% | E: ${this.enemies.length}`, w - 176, 89);
     }
     ctx.restore();
   }
