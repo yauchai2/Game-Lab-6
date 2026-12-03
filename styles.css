@@ -2565,3 +2565,28 @@ html, body {
   border-color: #4cc9f0;
   animation: onboardingHalo 1.5s ease-in-out infinite;
 }
+
+/* === v4.3 Gravity Physics Satchel === */
+.gravity-bag-wrap {
+  flex: 1;
+  position: relative;
+  min-height: 124px;
+  border-radius: 12px;
+  border: 2px solid #b89162;
+  background: #e5d2b3;
+  box-shadow: inset 0 4px 12px rgba(68, 49, 35, 0.18);
+  overflow: hidden;
+  touch-action: none;
+}
+
+#gravity-bag-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (max-width: 640px) {
+  .gravity-bag-wrap {
+    min-height: 185px;
+  }
+}

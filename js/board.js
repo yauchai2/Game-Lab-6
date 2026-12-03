@@ -104,6 +104,8 @@ class BoardEngine {
     if (pair === "fire+frost") return { kind: "steam", mixColor: "#e8f4ff", icon: "💨" };
     if (pair === "frost+volt") return { kind: "superconduct", mixColor: "#78ffe0", icon: "⚡" };
     if (pair === "fire+leaf") return { kind: "caramel", mixColor: "#ffbe6b", icon: "🍯" };
+    if (pair === "fire+volt") return { kind: "plasma", mixColor: "#ff8c42", icon: "💥" };
+    if (pair === "leaf+volt") return { kind: "overgrowth", mixColor: "#b8ff6b", icon: "🌿" };
     if (elA === "arcane" || elB === "arcane" || elA === "wind" || elB === "wind") {
       return { kind: "prism", mixColor: "#f2b8ff", icon: "🌈" };
     }
@@ -801,7 +803,7 @@ class BoardEngine {
     return this.boardStats;
   }
 
-  startShopDrag(shopItem, shopIndex, clientX, clientY) {
+  startShopDrag(shopItem, shopIndex, clientX, clientY, bagBody = null) {
     const rect = this.canvas.getBoundingClientRect();
     const mx = clientX - rect.left, my = clientY - rect.top;
     const isBag = shopItem.category === "bag";
@@ -811,7 +813,7 @@ class BoardEngine {
       : this.createItemInstance(shopItem.id, 0, 0);
 
     this.dragging = {
-      item: tempItem, isFromShop: true, shopIndex, isBag, isTool, squishVariant: 0,
+      item: tempItem, isFromShop: true, shopIndex, bagBody, isBag, isTool, squishVariant: 0,
       origGx: -1, origGy: -1, origRelCells: null, mouseX: mx, mouseY: my, lastMouseX: mx, lastMouseY: my, vx: 0, vy: 0
     };
     SFX.playPickup();
@@ -931,7 +933,7 @@ class BoardEngine {
       if (!this.dragging) return;
       const rect = this.canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-      if (this.dragging.isFromShop && (mx < 0 || my < 0 || mx > rect.width || my > rect.height)) return;
+      if (this.dragging.isFromShop && !this.dragging.bagBody && (mx < 0 || my < 0 || mx > rect.width || my > rect.height)) return;
       this.finishDrop(mx, my);
     });
   }
@@ -981,7 +983,9 @@ class BoardEngine {
 
     if (plan) {
       if (d.isFromShop) {
-        if (this.callbacks.onShopPurchase && !this.callbacks.onShopPurchase(d.shopIndex, d.item.def.price)) {
+        const cost = d.bagBody ? d.bagBody.price : d.item.def.price;
+        if (this.callbacks.onShopPurchase && !this.callbacks.onShopPurchase(d.shopIndex, cost, d.bagBody)) {
+          if (d.bagBody && this.callbacks.onCancelGravityDrag) this.callbacks.onCancelGravityDrag(d.bagBody);
           this.dragging = null; return;
         }
       }
@@ -1029,12 +1033,22 @@ class BoardEngine {
       this.dragging = null;
     } else {
       if (!d.isFromShop) {
-        d.item.gx = d.origGx; d.item.gy = d.origGy; d.item.relCells = d.origRelCells;
-        this.squishItem(d.item, 1.2, 0.82);
-        this.items.push(d.item);
-        this.evaluateBoard();
-        SFX.playDrop(false, false);
+        const rect = this.canvas.getBoundingClientRect();
+        if (my > rect.height - 4 && this.callbacks.onDropToGravityBag && !d.item.isHybrid && (!d.item.swallowed || d.item.swallowed.length === 0)) {
+          this.callbacks.onDropToGravityBag(d.item);
+          this.evaluateBoard();
+          if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+        } else {
+          d.item.gx = d.origGx; d.item.gy = d.origGy; d.item.relCells = d.origRelCells;
+          this.squishItem(d.item, 1.2, 0.82);
+          this.items.push(d.item);
+          this.evaluateBoard();
+          SFX.playDrop(false, false);
+        }
       } else {
+        if (d.bagBody && this.callbacks.onCancelGravityDrag) {
+          this.callbacks.onCancelGravityDrag(d.bagBody);
+        }
         SFX.playShiver();
       }
       this.dragging = null;

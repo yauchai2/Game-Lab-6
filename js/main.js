@@ -170,6 +170,7 @@
     if (tabBoard) tabBoard.classList.toggle("active", which === "board");
     if (tabShop) tabShop.classList.toggle("active", which === "shop");
     if (which === "board") setTimeout(() => board.resize(), 30);
+    if (which === "shop" && typeof gravityBag !== "undefined") setTimeout(() => gravityBag.resize(), 30);
   }
 
   const board = new BoardEngine(document.getElementById("board-canvas"), {
@@ -202,18 +203,46 @@
       if (!item) { elTooltip.classList.add("hidden"); return; }
       showTooltip(item.def, item, cx, cy);
     },
-    onShopPurchase: (shopIndex, price) => {
+    onShopPurchase: (shopIndex, price, bagBody) => {
       if (state.gold < price) { SFX.playShiver(); return false; }
       state.gold -= price;
-      if (state.shopSlots[shopIndex]) {
+      if (!bagBody && state.shopSlots[shopIndex]) {
         state.shopSlots[shopIndex].sold = true;
         state.shopSlots[shopIndex].locked = false;
       }
-      SFX.playCoin();
+      if (price > 0) SFX.playCoin();
       renderShop(false);
       refreshUI();
       return true;
+    },
+    onCancelGravityDrag: (bagBody) => {
+      if (typeof gravityBag !== "undefined" && bagBody && bagBody.def) {
+        gravityBag.spawnBody(bagBody.def, bagBody.free);
+      }
+    },
+    onDropToGravityBag: (boardItem) => {
+      if (typeof gravityBag !== "undefined" && boardItem && boardItem.def) {
+        gravityBag.spawnBody(boardItem.def, true);
+        SFX.playDrop(false, false);
+      }
     }
+  });
+
+  const elGravityBagWrap = document.getElementById("gravity-bag-wrap");
+  const gravityBag = new GravityBagEngine(document.getElementById("gravity-bag-canvas"), {
+    onHover: (body, cx, cy) => {
+      if (!body) { elTooltip.classList.add("hidden"); return; }
+      showTooltip(body.def, null, cx, cy);
+    },
+    onGrab: (body, clientX, clientY) => {
+      if (battle.inBattle) { showWaveBanner("戰鬥中無法更動行囊，請等待本波結束！", "normal"); return; }
+      if (state.gold < body.price) { SFX.playShiver(); showWaveBanner("金幣不足！", "normal"); return; }
+      elTooltip.classList.add("hidden");
+      gravityBag.removeBody(body.uid);
+      if (window.innerWidth <= 640) setMobileTab("board");
+      board.startShopDrag(body.def, -1, clientX, clientY, body);
+    },
+    shouldPulseSwallow: () => getOnboardingCue() === "swallow" && !board.items.some(it => it.def.swallowable)
   });
 
   const battle = new BattleEngine(document.getElementById("battle-canvas"), board, {
@@ -251,7 +280,8 @@
     battle.resetHeroForRun(100 + meta.heroHp, meta.agilityMult, mode.id, diff);
     battle.syncCompanionsFromBoard();
 
-    rollShop(true, true, false);
+    gravityBag.clear();
+    rollShop(true, true, false, 3, true);
     state.tutorialStep = state.save.tutorialDone ? 3 : 0;
     renderTutorialBubble();
     modalStart.classList.add("hidden");
@@ -271,26 +301,29 @@
     return 2 + state.rerollCountThisWave;
   }
 
-  function rollShop(ignoreLocks = false, animate = true, guaranteeRare = false) {
+  function rollShop(ignoreLocks = false, animate = true, guaranteeRare = false, dropCount = 3, isFreeDrop = true) {
     const core = getActiveCore();
     const rareChance = getRareChance();
 
     if (state.shopMode === "bags") {
+      if (elGravityBagWrap) elGravityBagWrap.classList.add("hidden");
+      elShopTray.classList.remove("hidden");
       state.shopSlots = GAME_DATA.CONTAINERS.map(def => ({ def, sold: false, locked: false }));
       renderShop(animate);
       return;
     }
 
+    if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
+    elShopTray.classList.add("hidden");
+
     const pool = Object.values(GAME_DATA.ITEMS).filter(it => isCardUnlocked(it));
     const rarePool = pool.filter(it => it.rarity === "rare" || it.isMorphGem || it.category === "tool");
-    const nextSlots = [];
+    const drops = [];
     let pityApplied = false;
-    for (let i = 0; i < 4; i++) {
-      const prev = state.shopSlots[i];
-      if (!ignoreLocks && prev && prev.locked && !prev.sold) { nextSlots.push(prev); continue; }
+    for (let i = 0; i < dropCount; i++) {
       if (guaranteeRare && !pityApplied && rarePool.length > 0) {
         const chosen = rarePool[Math.floor(Math.random() * rarePool.length)];
-        nextSlots.push({ def: chosen, sold: false, locked: false });
+        drops.push({ def: chosen, free: isFreeDrop });
         pityApplied = true;
         continue;
       }
@@ -306,10 +339,10 @@
       const totalW = weighted.reduce((s, x) => s + x.w, 0);
       let r = Math.random() * totalW, chosen = weighted[0].it;
       for (const entry of weighted) { r -= entry.w; if (r <= 0) { chosen = entry.it; break; } }
-      nextSlots.push({ def: chosen, sold: false, locked: false });
+      drops.push({ def: chosen, free: isFreeDrop });
     }
-    state.shopSlots = nextSlots;
-    renderShop(animate);
+    gravityBag.dropItems(drops);
+    renderShop(false);
   }
 
   function renderShop(animate = false) {
@@ -365,8 +398,8 @@
     });
 
     const cost = getRerollCost();
-    btnReroll.textContent = `🎲 ${cost === 0 ? "免費" : `${cost}💰`}`;
-    btnBuyBag.textContent = state.shopMode === "bags" ? "🎰 返回" : "🎒 擴張";
+    btnReroll.textContent = `🎲 ${cost === 0 ? "免費空投" : `空投 ${cost}💰`}`;
+    btnBuyBag.textContent = state.shopMode === "bags" ? "🧺 返回" : "🎒 擴張";
   }
 
   function renderMiniPolyominoSVG(def) {
@@ -450,16 +483,13 @@
         <button type="button" class="btn btn-primary btn-mini" style="width:100%">免費領取</button>
       `;
       card.addEventListener("click", () => {
-        const placed = board.tryAutoPlace(def.id);
         modalMilestone.classList.add("hidden");
-        if (placed) {
-          SFX.playSynthesize();
-          showWaveBanner(`🎁 已領取「${def.name}」放入行囊！`, "normal");
-        } else {
-          state.gold += 6;
-          SFX.playCoin();
-          showWaveBanner(`行囊空間不足，「${def.name}」已自動折換為 +6 金幣！`, "normal");
-        }
+        state.shopMode = "items";
+        if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
+        elShopTray.classList.add("hidden");
+        gravityBag.dropItems([{ def, free: true }]);
+        SFX.playSynthesize();
+        showWaveBanner(`🎁 「${def.name}」已跌入重力背包！`, "normal");
         refreshUI();
       });
       wrap.appendChild(card);
@@ -1064,11 +1094,23 @@
       state.pityCounter = 0;
       showWaveBanner("✨ 抽獎 3 次保底觸發！本輪必出稀有史萊姆或質變寶石！", "trial");
     }
-    rollShop(false, true, hitPity);
+    rollShop(false, true, hitPity, 2, true);
     refreshUI();
   });
 
-  btnBuyBag.addEventListener("click", () => { if (!battle.inBattle) { state.shopMode = state.shopMode === "bags" ? "items" : "bags"; SFX.playRotate(); rollShop(false, false); } });
+  btnBuyBag.addEventListener("click", () => {
+    if (!battle.inBattle) {
+      state.shopMode = state.shopMode === "bags" ? "items" : "bags";
+      SFX.playRotate();
+      if (state.shopMode === "bags") rollShop(false, false);
+      else {
+        if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
+        elShopTray.classList.add("hidden");
+        gravityBag.resize();
+        renderShop(false);
+      }
+    }
+  });
   btnSpeed.addEventListener("click", () => { battle.speedMult = battle.speedMult === 1 ? 2 : battle.speedMult === 2 ? 4 : 1; btnSpeed.textContent = `${battle.speedMult}x`; SFX.playRotate(); });
   btnMute.addEventListener("click", () => { btnMute.textContent = SFX.toggleMute() ? "🔇" : "🔊"; });
   const btnBgm = document.getElementById("btn-bgm");
@@ -1136,7 +1178,7 @@
     spendGold: (amt) => { state.gold = Math.max(0, state.gold - amt); },
     getFreeRerolls: () => state.freeRerollsLeft,
     getWaveIndex: () => state.waveIndex,
-    getShopSlots: () => state.shopSlots,
+    getShopSlots: () => gravityBag.bodies.map(b => ({ def: { ...b.def, price: b.price }, sold: false, bagUid: b.uid })),
     getSpeedMult: () => battle.speedMult,
     isModalOpen: (w) => w === "start" ? !modalStart.classList.contains("hidden") : w === "gameover" ? !modalGameOver.classList.contains("hidden") : false,
     selectHero: (id) => { state.selectedHeroId = id; renderHeroChoices(); },
@@ -1156,22 +1198,24 @@
     startNewRun,
     openStartModal: () => { modalGameOver.classList.add("hidden"); openAltarModal(); },
     feedShopItemToSlime: (slotIdx, slimeUid) => {
-      const slot = state.shopSlots[slotIdx];
+      const body = gravityBag.bodies[slotIdx];
       const slime = board.items.find(i => i.uid === slimeUid);
-      if (!slot || slot.sold || !slime || state.gold < slot.def.price || !board.canSwallow(slime, slot.def)) return false;
-      state.gold -= slot.def.price; slot.sold = true; slot.locked = false;
-      slime.swallowed.push(slot.def.id);
+      if (!body || !slime || state.gold < body.price || !board.canSwallow(slime, body.def)) return false;
+      state.gold -= body.price;
+      gravityBag.removeBody(body.uid);
+      slime.swallowed.push(body.def.id);
       board.squishItem(slime, 1.35, 0.7);
       board.evaluateBoard(); SFX.playSwallow();
       battle.syncCompanionsFromBoard(); renderShop(false); refreshUI();
       return true;
     },
     buyShopItemWithCells: (slotIdx, gx, gy, relCells) => {
-      const slot = state.shopSlots[slotIdx];
-      if (!slot || slot.sold || state.gold < slot.def.price) return false;
+      const body = gravityBag.bodies[slotIdx];
+      if (!body || state.gold < body.price) return false;
       if (!board.canPlaceCells(gx, gy, relCells)) return false;
-      state.gold -= slot.def.price; slot.sold = true; slot.locked = false;
-      const inst = board.createItemInstance(slot.def.id, gx, gy, relCells);
+      state.gold -= body.price;
+      gravityBag.removeBody(body.uid);
+      const inst = board.createItemInstance(body.def.id, gx, gy, relCells);
       board.squishItem(inst, 1.32, 0.7);
       board.items.push(inst);
       board.evaluateBoard(); SFX.playDrop(inst.pressure >= 35, false);
@@ -1256,7 +1300,7 @@
     }
   });
 
-  window.addEventListener("resize", () => { board.resize(); battle.resize(); });
+  window.addEventListener("resize", () => { board.resize(); battle.resize(); gravityBag.resize(); });
 
   let lastTs = performance.now();
   function loop(ts) {
@@ -1264,8 +1308,10 @@
     lastTs = ts;
     bot.update(dt);
     board.update(dt);
+    gravityBag.update(dt);
     battle.update(dt);
     board.render();
+    gravityBag.render();
     battle.render();
 
     if (battle.inBattle) {

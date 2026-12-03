@@ -74,7 +74,7 @@
 
           <div id="mobile-pane-tabs" class="mobile-pane-tabs">
             <button id="tab-board" class="mobile-tab active">🎒 行囊</button>
-            <button id="tab-shop" class="mobile-tab">🎰 商店</button>
+            <button id="tab-shop" class="mobile-tab">🧺 重力袋</button>
           </div>
 
           <div id="board-canvas-wrap" class="board-canvas-wrap">
@@ -88,15 +88,18 @@
           <div id="shop-section" class="shop-section">
             <div class="shop-header">
               <div class="shop-title-row">
-                <h3>🎰</h3>
-                <span id="pity-badge" class="pity-badge" title="每重抽 3 次必出稀有">○○○</span>
+                <h3 title="每回合獲得的史萊姆與道具會自動跌入重力背包">🧺</h3>
+                <span id="pity-badge" class="pity-badge" title="每空投 3 次必出稀有">○○○</span>
               </div>
               <div class="shop-actions">
-                <button id="btn-reroll" class="btn btn-warm btn-mini">🎲 2💰</button>
+                <button id="btn-reroll" class="btn btn-warm btn-mini">🎲 空投</button>
                 <button id="btn-buy-bag" class="btn btn-soft btn-mini" title="切換顯示擴張容器">🎒 擴張</button>
               </div>
             </div>
-            <div id="shop-tray" class="shop-tray"></div>
+            <div id="gravity-bag-wrap" class="gravity-bag-wrap">
+              <canvas id="gravity-bag-canvas"></canvas>
+            </div>
+            <div id="shop-tray" class="shop-tray hidden"></div>
           </div>
         </div>
       </section>
@@ -335,6 +338,7 @@
   <script src="js/board.js"></script>
   <script src="js/battle.js"></script>
   <script src="js/codex.js"></script>
+  <script src="js/gravity_bag.js"></script>
   <script src="js/debug_ai.js"></script>
   <script src="js/main.js"></script>
 </body>
