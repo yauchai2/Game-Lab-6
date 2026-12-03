@@ -1,7 +1,7 @@
-// Soft-Body Slime Physics Backpack Engine v3.0
-// Squish-to-Fit, Shape-to-Skill Morphing, Pressure & Steam, Controlled Jiggle-Impulse Resonance,
-// Transformative Morph Support Gems, Empty-Space Archetype, Live Synthesis Bar,
-// Transparent Swallowing, Surgery Tools, Card Levels, Hero Equipment & Fallen Slime Visuals
+// Soft-Body Slime Physics Backpack Engine v4.0 — Diegetic Storybook Minimalist Edition
+// Idea A (Physical-Intuition Squish), Idea B (Watercolor Color-Bleed Adjacency),
+// Idea C (Omnidirectional Jelly Ripple Resonance), Pop & Deflate High-Pressure Animation,
+// Juice-Level Charge Fill, Swaying Mint Empty-Space Grass & Zero-Text Drag Glyphs!
 
 class BoardEngine {
   constructor(canvas, callbacks) {
@@ -27,14 +27,14 @@ class BoardEngine {
 
     this.impulseQueue = [];
     this.waveRings = [];
-    this.synergyLinks = [];
+    this.colorBleedSeams = []; // { x1, y1, x2, y2, colorA, colorB, mixColor, kind }
     this.emptyHighlightCells = [];
     this.availableRecipes = [];
     this.particles = [];
     this.time = 0;
     this.debugGridInfo = false;
 
-    this.RECOIL_DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    this.ORTHO_DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
     this.POLY_TEMPLATES = this.buildPolyominoTemplates();
 
     this.initGrid(0);
@@ -82,31 +82,32 @@ class BoardEngine {
     };
   }
 
+  // Idea A: Physical-Intuition Squish (Stretch = Piercing Long-Range, Round Block = Big AoE/HP, Small = Rapid Fire)
   classifyShape(cells) {
     const v = cells.length;
-    if (v <= 1) return { type: "orb", label: "圓珠態", skillLabel: "高頻靈巧", shapePressure: 0 };
+    if (v <= 1) return { type: "orb", glyph: "•••", label: "細粒快打", shapePressure: 0 };
     const xs = cells.map(p => p[0]);
     const ys = cells.map(p => p[1]);
     const w = Math.max(...xs) - Math.min(...xs) + 1;
     const h = Math.max(...ys) - Math.min(...ys) + 1;
 
-    if (v === 2) return { type: "capsule", label: "膠囊態", skillLabel: "快速連射", shapePressure: 18 };
-    if (w === 1 || h === 1) return { type: "beam", label: "高壓長條", skillLabel: "穿透光柱 (+35%傷)", shapePressure: 55 };
-    if (v === 4 && w === 2 && h === 2) return { type: "block", label: "放鬆方塊", skillLabel: "標準大範圍 AoE", shapePressure: 0 };
-    if (v === 3) return { type: "homing", label: "彎折 L 型", skillLabel: "轉彎追蹤彈", shapePressure: 38 };
+    if (v === 2) return { type: "capsule", glyph: "••", label: "雙格連射", shapePressure: 15 };
+    if (w === 1 || h === 1) return { type: "beam", glyph: "⟿", label: "拉長穿透", shapePressure: 52 };
+    if (v === 4 && w === 2 && h === 2) return { type: "block", glyph: "◎", label: "圓厚巨爆", shapePressure: 0 };
+    return { type: "bent", glyph: "✦", label: "高壓曲擠", shapePressure: 48 };
+  }
 
-    const degs = cells.map(([cx, cy]) => cells.filter(([ox, oy]) => Math.abs(cx - ox) + Math.abs(cy - oy) === 1).length);
-    if (Math.max(...degs) >= 3) return { type: "overload", label: "極限 T 型", skillLabel: "360° 過載爆漿", shapePressure: 75 };
-
-    const rowCounts = new Map(), colCounts = new Map();
-    for (const [cx, cy] of cells) {
-      rowCounts.set(cy, (rowCounts.get(cy) || 0) + 1);
-      colCounts.set(cx, (colCounts.get(cx) || 0) + 1);
+  // Idea B: Watercolor Color-Bleed Reaction between two touching different-element slimes
+  getColorBleedReaction(elA, elB) {
+    if (!elA || !elB || elA === elB) return null;
+    const pair = [elA, elB].sort().join("+");
+    if (pair === "fire+frost") return { kind: "steam", mixColor: "#e8f4ff", icon: "💨" };
+    if (pair === "frost+volt") return { kind: "superconduct", mixColor: "#78ffe0", icon: "⚡" };
+    if (pair === "fire+leaf") return { kind: "caramel", mixColor: "#ffbe6b", icon: "🍯" };
+    if (elA === "arcane" || elB === "arcane" || elA === "wind" || elB === "wind") {
+      return { kind: "prism", mixColor: "#f2b8ff", icon: "🌈" };
     }
-    if (Math.max(...rowCounts.values(), ...colCounts.values()) >= 3) {
-      return { type: "homing", label: "彎折 L 型", skillLabel: "轉彎追蹤彈", shapePressure: 42 };
-    }
-    return { type: "overload", label: "扭曲 Z 型", skillLabel: "360° 過載爆漿", shapePressure: 75 };
+    return { kind: "blend", mixColor: "#fff2a8", icon: "✨" };
   }
 
   initGrid(extraSlots = 0) {
@@ -127,6 +128,7 @@ class BoardEngine {
     this.items = [];
     this.impulseQueue = [];
     this.waveRings = [];
+    this.colorBleedSeams = [];
     this.selectedUid = null;
     this.dragging = null;
     this.evaluateBoard();
@@ -140,7 +142,7 @@ class BoardEngine {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const w = rect.width, h = rect.height;
-    this.cellSize = Math.floor(Math.min((w - 24) / this.cols, (h - 24) / this.rows));
+    this.cellSize = Math.floor(Math.min((w - 20) / this.cols, (h - 20) / this.rows));
     this.originX = Math.floor((w - this.cellSize * this.cols) / 2);
     this.originY = Math.floor((h - this.cellSize * this.rows) / 2);
   }
@@ -159,7 +161,6 @@ class BoardEngine {
       gy,
       relCells,
       volume,
-      recoilIdx: options.recoilIdx ?? 0,
       secondColor: options.secondColor || null,
       secondElement: options.secondElement || null,
       isHybrid: Boolean(options.isHybrid),
@@ -177,10 +178,12 @@ class BoardEngine {
       charge: 0,
       castCount: 0,
       bubbleCharge: 0,
+      deflateTimer: 0, // Pop & Deflate 2.0s side-effect animation after 100% high-pressure burst!
       isFallen: false,
       shapeInfo: this.classifyShape(relCells),
       pressure: 0,
       effectiveRigidity: def.baseRigidity || "jelly",
+      bleedKinds: [],
       mood: "neutral",
       moodReasons: [],
       computed: null,
@@ -205,8 +208,7 @@ class BoardEngine {
 
   canSwallow(slime, hardDef) {
     if (!slime || !slime.def.isSlime || !hardDef.swallowable) return false;
-    const maxS = this.getMaxStomach(slime);
-    return slime.swallowed.length + (hardDef.volume || 1) <= maxS;
+    return slime.swallowed.length + (hardDef.volume || 1) <= this.getMaxStomach(slime);
   }
 
   getItemAtCell(cx, cy, ignoreUid = null) {
@@ -255,7 +257,7 @@ class BoardEngine {
       const cx = gx + dx, cy = gy + dy;
       if (cx < 0 || cx >= this.cols || cy < 0 || cy >= this.rows) return false;
       if (this.grid[cy][cx].unlocked) return false;
-      for (const [ox, oy] of this.RECOIL_DIRS) {
+      for (const [ox, oy] of this.ORTHO_DIRS) {
         const nx = cx + ox, ny = cy + oy;
         if (nx >= 0 && nx < this.cols && ny >= 0 && ny < this.rows && this.grid[ny][nx].unlocked) touchesUnlocked = true;
       }
@@ -277,7 +279,7 @@ class BoardEngine {
       outer: for (let r = 0; r < this.rows; r++) {
         for (let c = 0; c < this.cols; c++) {
           if (this.grid[r][c].unlocked) continue;
-          if (this.RECOIL_DIRS.some(([ox, oy]) => this.grid[r + oy]?.[c + ox]?.unlocked)) {
+          if (this.ORTHO_DIRS.some(([ox, oy]) => this.grid[r + oy]?.[c + ox]?.unlocked)) {
             this.grid[r][c].unlocked = true;
             this.grid[r][c].bagType = bagDef.bagType;
             break outer;
@@ -335,27 +337,21 @@ class BoardEngine {
     const groupB = rest;
     if (groupA.length === 0 || groupB.length === 0) return false;
 
-    const toInst = (pts, recoilIdx, swallowed) => {
+    const toInst = (pts, swallowed) => {
       const mx = Math.min(...pts.map(p => p[0]));
       const my = Math.min(...pts.map(p => p[1]));
       const rel = pts.map(([x, y]) => [x - mx, y - my]);
       return this.createItemInstance(target.defId, mx, my, rel, {
-        volume: pts.length,
-        recoilIdx,
-        secondColor: target.secondColor,
-        secondElement: target.secondElement,
-        isHybrid: target.isHybrid,
-        evolvedRecipeId: target.evolvedRecipeId,
-        evolvedName: target.evolvedName,
-        evolvedIcon: target.evolvedIcon,
-        swallowed
+        volume: pts.length, secondColor: target.secondColor, secondElement: target.secondElement,
+        isHybrid: target.isHybrid, evolvedRecipeId: target.evolvedRecipeId,
+        evolvedName: target.evolvedName, evolvedIcon: target.evolvedIcon, swallowed
       });
     };
 
     const center = this.getItemCenterPx(target);
     this.items = this.items.filter(i => i.uid !== target.uid);
-    const s1 = toInst(groupA, target.recoilIdx, target.swallowed.slice(0, Math.floor(halfA / 2)));
-    const s2 = toInst(groupB, (target.recoilIdx + 2) % 4, []);
+    const s1 = toInst(groupA, target.swallowed.slice(0, Math.floor(halfA / 2)));
+    const s2 = toInst(groupB, []);
     this.items.push(s1, s2);
     this.spawnSparkles(center.x, center.y, "#ffffff", 18);
     SFX.playSlice();
@@ -404,7 +400,6 @@ class BoardEngine {
     this.items = this.items.filter(i => i.uid !== target.uid && i.uid !== partner.uid);
     const hybrid = this.createItemInstance(baseDefId, mx, my, rel, {
       volume: vol,
-      recoilIdx: target.recoilIdx,
       secondColor: recipe ? recipe.secondColor : other.def.color,
       secondElement: other.def.element,
       isHybrid: true,
@@ -468,7 +463,7 @@ class BoardEngine {
   getAdjacentItems(item) {
     const out = new Set();
     for (const [dx, dy] of item.relCells) {
-      for (const [ox, oy] of this.RECOIL_DIRS) {
+      for (const [ox, oy] of this.ORTHO_DIRS) {
         const nb = this.getItemAtCell(item.gx + dx + ox, item.gy + dy + oy, item.uid);
         if (nb) out.add(nb);
       }
@@ -481,6 +476,14 @@ class BoardEngine {
     item.sy = sy;
   }
 
+  triggerDeflate(item, duration = 2.0) {
+    item.deflateTimer = duration;
+    item.sx = 1.4;
+    item.sy = 0.42;
+    const pos = this.getItemCenterPx(item);
+    this.spawnSparkles(pos.x, pos.y, "#ffffff", 10);
+  }
+
   getItemCenterPx(item) {
     let sx = 0, sy = 0;
     for (const [dx, dy] of item.relCells) { sx += item.gx + dx + 0.5; sy += item.gy + dy + 0.5; }
@@ -490,37 +493,34 @@ class BoardEngine {
     };
   }
 
-  fireRecoil(sourceItem, forceAll4 = false) {
-    if (this.impulseQueue.length >= 16 || sourceItem.isFallen) return;
-    const dirsToFire = forceAll4 ? this.RECOIL_DIRS : [this.RECOIL_DIRS[sourceItem.recoilIdx]];
-    if (!forceAll4 && sourceItem.swallowed.includes("item_gear")) {
-      dirsToFire.push(this.RECOIL_DIRS[(sourceItem.recoilIdx + 1) % 4]);
+  // === IDEA C: Omnidirectional Jelly Ripple Resonance (No arrows, pure tactile ripple!) ===
+  fireRecoil(sourceItem, isMegaBurst = false) {
+    if (this.impulseQueue.length >= 14 || sourceItem.isFallen) return;
+    const srcCenter = this.getItemCenterPx(sourceItem);
+    sourceItem.castFlash = 0.55;
+    this.squishItem(sourceItem, 1.26, 0.76);
+
+    if (this.waveRings.length < 6) {
+      this.waveRings.push({
+        x: srcCenter.x, y: srcCenter.y, r: 10, maxR: this.cellSize * (isMegaBurst ? 1.15 : 0.78),
+        color: sourceItem.def.accent || "#fff6dc", life: 0.28, maxLife: 0.28
+      });
     }
 
-    const srcCenter = this.getItemCenterPx(sourceItem);
-    sourceItem.castFlash = 0.5;
     const visited = new Set([sourceItem.uid]);
+    const adj = this.getAdjacentItems(sourceItem).filter(nb => nb.def.isSlime && !nb.isFallen && nb.deflateTimer <= 0);
+    const power = isMegaBurst ? 1.05 : (sourceItem.swallowed.includes("item_gear") ? 0.95 : 0.75);
 
-    for (const [dx, dy] of dirsToFire) {
-      this.squishItem(sourceItem, Math.abs(dx) ? 0.82 : 1.18, Math.abs(dy) ? 0.82 : 1.18);
-      const hitNeighbors = new Set();
-      for (const [cx, cy] of sourceItem.relCells) {
-        const nb = this.getItemAtCell(sourceItem.gx + cx + dx, sourceItem.gy + cy + dy, sourceItem.uid);
-        if (nb && nb.def.isSlime && !nb.isFallen && !hitNeighbors.has(nb.uid) && !visited.has(nb.uid)) {
-          hitNeighbors.add(nb.uid);
-          this.impulseQueue.push({
-            delay: 0.09, targetUid: nb.uid, dirX: dx, dirY: dy,
-            power: 0.9, depth: 1, visited, fromX: srcCenter.x, fromY: srcCenter.y
-          });
-        }
-      }
+    for (const nb of adj) {
+      if (this.impulseQueue.length >= 14) break;
+      this.impulseQueue.push({ delay: 0.1, targetUid: nb.uid, power, depth: 1, visited });
     }
   }
 
   processImpulse(imp) {
     const target = this.items.find(i => i.uid === imp.targetUid);
-    if (!target || target.isFallen) return;
-    if (target.lastImpulseAt && this.time - target.lastImpulseAt < 0.42) return;
+    if (!target || target.isFallen || target.deflateTimer > 0) return;
+    if (target.lastImpulseAt && this.time - target.lastImpulseAt < 0.45) return;
     target.lastImpulseAt = this.time;
     if (imp.visited) imp.visited.add(target.uid);
 
@@ -530,20 +530,30 @@ class BoardEngine {
     const center = this.getItemCenterPx(target);
     const rig = target.effectiveRigidity;
 
-    if (rig === "rigid") this.squishItem(target, 1.07, 0.94);
-    else this.squishItem(target, Math.abs(imp.dirX) ? 0.78 : 1.22, Math.abs(imp.dirY) ? 0.78 : 1.22);
-    target.castFlash = 0.42;
+    if (rig === "rigid") {
+      this.squishItem(target, 1.06, 0.94);
+      SFX.playClang();
+      if (this.callbacks.onImpulseShield) this.callbacks.onImpulseShield(5);
+      this.spawnSparkles(center.x, center.y, "#cceeff", 4);
+    } else if (rig === "pudding") {
+      this.squishItem(target, 1.32, 0.7);
+      SFX.playBoing(imp.depth);
+    } else {
+      this.squishItem(target, 1.2, 0.82);
+      SFX.playBoing(imp.depth);
+    }
+    target.castFlash = 0.36;
 
     if (this.waveRings.length < 6) {
       this.waveRings.push({
-        x: center.x, y: center.y, r: 10, maxR: this.cellSize * 0.62,
+        x: center.x, y: center.y, r: 8, maxR: this.cellSize * (rig === "pudding" ? 0.82 : 0.56),
         color: rig === "rigid" ? "#9edbff" : rig === "pudding" ? "#f5d061" : "#fff6dc",
         life: 0.24, maxLife: 0.24
       });
     }
 
     if (target.def.category === "active") {
-      const gain = (rig === "pudding" ? 0.22 : 0.16) * imp.power * boboBoost;
+      const gain = (rig === "pudding" ? 0.2 : 0.14) * imp.power * boboBoost;
       target.charge = Math.min(1.0, target.charge + gain);
     }
 
@@ -556,41 +566,17 @@ class BoardEngine {
       }
     }
 
-    if (imp.depth >= 3 || imp.power < 0.35 || this.impulseQueue.length >= 16) return;
-
-    if (rig === "rigid") {
-      SFX.playClang();
-      if (this.callbacks.onImpulseShield) this.callbacks.onImpulseShield(5);
-      this.spawnSparkles(center.x, center.y, "#cceeff", 4);
-      this.queueDirectionalHops(target, -imp.dirX, -imp.dirY, imp.power * 0.82, imp.depth + 1, center, imp.visited);
-    } else if (rig === "pudding") {
-      SFX.playBoing(imp.depth);
-      for (const [ox, oy] of this.RECOIL_DIRS) {
-        this.queueDirectionalHops(target, ox, oy, imp.power * 0.72, imp.depth + 1, center, imp.visited);
-      }
-    } else {
-      SFX.playBoing(imp.depth);
-      this.queueDirectionalHops(target, imp.dirX, imp.dirY, imp.power * 0.65, imp.depth + 1, center, imp.visited);
-    }
-  }
-
-  queueDirectionalHops(fromItem, dx, dy, power, depth, fromCenter, visited) {
-    if (this.impulseQueue.length >= 16) return;
-    const sent = new Set();
-    for (const [cx, cy] of fromItem.relCells) {
-      const nb = this.getItemAtCell(fromItem.gx + cx + dx, fromItem.gy + cy + dy, fromItem.uid);
-      if (nb && nb.def.isSlime && !nb.isFallen && !sent.has(nb.uid) && (!visited || !visited.has(nb.uid))) {
-        sent.add(nb.uid);
-        this.impulseQueue.push({
-          delay: 0.09, targetUid: nb.uid, dirX: dx, dirY: dy,
-          power, depth, visited, fromX: fromCenter.x, fromY: fromCenter.y
-        });
-      }
+    // Only Pudding (soft) bounces ripple one more hop outward (max 2 hops total -> clean & readable!)
+    if (imp.depth >= 2 || imp.power < 0.38 || rig !== "pudding") return;
+    const adj = this.getAdjacentItems(target).filter(nb => nb.def.isSlime && !nb.isFallen && nb.deflateTimer <= 0 && (!imp.visited || !imp.visited.has(nb.uid)));
+    for (const nb of adj) {
+      if (this.impulseQueue.length >= 14) break;
+      this.impulseQueue.push({ delay: 0.1, targetUid: nb.uid, power: imp.power * 0.7, depth: imp.depth + 1, visited: imp.visited });
     }
   }
 
   evaluateBoard(metaBonuses = {}, activeCore = null) {
-    this.synergyLinks = [];
+    this.colorBleedSeams = [];
     this.emptyHighlightCells = [];
     const core = activeCore || (this.callbacks.getCore ? this.callbacks.getCore() : null);
     const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
@@ -639,26 +625,50 @@ class BoardEngine {
       if (item.def.heroAtkBonus) heroAtkBonus += item.def.heroAtkBonus;
       if (item.def.heroShieldStart) heroShieldStart += item.def.heroShieldStart;
       if (item.def.reflectProjectiles) reflectProjectiles = true;
-
       for (const swId of item.swallowed) {
         const swDef = GAME_DATA.ITEMS[swId];
         if (!swDef) continue;
         if (swDef.luckBonus) cloverLuck += swDef.luckBonus;
         if (swDef.critAll) cloverCrit += swDef.critAll;
-        if (swDef.heroAtkBonus) {
-          heroAtkBonus += swDef.heroAtkBonus;
-          heroEnchantElement = item.def.element;
-        }
+        if (swDef.heroAtkBonus) { heroAtkBonus += swDef.heroAtkBonus; heroEnchantElement = item.def.element; }
       }
     }
 
-    const morphLabelMap = { split: "分裂稜鏡", orbit: "護體星環", nova: "360°新星", bounce: "高速彈射" };
+    // Idea B: Compute Watercolor Color-Bleed Seams along shared edges between touching Slimes!
+    const seenEdge = new Set();
+    const bleedMap = new Map(); // uid -> Set of reaction kinds
+    for (const item of this.items) {
+      if (!item.def.isSlime) continue;
+      for (const [dx, dy] of item.relCells) {
+        const cx = item.gx + dx, cy = item.gy + dy;
+        for (const [ox, oy] of [[1, 0], [0, 1]]) {
+          const nx = cx + ox, ny = cy + oy;
+          const nb = this.getItemAtCell(nx, ny, item.uid);
+          if (!nb || !nb.def.isSlime) continue;
+          const react = this.getColorBleedReaction(item.def.element, nb.def.element);
+          if (!react) continue;
+          const ek = `${cx},${cy}-${nx},${ny}`;
+          if (seenEdge.has(ek)) continue;
+          seenEdge.add(ek);
+          const x1 = this.originX + (ox === 1 ? (cx + 1) : cx) * this.cellSize;
+          const y1 = this.originY + (oy === 1 ? (cy + 1) : cy) * this.cellSize;
+          const x2 = x1 + (ox === 1 ? 0 : this.cellSize);
+          const y2 = y1 + (oy === 1 ? 0 : this.cellSize);
+          this.colorBleedSeams.push({ x1, y1, x2, y2, mixColor: react.mixColor, kind: react.kind, icon: react.icon });
+          if (!bleedMap.has(item.uid)) bleedMap.set(item.uid, new Set());
+          if (!bleedMap.has(nb.uid)) bleedMap.set(nb.uid, new Set());
+          bleedMap.get(item.uid).add(react.kind);
+          bleedMap.get(nb.uid).add(react.kind);
+        }
+      }
+    }
 
     for (const item of this.items) {
       item.shapeInfo = this.classifyShape(item.relCells);
       item.mood = "neutral";
       item.moodReasons = [];
       item.effectiveRigidity = item.def.baseRigidity || "jelly";
+      item.bleedKinds = [...(bleedMap.get(item.uid) || [])];
 
       const adj = this.getAdjacentItems(item);
 
@@ -672,24 +682,11 @@ class BoardEngine {
       if (onStamina) staminaHpBonus += 18;
 
       if (item.def.isSlime) {
-        const nearFire = adj.some(nb => nb.def.element === "fire" || nb.secondElement === "fire");
-        const nearFrost = adj.some(nb => nb.def.element === "frost" || nb.secondElement === "frost");
-        if (item.def.baseRigidity !== "rigid") {
-          if (nearFrost && !nearFire) {
-            item.effectiveRigidity = "rigid";
-            item.moodReasons.push("❄ 結冰硬化：轉為反彈壁（180°反彈震動＋護盾）");
-          } else if (nearFire && !nearFrost && item.effectiveRigidity !== "pudding") {
-            item.effectiveRigidity = "pudding";
-            item.moodReasons.push("🔥 受熱軟化：轉為超軟布丁（四向放大震動）");
-          }
-        }
-
         let hardPressSides = 0;
         for (const [dx, dy] of item.relCells) {
-          for (const [ox, oy] of this.RECOIL_DIRS) {
+          for (const [ox, oy] of this.ORTHO_DIRS) {
             const nx = item.gx + dx + ox, ny = item.gy + dy + oy;
-            const isSelf = item.relCells.some(([sx, sy]) => item.gx + sx === nx && item.gy + sy === ny);
-            if (isSelf) continue;
+            if (item.relCells.some(([sx, sy]) => item.gx + sx === nx && item.gy + sy === ny)) continue;
             const outOrLocked = nx < 0 || nx >= this.cols || ny < 0 || ny >= this.rows || !this.grid[ny][nx].unlocked;
             const nb = outOrLocked ? null : this.getItemAtCell(nx, ny, item.uid);
             if (outOrLocked || nb?.def.isHard || nb?.effectiveRigidity === "rigid") hardPressSides++;
@@ -698,38 +695,16 @@ class BoardEngine {
         const pressPerSide = hero?.id === "hero_ding" ? 16 : 9;
         const chiliPress = item.swallowed.filter(id => id === "item_chili").length * 35;
         item.pressure = Math.min(100, item.shapeInfo.shapePressure + Math.min(48, hardPressSides * pressPerSide) + (onPressureBag ? 25 : 0) + chiliPress);
-
-        if (item.pressure >= 75) {
-          item.mood = "pressured";
-          item.moodReasons.push(`💨 極限高壓 ${item.pressure}%（傷害 +${Math.round(item.pressure * 0.6)}%，每 3 次爆漿！）`);
-        } else if (item.pressure >= 35 || item.swallowed.length > 0 || item.isHybrid) {
-          item.mood = "happy";
-        }
-
-        const [rdx, rdy] = this.RECOIL_DIRS[item.recoilIdx];
-        const recoilTargets = new Set();
-        for (const [dx, dy] of item.relCells) {
-          const nb = this.getItemAtCell(item.gx + dx + rdx, item.gy + dy + rdy, item.uid);
-          if (nb && nb.def.isSlime && !recoilTargets.has(nb.uid)) {
-            recoilTargets.add(nb.uid);
-            const c1 = this.getItemCenterPx(item), c2 = this.getItemCenterPx(nb);
-            this.synergyLinks.push({ fromUid: item.uid, toUid: nb.uid, kind: "recoil", x1: c1.x, y1: c1.y, x2: c2.x, y2: c2.y });
-          }
-        }
+        if (item.pressure >= 75) item.mood = "pressured";
+        else if (item.pressure >= 35 || item.bleedKinds.length > 0 || item.swallowed.length > 0 || item.isHybrid) item.mood = "happy";
       }
 
       if (item.def.category === "active") {
         const morphs = new Set();
-        for (const nb of adj) {
-          if (nb.def.isMorphGem && nb.def.morphType) morphs.add(nb.def.morphType);
-        }
+        for (const nb of adj) if (nb.def.isMorphGem && nb.def.morphType) morphs.add(nb.def.morphType);
         for (const swId of item.swallowed) {
           const swDef = GAME_DATA.ITEMS[swId];
           if (swDef?.isMorphGem && swDef.morphType) morphs.add(swDef.morphType);
-        }
-        if (morphs.size > 0) {
-          item.mood = "happy";
-          item.moodReasons.push(`💎 質變形態：${[...morphs].map(m => morphLabelMap[m] || m).join("、")}`);
         }
 
         let chimeEmpty = 0;
@@ -741,23 +716,25 @@ class BoardEngine {
         }
         const chimeDmgBonus = chimeEmpty * 0.14;
         const chimeHaste = Math.min(0.45, chimeEmpty * 0.08);
-        if (chimeEmpty > 0) {
-          item.mood = "happy";
-          item.moodReasons.push(`🎐 留白風鈴 (+${chimeEmpty} 空格：傷害 +${Math.round(chimeDmgBonus * 100)}%)`);
-        }
 
         let cloudDmgBonus = 0, cloudAoeBonus = 0;
         if (item.def.emptySpaceScaling || item.evolvedRecipeId === "recipe_storm_cloud") {
           const cappedEmpty = Math.min(12, emptyUnlockedCount);
           cloudDmgBonus = cappedEmpty * 0.10;
           cloudAoeBonus = cappedEmpty * 4;
-          item.moodReasons.push(`☁️ 留白加成 (${cappedEmpty}/12 空格：傷害 +${Math.round(cloudDmgBonus * 100)}%)`);
         }
+
+        const bleedDmgBonus = item.bleedKinds.includes("steam") ? 0.25 : (item.bleedKinds.length > 0 ? 0.12 : 0);
+        const bleedHeal = item.bleedKinds.includes("caramel") ? 8 : 0;
+        const bleedProj = item.bleedKinds.includes("prism") ? 1 : 0;
+        const bleedSlow = item.bleedKinds.includes("steam") ? 0.45 : 0;
+        const bleedChains = item.bleedKinds.includes("superconduct") ? 2 : 0;
 
         const cardLv = getCardLv(item.defId);
         const cardLvBonus = (cardLv - 1) * 0.10;
         const volScale = 0.55 + item.volume * 0.14;
-        const shapeDmgBonus = item.shapeInfo.type === "beam" ? 0.35 : item.shapeInfo.type === "overload" ? 0.25 : 0;
+        const shapeDmgBonus = item.shapeInfo.type === "beam" ? 0.32 : item.shapeInfo.type === "bent" ? 0.22 : 0;
+        const blockHpBonus = item.shapeInfo.type === "block" ? 0.25 : 0;
         const pressDmg = item.pressure * (0.006 + ((core?.pressureDmgBonus || 0) + (equip.pressureBonus || 0)) * 0.004);
         const hybridBonus = item.isHybrid ? (0.28 + (meta.synthMastery || 0)) : 0;
 
@@ -768,9 +745,6 @@ class BoardEngine {
           if (swId === "item_onigiri") swHeal += 7;
           if (swId === "item_clover") swCrit += 0.25;
         }
-        if (item.swallowed.length > 0) {
-          item.moodReasons.push(`🫧 透明吞噬：${item.swallowed.map(id => GAME_DATA.ITEMS[id]?.name).join("、")}`);
-        }
 
         let evoDmg = 0, evoHeal = 0, evoSlow = 0, evoChains = 0, evoAoeMult = 1.0;
         if (item.evolvedRecipeId === "recipe_flame_blade") evoDmg = 0.30;
@@ -780,11 +754,10 @@ class BoardEngine {
         else if (item.evolvedRecipeId === "recipe_thunder_pinball") { evoDmg = 0.25; evoChains = 2; }
         else if (item.evolvedRecipeId === "recipe_swamp_singularity") { evoDmg = 0.25; evoAoeMult = 1.2; }
         else if (item.evolvedRecipeId === "recipe_storm_cloud") { evoDmg = 0.30; evoChains = 3; }
-        if (item.evolvedName) item.moodReasons.unshift(`👑 配方進化：${item.evolvedName}`);
 
-        const totalMult = 1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus;
-        const cd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.82 : 1.0);
-        const slimeHpMult = 1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + cardLvBonus * 0.5;
+        const totalMult = 1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus;
+        const cd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.78 : item.volume === 2 ? 0.9 : 1.0);
+        const slimeHpMult = 1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + blockHpBonus + cardLvBonus * 0.5;
         const maxHp = Math.round(((item.def.baseHp || 75) * (0.72 + item.volume * 0.14) + (onStamina ? 20 : 0)) * slimeHpMult);
 
         item.computed = {
@@ -794,14 +767,15 @@ class BoardEngine {
           cooldown: Math.max(0.55, cd),
           shapeType: item.shapeInfo.type,
           pressure: item.pressure,
-          projectiles: (item.def.projectiles || 1) + (morphs.has("split") ? 2 : 0),
-          aoe: Math.round(((item.def.aoe || 40) + cloudAoeBonus) * (0.75 + item.volume * 0.12) * evoAoeMult),
-          slow: Math.max(evoSlow, (item.def.slow || 0) + (core?.frostSlowBonus && item.def.element === "frost" ? core.frostSlowBonus : 0)),
-          chains: (item.def.chains || 0) + evoChains,
+          projectiles: (item.def.projectiles || 1) + (morphs.has("split") ? 2 : 0) + bleedProj,
+          aoe: Math.round(((item.def.aoe || 40) + cloudAoeBonus) * (item.shapeInfo.type === "block" ? 1.25 : 0.8 + item.volume * 0.1) * evoAoeMult),
+          slow: Math.max(evoSlow, bleedSlow, (item.def.slow || 0) + (core?.frostSlowBonus && item.def.element === "frost" ? core.frostSlowBonus : 0)),
+          chains: (item.def.chains || 0) + evoChains + bleedChains,
           bounces: (item.def.bounces || 0) + (morphs.has("bounce") ? 4 : 0),
-          heal: (item.def.heal || 0) + swHeal + evoHeal,
+          heal: (item.def.heal || 0) + swHeal + evoHeal + bleedHeal,
           crit: 0.08 + cloverCrit + swCrit,
           hasSword,
+          bleedKinds: item.bleedKinds,
           morphs: [...morphs],
           evolvedRecipeId: item.evolvedRecipeId || null
         };
@@ -812,14 +786,8 @@ class BoardEngine {
 
     this.availableRecipes = this.findAvailableRecipes();
     this.boardStats = {
-      cloverLuck,
-      cloverCrit,
-      heroAtkBonus,
-      heroShieldStart,
-      staminaHpBonus,
-      reflectProjectiles,
-      heroEnchantElement,
-      emptyUnlockedCount,
+      cloverLuck, cloverCrit, heroAtkBonus, heroShieldStart, staminaHpBonus,
+      reflectProjectiles, heroEnchantElement, emptyUnlockedCount,
       availableRecipes: this.availableRecipes,
       activeSlimes: this.items.filter(i => i.def.category === "active"),
       foodItems: this.items.filter(i => i.def.subType === "food")
@@ -848,7 +816,6 @@ class BoardEngine {
       const d = this.dragging;
       if (d.item.def.isSlime) {
         d.squishVariant = (d.squishVariant || 0) + 1;
-        d.item.recoilIdx = (d.item.recoilIdx + 1) % 4;
       } else if (d.item.relCells) {
         const rotPts = d.item.relCells.map(([x, y]) => [-y, x]);
         const mx = Math.min(...rotPts.map(p => p[0])), my = Math.min(...rotPts.map(p => p[1]));
@@ -856,19 +823,7 @@ class BoardEngine {
       }
       d.item.sx = 0.82; d.item.sy = 1.2;
       SFX.playRotate();
-      if (this.callbacks.onTutorialAction) this.callbacks.onTutorialAction("rotate");
       return true;
-    }
-    if (this.selectedUid != null) {
-      const item = this.items.find(i => i.uid === this.selectedUid);
-      if (item && item.def.isSlime) {
-        item.recoilIdx = (item.recoilIdx + 1) % 4;
-        this.squishItem(item, 0.82, 1.2);
-        SFX.playRotate();
-        this.evaluateBoard();
-        if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
-        return true;
-      }
     }
     return false;
   }
@@ -990,9 +945,7 @@ class BoardEngine {
 
     if (!d.isBag && d.item.def.swallowable) {
       const targetSlime = this.getItemAtCell(cx, cy);
-      if (targetSlime && this.canSwallow(targetSlime, d.item.def)) {
-        return { mode: "swallow", target: targetSlime };
-      }
+      if (targetSlime && this.canSwallow(targetSlime, d.item.def)) return { mode: "swallow", target: targetSlime };
     }
 
     if (d.isBag) {
@@ -1009,9 +962,7 @@ class BoardEngine {
       return null;
     }
 
-    if (this.canPlaceCells(cx, cy, d.item.relCells)) {
-      return { mode: "place", gx: cx, gy: cy, relCells: d.item.relCells };
-    }
+    if (this.canPlaceCells(cx, cy, d.item.relCells)) return { mode: "place", gx: cx, gy: cy, relCells: d.item.relCells };
     return null;
   }
 
@@ -1051,20 +1002,17 @@ class BoardEngine {
         }
         this.selectedUid = plan.target.uid;
         this.evaluateBoard();
-        if (this.callbacks.onTutorialAction) this.callbacks.onTutorialAction("swallow");
         if (this.callbacks.onSelect) this.callbacks.onSelect(plan.target);
         if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
       } else if (plan.mode === "bag") {
         this.placeBag(d.item.def, plan.gx, plan.gy, plan.relCells);
       } else if (plan.mode === "place") {
-        d.item.gx = plan.gx;
-        d.item.gy = plan.gy;
-        d.item.relCells = plan.relCells;
+        d.item.gx = plan.gx; d.item.gy = plan.gy; d.item.relCells = plan.relCells;
         this.squishItem(d.item, 1.34, 0.68);
         this.items.push(d.item);
         this.selectedUid = d.item.uid;
         this.evaluateBoard();
-        SFX.playDrop(d.item.pressure >= 35, false);
+        SFX.playDrop(d.item.pressure >= 35 || d.item.bleedKinds.length > 0, false);
         const center = this.getItemCenterPx(d.item);
         this.spawnSparkles(center.x, center.y, d.item.pressure >= 50 ? "#ff9e70" : "#ffd95a", 9);
         if (this.callbacks.onSelect) this.callbacks.onSelect(d.item);
@@ -1098,20 +1046,33 @@ class BoardEngine {
 
     const stiffness = 200, damping = 11.5;
     for (const item of this.items) {
-      const fx = (1 - item.sx) * stiffness;
-      const fy = (1 - item.sy) * stiffness;
-      item.vsx = (item.vsx + fx * dt) * Math.exp(-damping * dt);
-      item.vsy = (item.vsy + fy * dt) * Math.exp(-damping * dt);
-      item.sx += item.vsx * dt;
-      item.sy += item.vsy * dt;
+      if (item.deflateTimer > 0) {
+        item.deflateTimer = Math.max(0, item.deflateTimer - dt);
+        item.sx += (1.28 - item.sx) * Math.min(1, dt * 10);
+        item.sy += (0.48 - item.sy) * Math.min(1, dt * 10);
+        if (item.deflateTimer <= 0) {
+          // Pop back up with a happy boing!
+          item.sx = 0.78; item.sy = 1.32;
+          SFX.playBoing(2);
+        }
+      } else {
+        const fx = (1 - item.sx) * stiffness;
+        const fy = (1 - item.sy) * stiffness;
+        item.vsx = (item.vsx + fx * dt) * Math.exp(-damping * dt);
+        item.vsy = (item.vsy + fy * dt) * Math.exp(-damping * dt);
+        item.sx += item.vsx * dt;
+        item.sy += item.vsy * dt;
+      }
+
       item.castFlash = Math.max(0, item.castFlash - dt * 2.8);
 
-      if (item.def.isSlime && !item.isFallen && item.pressure >= 70 && Math.random() < dt * 2.8) {
+      // Rising white steam puffs on high-pressure slimes (pure visual diegetic feedback!)
+      if (item.def.isSlime && !item.isFallen && item.deflateTimer <= 0 && item.pressure >= 65 && Math.random() < dt * (item.pressure >= 85 ? 4.5 : 2.2)) {
         const pos = this.getItemCenterPx(item);
         this.particles.push({
           x: pos.x + (Math.random() - 0.5) * 18, y: pos.y - 10,
           vx: (Math.random() - 0.5) * 12, vy: -32 - Math.random() * 18,
-          life: 0.5, maxLife: 0.5, size: 4, color: "rgba(255,255,255,0.85)"
+          life: 0.5, maxLife: 0.5, size: 4.5, color: "rgba(255,255,255,0.88)"
         });
       }
     }
@@ -1142,44 +1103,24 @@ class BoardEngine {
     }
   }
 
-  previewPlacementMeta(item, gx, gy, relCells) {
+  previewPlacementPressure(item, gx, gy, relCells) {
     const shapeInfo = this.classifyShape(relCells);
     const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
-    const adjSet = new Set();
     let hardPressSides = 0, onPressureBag = false;
     for (const [dx, dy] of relCells) {
       const cx = gx + dx, cy = gy + dy;
       if (this.grid[cy]?.[cx]?.bagType === "pressure") onPressureBag = true;
-      for (const [ox, oy] of this.RECOIL_DIRS) {
+      for (const [ox, oy] of this.ORTHO_DIRS) {
         const nx = cx + ox, ny = cy + oy;
         if (relCells.some(([sx, sy]) => gx + sx === nx && gy + sy === ny)) continue;
         const outOrLocked = nx < 0 || nx >= this.cols || ny < 0 || ny >= this.rows || !this.grid[ny][nx].unlocked;
         const nb = outOrLocked ? null : this.getItemAtCell(nx, ny, item.uid);
-        if (nb) adjSet.add(nb);
         if (outOrLocked || nb?.def.isHard || nb?.effectiveRigidity === "rigid") hardPressSides++;
       }
     }
-    const adj = [...adjSet];
     const pressPerSide = hero?.id === "hero_ding" ? 16 : 9;
     const chiliPress = (item.swallowed || []).filter(id => id === "item_chili").length * 35;
-    const pressure = Math.min(100, shapeInfo.shapePressure + Math.min(48, hardPressSides * pressPerSide) + (onPressureBag ? 25 : 0) + chiliPress);
-    const morphNames = { split: "分裂💎", orbit: "星環🌀", nova: "新星✴️", bounce: "彈射🟡" };
-    const morphs = [];
-    for (const nb of adj) {
-      if (nb.def.isMorphGem && nb.def.morphType && !morphs.includes(morphNames[nb.def.morphType])) morphs.push(morphNames[nb.def.morphType]);
-    }
-    for (const swId of (item.swallowed || [])) {
-      const swDef = GAME_DATA.ITEMS[swId];
-      if (swDef?.isMorphGem && swDef.morphType && !morphs.includes(morphNames[swDef.morphType])) morphs.push(morphNames[swDef.morphType]);
-    }
-    const nearFire = adj.some(nb => nb.def.element === "fire" || nb.secondElement === "fire");
-    const nearFrost = adj.some(nb => nb.def.element === "frost" || nb.secondElement === "frost");
-    let tempTag = "";
-    if (item.def.baseRigidity !== "rigid") {
-      if (nearFrost && !nearFire) tempTag = "❄結冰反彈";
-      else if (nearFire && !nearFrost && item.def.baseRigidity !== "pudding") tempTag = "🔥受熱變布丁";
-    }
-    return { shapeInfo, pressure, morphs, tempTag };
+    return Math.min(100, shapeInfo.shapePressure + Math.min(48, hardPressSides * pressPerSide) + (onPressureBag ? 25 : 0) + chiliPress);
   }
 
   render() {
@@ -1192,6 +1133,7 @@ class BoardEngine {
 
     const emptyHighlightSet = new Set(this.emptyHighlightCells.map(([c, r]) => `${c},${r}`));
 
+    // 1. Grid Cells + Swaying Mint Grass on Wind Chime Empty Tiles
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
         const cell = this.grid[r][c];
@@ -1208,26 +1150,38 @@ class BoardEngine {
             ctx.fillStyle = bagDef ? bagDef.tileTint : "rgba(255,215,120,0.22)";
             ctx.fill();
           }
-          if (emptyHighlightSet.has(`${c},${r}`)) {
-            ctx.fillStyle = `rgba(122, 214, 176, ${0.22 + 0.12 * Math.sin(this.time * 4)})`;
+          const isMintEmpty = emptyHighlightSet.has(`${c},${r}`);
+          if (isMintEmpty) {
+            ctx.fillStyle = `rgba(122, 214, 176, ${0.2 + 0.1 * Math.sin(this.time * 4)})`;
             ctx.fill();
           }
-          ctx.strokeStyle = emptyHighlightSet.has(`${c},${r}`) ? "#52b788" : (cell.bagType ? "#b5854b" : "#cbb48f");
+          ctx.strokeStyle = isMintEmpty ? "#52b788" : (cell.bagType ? "#b5854b" : "#cbb48f");
           ctx.lineWidth = 2;
           ctx.stroke();
 
+          // Diegetic swaying grass tuft inside Wind Chime empty space!
+          if (isMintEmpty) {
+            const sway = Math.sin(this.time * 5 + c + r) * 3;
+            const gx = x + this.cellSize * 0.5, gy = y + this.cellSize * 0.66;
+            ctx.strokeStyle = "#4fa874"; ctx.lineWidth = 2; ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(gx, gy); ctx.quadraticCurveTo(gx - 4 + sway, gy - 8, gx - 6 + sway, gy - 12);
+            ctx.moveTo(gx, gy); ctx.quadraticCurveTo(gx + sway, gy - 10, gx + 1 + sway, gy - 15);
+            ctx.moveTo(gx, gy); ctx.quadraticCurveTo(gx + 5 + sway, gy - 7, gx + 7 + sway, gy - 11);
+            ctx.stroke();
+          }
+
           if (cell.bagType) {
-            ctx.fillStyle = "rgba(111, 66, 40, 0.38)";
-            ctx.font = "11px sans-serif";
-            ctx.textAlign = "right";
+            ctx.fillStyle = "rgba(111, 66, 40, 0.42)";
+            ctx.font = "11px sans-serif"; ctx.textAlign = "right";
             ctx.fillText(cell.bagType === "haste" ? "⚡" : cell.bagType === "stamina" ? "♥" : "🔥", x + this.cellSize - 6, y + 15);
           }
         } else {
           this.roundRect(ctx, x + pad + 2, y + pad + 2, this.cellSize - pad * 2 - 4, this.cellSize - pad * 2 - 4, 8);
-          ctx.fillStyle = "rgba(138, 104, 68, 0.14)";
+          ctx.fillStyle = "rgba(138, 104, 68, 0.12)";
           ctx.fill();
           ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = "rgba(138, 104, 68, 0.35)";
+          ctx.strokeStyle = "rgba(138, 104, 68, 0.3)";
           ctx.lineWidth = 1.5;
           ctx.stroke();
           ctx.setLineDash([]);
@@ -1235,40 +1189,26 @@ class BoardEngine {
       }
     }
 
+    // 2. Zero-Text Diegetic Drag Preview (Shape Glyph + Flame Pips only!)
     if (this.dragging) {
       const plan = this.getDragTargetPlacement(this.dragging);
       if (plan) {
         if (plan.mode === "place" || plan.mode === "bag") {
           const shapeInfo = this.classifyShape(plan.relCells);
+          const press = this.dragging.item.def.isSlime ? this.previewPlacementPressure(this.dragging.item, plan.gx, plan.gy, plan.relCells) : 0;
           for (const [dx, dy] of plan.relCells) {
             const x = this.originX + (plan.gx + dx) * this.cellSize + 3;
             const y = this.originY + (plan.gy + dy) * this.cellSize + 3;
             this.roundRect(ctx, x, y, this.cellSize - 6, this.cellSize - 6, 12);
-            ctx.fillStyle = shapeInfo.type === "beam" || shapeInfo.type === "overload" ? "rgba(245, 165, 66, 0.52)" : "rgba(120, 198, 86, 0.48)";
+            ctx.fillStyle = press >= 75 ? "rgba(245, 120, 66, 0.54)" : "rgba(120, 198, 86, 0.46)";
             ctx.fill();
           }
           if (this.dragging.item.def.isSlime) {
-            const meta = this.previewPlacementMeta(this.dragging.item, plan.gx, plan.gy, plan.relCells);
-            const px = Math.max(76, Math.min(w - 76, this.originX + (plan.gx + 0.5) * this.cellSize));
-            const py = Math.max(36, this.originY + plan.gy * this.cellSize - 6);
-            const mainTxt = `${meta.shapeInfo.label} · 壓力 ${meta.pressure}%${meta.pressure >= 75 ? "🔥" : ""}`;
-            const subParts = [...meta.morphs];
-            if (meta.tempTag) subParts.push(meta.tempTag);
-            const subTxt = subParts.join(" ");
-            const boxW = Math.max(122, mainTxt.length * 9 + 18);
-            const boxH = subTxt ? 32 : 19;
-            ctx.fillStyle = "rgba(48, 32, 20, 0.93)";
-            this.roundRect(ctx, px - boxW / 2, py - boxH, boxW, boxH, 7);
-            ctx.fill();
-            ctx.strokeStyle = meta.pressure >= 75 ? "#ff7b54" : "#f4c95d";
-            ctx.lineWidth = 1.4; ctx.stroke();
-            ctx.fillStyle = meta.pressure >= 75 ? "#ffb48a" : "#ffe58f";
-            ctx.font = "bold 10.5px sans-serif"; ctx.textAlign = "center";
-            ctx.fillText(mainTxt, px, py - boxH + 13);
-            if (subTxt) {
-              ctx.fillStyle = "#aef2ff"; ctx.font = "bold 10px sans-serif";
-              ctx.fillText(subTxt, px, py - 5);
-            }
+            const px = this.originX + (plan.gx + 0.5) * this.cellSize;
+            const py = this.originY + (plan.gy + 0.5) * this.cellSize;
+            ctx.fillStyle = "rgba(56, 38, 24, 0.82)";
+            ctx.font = "bold 18px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillText(`${shapeInfo.glyph}${press >= 75 ? "🔥" : ""}`, px, py);
           }
         } else if (plan.mode === "swallow" || plan.mode === "cut" || plan.mode === "fuse") {
           const pos = this.getItemCenterPx(plan.target);
@@ -1276,42 +1216,49 @@ class BoardEngine {
           ctx.strokeStyle = plan.mode === "swallow" ? "#4cc9f0" : "#ffd95a";
           ctx.lineWidth = 4;
           ctx.beginPath(); ctx.arc(pos.x, pos.y, this.cellSize * 0.62, 0, Math.PI * 2); ctx.stroke();
-          ctx.fillStyle = "rgba(38, 28, 20, 0.9)";
-          this.roundRect(ctx, pos.x - 42, pos.y - 36, 84, 18, 6); ctx.fill();
-          ctx.fillStyle = "#fff5d6"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
-          ctx.fillText(plan.mode === "swallow" ? "🫧 吞進肚裡!" : plan.mode === "cut" ? "🔪 一刀切半!" : "✨ 融合混種!", pos.x, pos.y - 23);
+          ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(plan.mode === "swallow" ? "🫧" : plan.mode === "cut" ? "🔪" : "✨", pos.x, pos.y - this.cellSize * 0.55);
           ctx.restore();
         }
       }
     }
 
-    for (const link of this.synergyLinks) {
+    // 3. Placed Pieces
+    for (const item of this.items) this.drawPiece(ctx, item, false);
+
+    // 4. Idea B: Glowing Watercolor Color-Bleed Seams between touching different-color Slimes!
+    for (const seam of this.colorBleedSeams) {
       ctx.save();
-      ctx.strokeStyle = "rgba(244, 188, 52, 0.62)";
-      ctx.lineWidth = 3; ctx.setLineDash([5, 4]);
-      ctx.beginPath(); ctx.moveTo(link.x1, link.y1); ctx.lineTo(link.x2, link.y2); ctx.stroke();
-      ctx.setLineDash([]);
-      const mx = (link.x1 + link.x2) * 0.5, my = (link.y1 + link.y2) * 0.5;
-      const ang = Math.atan2(link.y2 - link.y1, link.x2 - link.x1);
-      ctx.translate(mx, my); ctx.rotate(ang);
-      ctx.fillStyle = "#ffd95a"; ctx.strokeStyle = "#5c3b16"; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -4.5); ctx.lineTo(-4, 4.5); ctx.closePath();
-      ctx.fill(); ctx.stroke();
+      const pulse = 0.62 + 0.32 * Math.sin(this.time * 5.5 + seam.x1);
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = seam.mixColor;
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.shadowColor = seam.mixColor;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(seam.x1, seam.y1);
+      ctx.lineTo(seam.x2, seam.y2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.font = "13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(seam.icon, (seam.x1 + seam.x2) * 0.5, (seam.y1 + seam.y2) * 0.5);
       ctx.restore();
     }
 
-    for (const item of this.items) this.drawPiece(ctx, item, false);
-
+    // 5. Idea C: Soft Omnidirectional Ripple Rings
     for (const wr of this.waveRings) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, (wr.life / wr.maxLife) * 0.42);
-      ctx.strokeStyle = wr.color; ctx.lineWidth = 2;
+      ctx.globalAlpha = Math.max(0, (wr.life / wr.maxLife) * 0.45);
+      ctx.strokeStyle = wr.color; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(wr.x, wr.y, wr.r, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
 
+    // 6. Dragged Piece
     if (this.dragging) this.drawPiece(ctx, this.dragging.item, true, this.dragging.mouseX, this.dragging.mouseY);
 
+    // 7. Sparkles & Steam
     for (const p of this.particles) {
       const alpha = Math.max(0, p.life / p.maxLife);
       ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = p.color;
@@ -1359,12 +1306,13 @@ class BoardEngine {
     const centerX = baseX + ((maxX + 1) * cs) / 2;
     const centerY = baseY + ((maxY + 1) * cs) / 2;
     const isSlime = Boolean(item.def.isSlime);
+    const isDeflated = !isFloating && item.deflateTimer > 0;
 
     let breathX = 1, breathY = 1, shiverX = 0, bobY = 0;
-    if (!isFloating && isSlime && !item.isFallen) {
+    if (!isFloating && isSlime && !item.isFallen && !isDeflated) {
       if (item.pressure >= 75) {
-        shiverX = Math.sin(this.time * 46 + item.jigglePhase) * 2.1;
-        breathX = 1.04; breathY = 0.96;
+        shiverX = Math.sin(this.time * 46 + item.jigglePhase) * 2.2;
+        breathX = 1.06; breathY = 0.96;
       } else {
         const spd = item.effectiveRigidity === "pudding" ? 6.5 : item.effectiveRigidity === "rigid" ? 1.5 : 3.4;
         const amp = item.effectiveRigidity === "pudding" ? 0.06 : item.effectiveRigidity === "rigid" ? 0.01 : 0.032;
@@ -1375,10 +1323,10 @@ class BoardEngine {
     }
 
     ctx.save();
-    ctx.translate(centerX + shiverX, centerY + bobY);
+    ctx.translate(centerX + shiverX, centerY + bobY + (isDeflated ? 6 : 0));
     ctx.rotate(item.tilt || 0);
     ctx.scale(item.sx * breathX, item.sy * breathY);
-    if (!isFloating && item.isFallen) ctx.globalAlpha = 0.48;
+    if (!isFloating && item.isFallen) ctx.globalAlpha = 0.45;
 
     ctx.shadowColor = isFloating ? "rgba(68, 49, 35, 0.28)" : "rgba(68, 49, 35, 0.14)";
     ctx.shadowBlur = isFloating ? 14 : 5;
@@ -1397,38 +1345,40 @@ class BoardEngine {
       ctx.fillStyle = item.def.color;
     }
 
+    // Translucent jelly body
     ctx.save();
-    if (isSlime) ctx.globalAlpha = item.isFallen ? 0.5 : 0.86;
+    if (isSlime) ctx.globalAlpha = item.isFallen ? 0.48 : 0.82;
     for (const [dx, dy] of cells) {
       const rx = dx * cs - ((maxX + 1) * cs) / 2;
       const ry = dy * cs - ((maxY + 1) * cs) / 2;
       const extR = cellSet.has(`${dx + 1},${dy}`) ? pad + 3 : 0;
       const extB = cellSet.has(`${dx},${dy + 1}`) ? pad + 3 : 0;
-
-      let squishL = 0, squishR = 0, squishT = 0, squishB = 0;
-      if (!isFloating && isSlime) {
-        if (!cellSet.has(`${dx - 1},${dy}`) && this.getItemAtCell(item.gx + dx - 1, item.gy + dy, item.uid)) squishL = 2.6;
-        if (!cellSet.has(`${dx + 1},${dy}`) && this.getItemAtCell(item.gx + dx + 1, item.gy + dy, item.uid)) squishR = 2.6;
-        if (!cellSet.has(`${dx},${dy - 1}`) && this.getItemAtCell(item.gx + dx, item.gy + dy - 1, item.uid)) squishT = 2.6;
-        if (!cellSet.has(`${dx},${dy + 1}`) && this.getItemAtCell(item.gx + dx, item.gy + dy + 1, item.uid)) squishB = 2.6;
-      }
-
-      this.roundRect(ctx, rx + pad - squishL, ry + pad - squishT, cs - pad * 2 + extR + squishL + squishR, cs - pad * 2 + extB + squishT + squishB, cornerRad);
+      this.roundRect(ctx, rx + pad, ry + pad, cs - pad * 2 + extR, cs - pad * 2 + extB, cornerRad);
       ctx.fill();
+
+      // Diegetic Juice-Level Fill Charge (fills from bottom to top during battle!)
+      if (!isFloating && isSlime && item.def.category === "active" && !item.isFallen && !isDeflated && item.charge > 0.02) {
+        ctx.save();
+        ctx.clip();
+        const fillH = (cs - pad * 2) * Math.min(1, item.charge);
+        ctx.fillStyle = "rgba(255, 255, 240, 0.34)";
+        ctx.fillRect(rx + pad, ry + cs - pad - fillH, cs - pad * 2 + extR, fillH);
+        ctx.restore();
+      }
     }
     ctx.restore();
     ctx.shadowColor = "transparent";
 
+    // Swallowed items bobbing visibly inside the translucent jelly belly!
     if (isSlime && item.swallowed && item.swallowed.length > 0) {
       item.swallowed.forEach((swId, idx) => {
         const cellPt = cells[Math.min(cells.length - 1, idx + (cells.length > 1 ? 1 : 0))];
         const srx = cellPt[0] * cs - ((maxX + 1) * cs) / 2 + cs * 0.5;
         const sry = cellPt[1] * cs - ((maxY + 1) * cs) / 2 + cs * 0.5 + Math.sin(this.time * 4 + idx) * 2.5;
         ctx.save();
-        ctx.globalAlpha = 0.88;
+        ctx.globalAlpha = 0.9;
         ctx.font = `${Math.round(cs * 0.42)}px sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
         const iconMap = {
           item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀",
           gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡"
@@ -1441,9 +1391,9 @@ class BoardEngine {
     if (!isFloating) {
       let strokeCol = null, lw = 2.5;
       if (item.castFlash > 0) { strokeCol = `rgba(255, 248, 195, ${item.castFlash})`; lw = 4; }
-      else if (item.uid === this.selectedUid) { strokeCol = "#443123"; lw = 2.8; }
+      else if (item.uid === this.selectedUid) { strokeCol = "#443123"; lw = 2.6; }
       else if (isSlime && item.effectiveRigidity === "rigid") { strokeCol = "rgba(185, 232, 255, 0.9)"; lw = 3; }
-      else if (isSlime && item.pressure >= 70) { strokeCol = "rgba(255, 110, 72, 0.92)"; lw = 3; }
+      else if (isSlime && item.pressure >= 75) { strokeCol = "rgba(255, 110, 72, 0.92)"; lw = 3; }
       if (strokeCol) {
         ctx.strokeStyle = strokeCol; ctx.lineWidth = lw;
         for (const [dx, dy] of cells) {
@@ -1469,31 +1419,8 @@ class BoardEngine {
       this.drawDiegeticSlimeFace(ctx, faceX, faceY, item, isFloating);
 
       if (item.evolvedRecipeId) {
-        ctx.font = "12px sans-serif";
-        ctx.textAlign = "center";
+        ctx.font = "12px sans-serif"; ctx.textAlign = "center";
         ctx.fillText("👑", faceX, hry + 10);
-      }
-
-      if (item.def.category === "active" && !item.isFallen) {
-        const [rdx, rdy] = this.RECOIL_DIRS[item.recoilIdx || 0];
-        const pulse = (item.uid === this.selectedUid || item.uid === this.hoveredUid) ? Math.sin(this.time * 9) * 2.2 : 0;
-        const ax = faceX + rdx * (cs * 0.37 + pulse);
-        const ay = faceY + rdy * (cs * 0.37 + pulse);
-        const ang = Math.atan2(rdy, rdx);
-        ctx.save();
-        ctx.translate(ax, ay); ctx.rotate(ang);
-        ctx.fillStyle = "#ffe47a"; ctx.strokeStyle = "#5c3b16"; ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(7.5, 0); ctx.lineTo(-4.5, -5.2); ctx.lineTo(-2.2, 0); ctx.lineTo(-4.5, 5.2);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.restore();
-      }
-
-      if (!isFloating && item.def.category === "active" && !item.isFallen && item.charge > 0) {
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.9)"; ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(faceX, faceY, cs * 0.33, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, item.charge));
-        ctx.stroke();
       }
     } else {
       const iconMap = {
@@ -1520,13 +1447,27 @@ class BoardEngine {
       return;
     }
 
+    // Pop & Deflate cute dizzy panting face!
+    if (!isFloating && item.deflateTimer > 0) {
+      ctx.strokeStyle = "#3c281b"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x - 7, y - 1, 3.2, 0, Math.PI * 2);
+      ctx.arc(x + 7, y - 1, 3.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#ff7c8c";
+      ctx.beginPath(); ctx.ellipse(x, y + 6, 3.5, 4.2, 0, 0, Math.PI * 2); ctx.fill();
+      return;
+    }
+
     const pressured = !isFloating && item.pressure >= 65;
     const happy = !isFloating && !pressured && (item.mood === "happy" || item.effectiveRigidity === "pudding");
 
-    ctx.fillStyle = pressured ? "rgba(255, 65, 55, 0.72)" : "rgba(255, 130, 120, 0.45)";
+    // Rosy cheeks deepen smoothly with pressure!
+    const blushAlpha = Math.min(0.85, 0.35 + (item.pressure || 0) * 0.005);
+    ctx.fillStyle = pressured ? `rgba(255, 55, 45, ${blushAlpha})` : `rgba(255, 130, 120, ${blushAlpha})`;
     ctx.beginPath();
-    ctx.ellipse(x - 11, y + 4, pressured ? 5 : 3.8, pressured ? 3 : 2.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(x + 11, y + 4, pressured ? 5 : 3.8, pressured ? 3 : 2.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(x - 11, y + 4, pressured ? 5.2 : 3.8, pressured ? 3.2 : 2.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 11, y + 4, pressured ? 5.2 : 3.8, pressured ? 3.2 : 2.2, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (pressured) {

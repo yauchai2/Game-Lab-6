@@ -245,7 +245,7 @@ class BattleEngine {
     this.board.impulseQueue = [];
     this.board.waveRings = [];
     this.foodTimers.clear();
-    for (const it of this.board.items) { it.charge = 0; it.castLockout = 0; it.lastImpulseAt = 0; it.castCount = 0; it.bubbleCharge = 0; it.isFallen = false; }
+    for (const it of this.board.items) { it.charge = 0; it.castLockout = 0; it.lastImpulseAt = 0; it.castCount = 0; it.bubbleCharge = 0; it.isFallen = false; it.deflateTimer = 0; }
 
     const slimeHpMod = 1 + (this.activeEventMod?.slimeHpBonus || 0);
     for (const c of this.companions) {
@@ -375,7 +375,7 @@ class BattleEngine {
     const stats = this.board.boardStats || this.board.evaluateBoard();
     for (const item of stats.activeSlimes) {
       const c = item.computed;
-      if (!c || item.isFallen) continue;
+      if (!c || item.isFallen || (item.deflateTimer || 0) > 0) continue;
       item.castLockout = Math.max(0, (item.castLockout || 0) - dt);
       item.charge = Math.min(1.0, item.charge + (dt * rate) / c.cooldown);
       if (item.charge >= 1.0 && item.castLockout <= 0 && this.enemies.length > 0) {
@@ -545,60 +545,90 @@ class BattleEngine {
       });
     }
 
-    if (isPressureBurst) {
-      this.screenShake = 5;
-      this.floatingNums.push({ x: sx, y: sy - 24, text: "💥 高壓爆漿!", color: "#ff9b5e", scale: 1.15, life: 0.8 });
-      this.effects.push({ type: "ring", x: sx, y: sy, radius: 95, color: item.def.color, life: 0.35, maxLife: 0.35 });
+    // Idea B: Watercolor Color-Bleed Adjacency Reactions
+    const bleeds = c.bleedKinds || [];
+    if (bleeds.includes("steam")) {
+      this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 92, color: "#d4f0ff", life: 0.34, maxLife: 0.34 });
       for (const e of [...this.enemies]) {
-        if (Math.hypot(e.x - sx, e.y - sy) <= 105) this.damageEnemy(e, Math.round(dmgVal * 1.3), true, item.def.accent);
+        if (Math.hypot(e.x - target.x, e.y - target.y) <= 95) {
+          e.slowTimer = Math.max(e.slowTimer, 2.0); e.slowFactor = Math.max(e.slowFactor, 0.42);
+          this.damageEnemy(e, Math.round(dmgVal * 0.48), false, "#e8f8ff");
+        }
+      }
+    }
+    if (bleeds.includes("superconduct")) {
+      const chainTargets = [target];
+      let cur = target;
+      for (let j = 0; j < 2; j++) {
+        let best = null, bestD = 180;
+        for (const cand of this.enemies) {
+          if (chainTargets.includes(cand)) continue;
+          const d = Math.hypot(cand.x - cur.x, cand.y - cur.y);
+          if (d < bestD) { bestD = d; best = cand; }
+        }
+        if (best) { chainTargets.push(best); cur = best; }
+      }
+      let lx = sx, ly = sy;
+      for (const t of chainTargets) {
+        this.damageEnemy(t, Math.round(dmgVal * 0.45), false, "#7fe8ff");
+        this.effects.push({ type: "lightning", x1: lx, y1: ly, x2: t.x, y2: t.y, life: 0.16, maxLife: 0.16 });
+        lx = t.x; ly = t.y;
+      }
+    }
+    if (bleeds.includes("caramel")) {
+      this.healHero(Math.max(4, Math.round(dmgVal * 0.14)));
+    }
+    if (bleeds.includes("prism")) {
+      const ang = Math.atan2(target.y - sy, target.x - sx);
+      this.projectiles.push({
+        x: sx, y: sy, vx: Math.cos(ang) * 260, vy: Math.sin(ang) * 260,
+        dmg: Math.round(dmgVal * 0.52), crit: c.crit, aoe: 20, slow: 0,
+        pierceLeft: 1, bouncesLeft: 0, homing: true,
+        color: "#e6a8ff", accent: "#fff3b0", radius: 8, life: 2.0, hitSet: new Set()
+      });
+    }
+
+    // High-Pressure Pop & Deflate (200% Giant Burst -> 2.0s flat nap on board!)
+    if (isPressureBurst) {
+      this.screenShake = 6;
+      if (this.board.triggerDeflate) this.board.triggerDeflate(item, 2.0);
+      this.effects.push({ type: "ring", x: sx, y: sy, radius: 118, color: item.def.color, life: 0.42, maxLife: 0.42 });
+      this.effects.push({ type: "ring", x: sx, y: sy, radius: 74, color: "#fff3c4", life: 0.3, maxLife: 0.3 });
+      for (const e of [...this.enemies]) {
+        if (Math.hypot(e.x - sx, e.y - sy) <= 122) this.damageEnemy(e, Math.round(dmgVal * 2.0), true, item.def.accent);
       }
     }
 
     const shape = c.shapeType;
 
-    // 1. 1x4 Beam Morph (Twin V-Beam if Split Morph Gem is active!)
+    // 1. Idea A Stretched (1x3 / 1x4): Piercing Long-Range Jet
     if (shape === "beam") {
       const baseAng = Math.atan2(target.y - sy, target.x - sx);
       const offsets = morphs.includes("split") ? [-0.18, 0.18] : [0];
       for (const off of offsets) {
         this.beams.push({
           casterUid: comp ? comp.uid : -1,
-          sx, sy, angle: baseAng + off, sweepRate: 0.28,
-          length: 280, width: 18,
+          sx, sy, angle: baseAng + off, sweepRate: 0.26,
+          length: 300, width: 18,
           color: item.def.color, accent: item.def.accent,
-          dmg: Math.round(dmgVal * 0.62), crit: c.crit,
+          dmg: Math.round(dmgVal * 0.65), crit: c.crit,
           tickTimer: 0.04, life: 0.85, maxLife: 0.85
         });
       }
       return;
     }
 
-    // 2. L-Shape Homing Morph
-    if (shape === "homing") {
-      const count = 2 + (isPressureBurst ? 2 : 0) + (morphs.includes("split") ? 2 : 0);
+    // 2. Idea A Bent (L / T / Z): Heavy Piercing Splash
+    if (shape === "bent") {
+      const count = 2 + (morphs.includes("split") ? 2 : 0);
       const baseAng = Math.atan2(target.y - sy, target.x - sx);
       for (let i = 0; i < count; i++) {
-        const ang = baseAng + (i - (count - 1) / 2) * 0.55;
+        const ang = baseAng + (i - (count - 1) / 2) * 0.32;
         this.projectiles.push({
-          x: sx, y: sy, vx: Math.cos(ang) * 240, vy: Math.sin(ang) * 240,
-          dmg: dmgVal, crit: c.crit, aoe: 26, slow: c.slow,
-          pierceLeft: 0, bouncesLeft: c.bounces, homing: true,
-          color: item.def.color, accent: item.def.accent, radius: 9, life: 2.6, hitSet: new Set()
-        });
-      }
-      return;
-    }
-
-    // 3. T/Z Overload Morph
-    if (shape === "overload") {
-      const count = morphs.includes("split") ? 12 : 8;
-      for (let i = 0; i < count; i++) {
-        const ang = (Math.PI * 2 * i) / count + this.time;
-        this.projectiles.push({
-          x: sx, y: sy, vx: Math.cos(ang) * 270, vy: Math.sin(ang) * 270,
-          dmg: Math.round(dmgVal * 0.78), crit: c.crit, aoe: 24, slow: c.slow,
-          pierceLeft: 1, bouncesLeft: c.bounces, homing: false,
-          color: item.def.color, accent: item.def.accent, radius: 8.5, life: 1.6, hitSet: new Set()
+          x: sx, y: sy, vx: Math.cos(ang) * 280, vy: Math.sin(ang) * 280,
+          dmg: Math.round(dmgVal * 0.92), crit: c.crit, aoe: 38, slow: c.slow,
+          pierceLeft: 2, bouncesLeft: c.bounces, homing: false,
+          color: item.def.color, accent: item.def.accent, radius: 10, life: 2.0, hitSet: new Set()
         });
       }
       return;
@@ -641,11 +671,12 @@ class BattleEngine {
     for (let i = 0; i < count; i++) {
       const ang = baseAng + (i - (count - 1) / 2) * 0.22;
       const spd = isPinball ? 320 : 285;
+      const blockAoe = shape === "block" ? Math.max(c.aoe || 0, 56) : ((item.defId === "slime_fire_4" || item.defId === "slime_cloud_2") ? c.aoe : 0);
       this.projectiles.push({
         x: sx, y: sy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
-        dmg: dmgVal, crit: c.crit, aoe: (item.defId === "slime_fire_4" || item.defId === "slime_cloud_2") ? c.aoe : 0, slow: c.slow,
+        dmg: dmgVal, crit: c.crit, aoe: blockAoe, slow: c.slow,
         pierceLeft: 0, bouncesLeft: c.bounces, homing: false,
-        color: item.def.color, accent: item.def.accent, radius: 9.5, life: isPinball ? 3.2 : 2.1, hitSet: new Set()
+        color: item.def.color, accent: item.def.accent, radius: shape === "block" ? 12 : 9.5, life: isPinball ? 3.2 : 2.1, hitSet: new Set()
       });
     }
   }

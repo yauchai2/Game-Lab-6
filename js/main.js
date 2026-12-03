@@ -309,9 +309,11 @@
 
   function renderShop(animate = false) {
     elShopTray.innerHTML = "";
-    elOddsBadge.textContent = `稀有率 ${Math.round(getRareChance() * 100)}%`;
+    if (elOddsBadge) elOddsBadge.textContent = `稀有率 ${Math.round(getRareChance() * 100)}%`;
     if (elPityBadge) {
-      elPityBadge.textContent = state.pityCounter >= 2 ? "保底 2/3 ✨下抽必稀有!" : `保底 ${state.pityCounter}/3`;
+      const dots = state.pityCounter >= 2 ? "✨" : "●".repeat(state.pityCounter) + "○".repeat(3 - state.pityCounter);
+      elPityBadge.textContent = dots;
+      elPityBadge.title = `保底 ${state.pityCounter}/3（稀有率 ${Math.round(getRareChance() * 100)}%）`;
       elPityBadge.classList.toggle("ready", state.pityCounter >= 2);
     }
 
@@ -319,22 +321,12 @@
       const def = slot.def;
       const lv = getCardLevel(def.id);
       const card = document.createElement("div");
-      card.className = `shop-card rarity-${def.rarity || "common"}${slot.locked ? " locked" : ""}${slot.sold ? " sold" : ""}${animate && !slot.locked ? " gacha-spin" : ""}`;
-
-      const tagLabel =
-        def.category === "active" ? `主動·${def.volume}格` :
-        def.isMorphGem ? "質變寶石💎" :
-        def.category === "support" ? "共振材質" :
-        def.category === "tool" ? "手術耗材" :
-        def.category === "bag" ? "容器" :
-        def.isEmptyRelic ? "留白空格🍃" :
-        def.swallowable ? "可吞噬🫧" : "硬質施壓";
+      card.className = `shop-card minimal-card rarity-${def.rarity || "common"}${slot.locked ? " locked" : ""}${slot.sold ? " sold" : ""}${animate && !slot.locked ? " gacha-spin" : ""}`;
 
       card.innerHTML = `
-        <span class="shop-type-tag ${def.category}">${tagLabel}</span>
+        ${lv > 1 ? `<span class="shop-lv-corner">Lv.${lv}</span>` : ""}
         ${def.category !== "bag" ? `<button class="shop-lock-btn" title="鎖定此商品">${slot.locked ? "🔒" : "🔓"}</button>` : ""}
         <div class="shop-preview">${renderMiniPolyominoSVG(def)}</div>
-        <div class="shop-name">${def.name}${lv > 1 ? ` <span class="card-lv-pip">Lv.${lv}</span>` : ""}</div>
         <div class="shop-price">💰 ${def.price}</div>
       `;
 
@@ -364,67 +356,63 @@
     });
 
     const cost = getRerollCost();
-    btnReroll.textContent = `🎲 抽獎重抽 (${cost === 0 ? "免費" : `${cost}金`})`;
-    btnBuyBag.textContent = state.shopMode === "bags" ? "返回抽獎" : "擴張容器";
+    btnReroll.textContent = `🎲 ${cost === 0 ? "免費" : `${cost}💰`}`;
+    btnBuyBag.textContent = state.shopMode === "bags" ? "🎰 返回" : "🎒 擴張";
   }
 
   function renderMiniPolyominoSVG(def) {
-    if (def.category === "tool") return `<div style="font-size:28px">${def.toolType === "cut" ? "🔪" : "💊"}</div>`;
+    if (def.category === "tool") return `<div style="font-size:30px">${def.toolType === "cut" ? "🔪" : "💊"}</div>`;
     if (def.isMorphGem) {
       const mIcon = { split: "💎", orbit: "🌀", nova: "✴️", bounce: "🟡" }[def.morphType] || "💎";
-      return `<div style="font-size:26px">${mIcon}</div>`;
+      return `<div style="font-size:28px">${mIcon}</div>`;
     }
-    if (def.isEmptyRelic) return `<div style="font-size:26px">🎐</div>`;
+    if (def.isEmptyRelic) return `<div style="font-size:28px">🎐</div>`;
     const cells = def.cells || [[0, 0]];
     const minX = Math.min(...cells.map(p => p[0])), maxX = Math.max(...cells.map(p => p[0]));
     const minY = Math.min(...cells.map(p => p[1])), maxY = Math.max(...cells.map(p => p[1]));
     const cols = maxX - minX + 1, rows = maxY - minY + 1;
-    const s = Math.min(18, Math.floor(44 / Math.max(cols, rows)));
+    const s = Math.min(20, Math.floor(48 / Math.max(cols, rows)));
     const w = cols * s + 4, h = rows * s + 4;
     let rects = "";
     for (const [cx, cy] of cells) {
       const x = (cx - minX) * s + 2, y = (cy - minY) * s + 2;
-      rects += `<rect x="${x + 1}" y="${y + 1}" width="${s - 2}" height="${s - 2}" rx="${def.isSlime ? 6 : 3}" fill="${def.color}" stroke="#593d28" stroke-width="1.2"/>`;
+      rects += `<rect x="${x + 1}" y="${y + 1}" width="${s - 2}" height="${s - 2}" rx="${def.isSlime ? 7 : 3}" fill="${def.color}" stroke="#593d28" stroke-width="1.2"/>`;
     }
     return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${rects}</svg>`;
   }
 
   function showTooltip(def, instance, cx, cy) {
-    let extraHtml = "";
+    const chips = [];
     if (instance && instance.def.isSlime) {
-      const rigLabel = instance.effectiveRigidity === "pudding" ? "🍮 超軟布丁(四向放大)" : instance.effectiveRigidity === "rigid" ? "🧊 剛性反彈壁(180°反彈+盾)" : "🫧 標準果凍";
-      extraHtml += `<div class="tt-meta">形態：${instance.shapeInfo.label}（${instance.shapeInfo.skillLabel}）<br>壓力：${instance.pressure}% · 材質：${rigLabel}<br>吞噬胃容量：${instance.swallowed.length} / ${board.getMaxStomach(instance)}</div>`;
+      chips.push(`${instance.shapeInfo?.glyph || "◎"} ${instance.shapeInfo?.label || ""}`);
+      if (instance.pressure > 0) chips.push(`${instance.pressure >= 75 ? "🔥" : "🫧"} ${instance.pressure}%`);
+      if (instance.swallowed?.length) chips.push(`🍽 ${instance.swallowed.length}/${board.getMaxStomach(instance)}`);
     }
     if (instance && instance.computed) {
       const c = instance.computed;
-      extraHtml += `<div class="tt-good">Lv.${c.cardLv} · 傷害 ${c.finalDamage} · 生命 ${c.maxHp} · 充能 ${c.cooldown.toFixed(2)}s${c.heal ? ` · 治療 ${c.heal}` : ""}</div>`;
+      chips.push(`⚔ ${c.finalDamage}`);
+      chips.push(`❤ ${c.maxHp}`);
+      chips.push(`⏱ ${c.cooldown.toFixed(1)}s`);
+      const bIcons = { steam: "💨", superconduct: "⚡", caramel: "🍯", prism: "🌈" };
+      (c.bleedKinds || []).forEach(k => { if (bIcons[k]) chips.push(bIcons[k]); });
     }
-    if (instance && instance.moodReasons && instance.moodReasons.length > 0) {
-      extraHtml += `<div class="tt-good">${instance.moodReasons.join("<br>")}</div>`;
-    }
-    const displayTitle = instance?.evolvedName ? `👑 ${instance.evolvedName}` : `${def.name}${instance?.isHybrid ? " ✨混種" : ""}`;
-    elTooltip.innerHTML = `<h4>${displayTitle}</h4>${extraHtml}<div>${def.desc}</div>`;
+    const chipHtml = chips.length ? `<div class="tt-chips">${chips.map(x => `<span>${x}</span>`).join("")}</div>` : "";
+    const displayTitle = instance?.evolvedName ? `👑 ${instance.evolvedName}` : `${def.name}${instance?.isHybrid ? " ✨" : ""}`;
+    elTooltip.innerHTML = `<h4>${displayTitle}</h4>${chipHtml}<div class="tt-desc">${def.desc}</div>`;
     elTooltip.classList.remove("hidden");
-    elTooltip.style.left = `${Math.min(window.innerWidth - 275, cx + 14)}px`;
-    elTooltip.style.top = `${Math.min(window.innerHeight - 170, Math.max(12, cy - 16))}px`;
+    elTooltip.style.left = `${Math.min(window.innerWidth - 265, cx + 14)}px`;
+    elTooltip.style.top = `${Math.min(window.innerHeight - 150, Math.max(12, cy - 16))}px`;
   }
 
   function updateInspector(item) {
     if (!item) {
-      elInspector.innerHTML = `<span class="inspector-hint">拖曳史萊姆按 <b>R</b> 切換硬塞形狀；把 1 格裝備／質變寶石直接拖進史萊姆肚內！按 <b>W</b> 開編年史。</span>`;
+      if (elInspector) elInspector.innerHTML = "";
       btnSell.disabled = true;
       if (btnSpit) btnSpit.disabled = true;
       return;
     }
     btnSell.disabled = battle.inBattle;
     if (btnSpit) btnSpit.disabled = battle.inBattle || !(item.swallowed && item.swallowed.length > 0);
-    if (item.def.isSlime) {
-      const label = item.evolvedName ? `👑 ${item.evolvedName}` : `${item.def.name}${item.isHybrid ? " ✨混種" : ""}`;
-      const hpStr = item.computed ? ` · ❤ ${item.computed.maxHp}` : "";
-      elInspector.innerHTML = `<b>${label}</b>｜${item.shapeInfo.label}（${item.shapeInfo.skillLabel}）· 壓力 <b>${item.pressure}%</b>${hpStr} · 胃 ${item.swallowed.length}/${board.getMaxStomach(item)}`;
-    } else {
-      elInspector.innerHTML = `<b>${item.def.name}</b> — ${item.def.desc}`;
-    }
   }
 
   // === Wave Milestone 3-Choose-1 Reward Modal ===
@@ -611,29 +599,27 @@
     const hero = getActiveHero(), core = getActiveCore();
     const stats = board.boardStats || board.evaluateBoard();
 
-    elWave.textContent = `${mode.icon} 波次 ${state.waveIndex + 1} / ${mode.maxWaves}`;
-    elCore.textContent = `${hero.icon} ${hero.name} · ${core.icon} ${core.name}`;
-    elGold.textContent = `金幣：${state.gold}`;
-    elCrystal.textContent = `結晶：${state.save.crystals}`;
-    elSlotsCounter.textContent = `已解鎖 ${board.getUnlockedCount()} / ${GAME_DATA.GRID_COLS * GAME_DATA.GRID_ROWS} 格`;
+    elWave.textContent = `${mode.icon} ${state.waveIndex + 1} / ${mode.maxWaves}`;
+    elCore.textContent = `${hero.icon} ${core.icon}`;
+    elCore.title = `${hero.name} · ${core.name}`;
+    elGold.textContent = `💰 ${state.gold}`;
+    elCrystal.textContent = `💎 ${state.save.crystals}`;
+    elSlotsCounter.textContent = `${board.getUnlockedCount()} / ${GAME_DATA.GRID_COLS * GAME_DATA.GRID_ROWS}`;
 
     elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}`;
     if (battle.hero.shield > 0) { elHeroShield.textContent = `🛡 ${Math.ceil(battle.hero.shield)}`; elHeroShield.classList.remove("hidden"); }
     else elHeroShield.classList.add("hidden");
 
-    const activeCount = stats.activeSlimes.length;
-    const aliveCount = battle.companions.filter(c => !c.dead).length;
-    const avgPress = activeCount > 0 ? Math.round(stats.activeSlimes.reduce((s, x) => s + x.pressure, 0) / activeCount) : 0;
-    const emptyCnt = stats.emptyUnlockedCount || 0;
-    elSynergySummary.textContent = activeCount === 0
-      ? "目前沒有主動史萊姆！從右下抽獎商店拖曳史萊姆進棋盤，按 R 硬塞變形！"
-      : `出戰 ${aliveCount}/${activeCount} 隻 · 平均壓力 ${avgPress}% · 留白空格 ${emptyCnt} · 點擊草地可插旗調動`;
+    if (elSynergySummary) {
+      const activeCount = stats.activeSlimes.length;
+      elSynergySummary.textContent = activeCount === 0 ? "拖曳史萊姆進棋盤" : "";
+    }
 
     // Live Synthesis Bar
     const avail = stats.availableRecipes || [];
     if (!battle.inBattle && avail.length > 0 && elSynthBar) {
       const pair = avail[0];
-      elSynthText.textContent = `✨ 可合成進化：${pair.recipe.icon} ${pair.recipe.name}`;
+      elSynthText.textContent = `${pair.recipe.icon} ${pair.recipe.name}`;
       btnSynthesize.disabled = state.gold < 3;
       elSynthBar.classList.remove("hidden");
     } else if (elSynthBar) {
@@ -641,7 +627,7 @@
     }
 
     if (btnDeck) {
-      btnDeck.textContent = isDeckUnlocked() ? "🃏 卡池" : "🔒 卡池";
+      btnDeck.textContent = isDeckUnlocked() ? "🃏" : "🔒";
     }
 
     btnStartWave.disabled = battle.inBattle;

@@ -8,30 +8,30 @@
 </head>
 <body>
   <div id="app">
-    <!-- 頂部精簡狀態列 -->
+    <!-- 頂部極簡狀態列 -->
     <header id="top-bar">
       <div class="brand-group">
-        <span class="brand-badge">SLIME GRID</span>
-        <h1>史萊姆拼圖防衛戰 <small>v3.3</small></h1>
+        <span class="brand-badge">SLIME</span>
+        <h1>史萊姆拼圖防衛戰 <small>v4.0</small></h1>
       </div>
 
       <div class="status-pills">
-        <div class="pill pill-wave" id="wave-indicator">波次 1 / 8</div>
-        <div class="pill pill-core" id="core-indicator" title="目前主角與核心">核心：未選擇</div>
-        <div class="pill pill-gold" id="gold-indicator">金幣：12</div>
-        <div class="pill pill-crystal" id="crystal-indicator">結晶：0</div>
+        <div class="pill pill-wave" id="wave-indicator">🌿 1 / 8</div>
+        <div class="pill pill-core" id="core-indicator" title="目前主角與核心">🧢 🔥</div>
+        <div class="pill pill-gold" id="gold-indicator">💰 12</div>
+        <div class="pill pill-crystal" id="crystal-indicator">💎 0</div>
       </div>
 
       <div class="top-actions">
-        <button id="btn-codex" class="btn btn-codex" title="開啟《史萊姆編年史》物品、配方與機制百科 (W)">📖 編年史</button>
-        <button id="btn-deck" class="btn btn-soft" title="卡池抽包解鎖與卡牌升級">🃏 卡池</button>
+        <button id="btn-codex" class="btn btn-codex" title="開啟《史萊姆編年史》圖鑑與數值百科 (W)">📖</button>
+        <button id="btn-deck" class="btn btn-soft" title="卡池抽包解鎖與卡牌升級">🃏</button>
         <button id="btn-speed" class="btn btn-soft" title="切換戰鬥速度 (1x / 2x / 4x)">1x</button>
-        <button id="btn-ai-toggle" class="btn btn-ai" title="開啟/關閉 AI 自動玩與自動測試">🤖 AI 自動玩</button>
-        <button id="btn-debug-toggle" class="btn btn-soft" title="開啟/關閉 Debug 面板">🛠 Debug</button>
+        <button id="btn-ai-toggle" class="btn btn-ai" title="開啟/關閉 AI 自動玩">🤖</button>
+        <button id="btn-debug-toggle" class="btn btn-soft" title="開啟/關閉 Debug 面板">🛠</button>
         <button id="btn-bgm" class="btn btn-soft" title="開關繪本背景音樂">🎵</button>
         <button id="btn-mute" class="btn btn-soft" title="開關全部聲音">🔊</button>
-        <button id="btn-upgrades" class="btn btn-warm" title="開啟局外永久升級樹">升級樹</button>
-        <button id="btn-restart" class="btn btn-soft" title="重新開始本局">重開</button>
+        <button id="btn-upgrades" class="btn btn-warm" title="星象天賦樹">🌳</button>
+        <button id="btn-restart" class="btn btn-soft" title="返回開局祭壇">↺</button>
       </div>
     </header>
 
@@ -51,60 +51,49 @@
             <div id="wave-banner" class="hidden"></div>
           </div>
 
-          <div id="battle-overlay-bottom">
-            <div id="synergy-summary">拖曳史萊姆按 R 硬塞變形，把裝備塞進史萊姆肚內，或放入質變寶石改寫技能形態！</div>
+          <div id="battle-overlay-bottom" class="minimal-battle-bottom">
             <button id="btn-start-wave" class="btn btn-primary btn-large">開始第 1 波 ▶</button>
           </div>
         </div>
       </section>
 
-      <!-- 右側：背包棋盤 + 每回合抽獎商店 -->
+      <!-- 右側：極簡背包棋盤 + 視覺化抽獎商店 -->
       <section id="board-pane">
         <div class="satchel-panel">
           <div class="board-header">
             <div class="board-title-group">
-              <h2>史萊姆行囊棋盤</h2>
-              <span id="slots-counter" class="sub-tag">已解鎖 16 / 42 格</span>
+              <h2>🎒 行囊</h2>
+              <span id="slots-counter" class="sub-tag">16 / 42</span>
             </div>
             <div class="board-controls">
-              <button id="btn-rotate" class="btn btn-mini" title="拖曳中切換變形／選中時旋轉後座力方向 (R / 右鍵)">變形/轉向 (R)</button>
+              <button id="btn-rotate" class="btn btn-mini" title="拖曳中切換硬塞變形 (R / 右鍵)">變形 (R)</button>
               <button id="btn-spit" class="btn btn-mini btn-soft" title="將選中史萊姆肚內的裝備吐出來" disabled>吐出</button>
               <button id="btn-sell" class="btn btn-mini btn-danger" title="出售目前選中的道具">出售</button>
             </div>
           </div>
 
           <div id="mobile-pane-tabs" class="mobile-pane-tabs">
-            <button id="tab-board" class="mobile-tab active">🎒 行囊棋盤</button>
-            <button id="tab-shop" class="mobile-tab">🎰 抽獎商店</button>
+            <button id="tab-board" class="mobile-tab active">🎒 行囊</button>
+            <button id="tab-shop" class="mobile-tab">🎰 商店</button>
           </div>
 
           <div id="board-canvas-wrap" class="board-canvas-wrap">
-            <div id="tutorial-bubble" class="tutorial-bubble hidden">
-              <span id="tutorial-step-badge" class="tut-step-badge">新手引導 1/3</span>
-              <span id="tutorial-text" class="tut-text"></span>
-              <button id="btn-skip-tutorial" type="button" class="btn btn-soft btn-mini">略過</button>
-            </div>
             <canvas id="board-canvas"></canvas>
             <div id="synthesis-bar" class="hidden">
-              <span id="synthesis-text">偵測到相鄰可合成進化組合！</span>
-              <button id="btn-synthesize" class="btn btn-gold btn-mini">立即合成 (3金) ✨</button>
+              <span id="synthesis-text">✨ 可合成進化</span>
+              <button id="btn-synthesize" class="btn btn-gold btn-mini">合成 (3💰) ✨</button>
             </div>
-          </div>
-
-          <div id="inspector-bar">
-            <span class="inspector-hint">拖曳史萊姆按 <b>R</b> 切換硬塞形狀；把 1 格裝備／質變寶石直接拖進史萊姆肚內！按 <b>W</b> 開編年史。</span>
           </div>
 
           <div id="shop-section" class="shop-section">
             <div class="shop-header">
               <div class="shop-title-row">
-                <h3>🎰 回合抽獎補給</h3>
-                <span id="odds-badge" class="odds-badge" title="受核心與四葉草影響">稀有率 22%</span>
-                <span id="pity-badge" class="pity-badge" title="每重抽 3 次必出稀有史萊姆、質變寶石或手術耗材">保底 0/3</span>
+                <h3>🎰</h3>
+                <span id="pity-badge" class="pity-badge" title="每重抽 3 次必出稀有">○○○</span>
               </div>
               <div class="shop-actions">
-                <button id="btn-reroll" class="btn btn-warm btn-mini">🎲 抽獎重抽 (2金)</button>
-                <button id="btn-buy-bag" class="btn btn-soft btn-mini" title="切換顯示擴張容器">擴張容器</button>
+                <button id="btn-reroll" class="btn btn-warm btn-mini">🎲 2💰</button>
+                <button id="btn-buy-bag" class="btn btn-soft btn-mini" title="切換顯示擴張容器">🎒 擴張</button>
               </div>
             </div>
             <div id="shop-tray" class="shop-tray"></div>
