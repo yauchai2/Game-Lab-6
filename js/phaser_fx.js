@@ -52,6 +52,7 @@
           self.scene = this;
           self.buildGouacheTextures(this);
           self.ready = true;
+          self.syncSize(self.battleW, self.battleH);
           if (self.pendingBiomeId) {
             self.setBiome(self.pendingBiomeId);
           } else {
@@ -149,12 +150,16 @@
       if (battleW > 10) this.battleW = battleW;
       if (battleH > 10) this.battleH = battleH;
       this.isMobile = typeof window !== "undefined" && window.innerWidth <= 768;
-      if (!this.game || !this.container) return;
+      if (!this.ready || !this.game || !this.game.scale || !this.game.renderer || !this.container) return;
       const rect = this.container.getBoundingClientRect();
       if (rect.width >= 20 && rect.height >= 20) {
-        this.game.scale.resize(Math.floor(rect.width), Math.floor(rect.height));
-        if (this.currentBiomeId && this.ready) {
-          this.setBiome(this.currentBiomeId, true);
+        try {
+          this.game.scale.resize(Math.floor(rect.width), Math.floor(rect.height));
+          if (this.currentBiomeId && this.ready) {
+            this.setBiome(this.currentBiomeId, true);
+          }
+        } catch (err) {
+          console.warn("[PhaserFX] syncSize skipped during boot:", err);
         }
       }
     }

@@ -1537,7 +1537,8 @@ class BoardEngine {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = "#e6d6b8";
+    // v6.0 Storybook Dark Cocoa Soil Backdrop (makes pastel gouache slimes POP!)
+    ctx.fillStyle = "#593f2e";
     ctx.fillRect(0, 0, w, h);
 
     const emptyHighlightSet = new Set(this.emptyHighlightCells.map(([c, r]) => `${c},${r}`));
@@ -1552,19 +1553,19 @@ class BoardEngine {
 
         if (cell.unlocked) {
           this.roundRect(ctx, x + pad, y + pad, this.cellSize - pad * 2, this.cellSize - pad * 2, 10);
-          ctx.fillStyle = "#f7efe0";
+          ctx.fillStyle = "#70533f";
           ctx.fill();
           if (cell.bagType) {
             const bagDef = GAME_DATA.CONTAINERS.find(b => b.bagType === cell.bagType);
-            ctx.fillStyle = bagDef ? bagDef.tileTint : "rgba(255,215,120,0.22)";
+            ctx.fillStyle = bagDef ? bagDef.tileTint : "rgba(255,215,120,0.28)";
             ctx.fill();
           }
           const isMintEmpty = emptyHighlightSet.has(`${c},${r}`);
           if (isMintEmpty) {
-            ctx.fillStyle = `rgba(122, 214, 176, ${0.2 + 0.1 * Math.sin(this.time * 4)})`;
+            ctx.fillStyle = `rgba(122, 214, 176, ${0.26 + 0.12 * Math.sin(this.time * 4)})`;
             ctx.fill();
           }
-          ctx.strokeStyle = isMintEmpty ? "#52b788" : (cell.bagType ? "#b5854b" : "#cbb48f");
+          ctx.strokeStyle = isMintEmpty ? "#7be3a8" : (cell.bagType ? "#e8b86b" : "#4a3324");
           ctx.lineWidth = 2;
           ctx.stroke();
 
@@ -1572,7 +1573,7 @@ class BoardEngine {
           if (isMintEmpty) {
             const sway = Math.sin(this.time * 5 + c + r) * 3;
             const gx = x + this.cellSize * 0.5, gy = y + this.cellSize * 0.66;
-            ctx.strokeStyle = "#4fa874"; ctx.lineWidth = 2; ctx.lineCap = "round";
+            ctx.strokeStyle = "#8ce99a"; ctx.lineWidth = 2; ctx.lineCap = "round";
             ctx.beginPath();
             ctx.moveTo(gx, gy); ctx.quadraticCurveTo(gx - 4 + sway, gy - 8, gx - 6 + sway, gy - 12);
             ctx.moveTo(gx, gy); ctx.quadraticCurveTo(gx + sway, gy - 10, gx + 1 + sway, gy - 15);
@@ -1581,16 +1582,16 @@ class BoardEngine {
           }
 
           if (cell.bagType) {
-            ctx.fillStyle = "rgba(111, 66, 40, 0.42)";
+            ctx.fillStyle = "rgba(255, 245, 224, 0.72)";
             ctx.font = "11px sans-serif"; ctx.textAlign = "right";
             ctx.fillText(cell.bagType === "haste" ? "⚡" : cell.bagType === "stamina" ? "♥" : "🔥", x + this.cellSize - 6, y + 15);
           }
         } else {
           this.roundRect(ctx, x + pad + 2, y + pad + 2, this.cellSize - pad * 2 - 4, this.cellSize - pad * 2 - 4, 8);
-          ctx.fillStyle = "rgba(138, 104, 68, 0.12)";
+          ctx.fillStyle = "rgba(48, 32, 22, 0.38)";
           ctx.fill();
           ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = "rgba(138, 104, 68, 0.3)";
+          ctx.strokeStyle = "rgba(244, 232, 207, 0.22)";
           ctx.lineWidth = 1.5;
           ctx.stroke();
           ctx.setLineDash([]);
@@ -2171,7 +2172,8 @@ class BoardEngine {
   }
 
   roundRect(ctx, x, y, w, h, r) {
-    const rad = Math.min(r, w / 2, h / 2);
+    if (w <= 0 || h <= 0) { ctx.beginPath(); return; }
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
     ctx.beginPath();
     ctx.moveTo(x + rad, y);
     ctx.arcTo(x + w, y, x + w, y + h, rad);
