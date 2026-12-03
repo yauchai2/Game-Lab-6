@@ -45,7 +45,9 @@ class CodexController {
     if (!this.modal) return;
     const btnClose = document.getElementById("btn-close-codex");
     if (btnClose) btnClose.addEventListener("click", () => this.close());
-    this.modal.addEventListener("click", (e) => { if (e.target === this.modal) this.close(); });
+    this.modal.addEventListener("click", (e) => {
+      if (e.target === this.modal && !document.body.classList.contains("in-camp")) this.close();
+    });
 
     this.tabBtns.forEach(btn => {
       btn.addEventListener("click", () => {
