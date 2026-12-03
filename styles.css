@@ -3610,3 +3610,77 @@ body.portrait-storybook {
     display: flex !important;
   }
 }
+
+/* v6.1 Juicy Stage Clear / Victory 3-Star Celebration Banner */
+.sb-clear-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 240, 175, 0.35) 0%, rgba(56, 36, 20, 0.12) 100%);
+  animation: sbClearFade 1.85s ease forwards;
+}
+
+.sb-clear-overlay.hidden {
+  display: none;
+}
+
+.sb-clear-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 24px 12px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #ffe577 0%, #f5b932 100%);
+  border: 4px solid #fff7d6;
+  box-shadow: 0 6px 0 #b87b14, 0 14px 28px rgba(48, 28, 12, 0.42);
+  animation: sbClearPop 0.42s cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+}
+
+.sb-clear-crown {
+  font-size: 24px;
+  line-height: 1;
+  margin-top: -18px;
+  filter: drop-shadow(0 2px 3px rgba(68, 42, 16, 0.4));
+}
+
+.sb-clear-title {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fffdf5;
+  text-shadow: 0 3px 0 #8a5610, 0 0 8px rgba(255, 232, 140, 0.7);
+}
+
+.sb-clear-stars {
+  display: flex;
+  gap: 6px;
+  font-size: 20px;
+}
+
+.sb-clear-stars span {
+  display: inline-block;
+  animation: sbStarBounce 0.45s cubic-bezier(0.22, 1.5, 0.36, 1) both;
+}
+
+.sb-clear-stars span:nth-child(2) { animation-delay: 0.1s; transform: scale(1.18); }
+.sb-clear-stars span:nth-child(3) { animation-delay: 0.2s; }
+
+@keyframes sbClearPop {
+  0% { transform: scale(0.45) translateY(18px); opacity: 0; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+@keyframes sbStarBounce {
+  0% { transform: scale(0) rotate(-35deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes sbClearFade {
+  0%, 75% { opacity: 1; }
+  100% { opacity: 0; }
+}

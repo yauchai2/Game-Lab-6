@@ -453,16 +453,36 @@
       if (!this.ready || !this.scene) return;
       const sw = this.scene.scale.width || 640;
       this.burst(this.battleW * 0.5, this.battleH * 0.18, "fx_spark", {
-        count: 20,
-        x: { min: -sw * 0.35, max: sw * 0.35 },
-        speedY: { min: 45, max: 150 },
-        speedX: { min: -60, max: 60 },
-        scale: { start: 0.56, end: 0.08 },
+        count: 26,
+        x: { min: -sw * 0.38, max: sw * 0.38 },
+        speedY: { min: 45, max: 160 },
+        speedX: { min: -70, max: 70 },
+        gravityY: 160,
+        scale: { start: 0.62, end: 0.08 },
         alpha: { start: 1, end: 0 },
-        lifespan: 820,
+        lifespan: 920,
         tint: [0xffd166, 0x80ed99, 0x90e0ef, 0xff8fab],
         blendMode: "ADD"
       });
+    }
+
+    emitVictoryFanfare() {
+      if (!this.ready || !this.scene) return;
+      this.emitWaveCleared();
+      this.burst(this.battleW * 0.5, this.battleH * 0.78, "fx_dot", {
+        count: 34,
+        speedY: { min: -280, max: -120 },
+        speedX: { min: -140, max: 140 },
+        gravityY: 320,
+        scale: { start: 0.56, end: 0.14 },
+        alpha: { start: 1, end: 0 },
+        lifespan: 1200,
+        tint: [0xffd447, 0xffe885, 0xffae00],
+        blendMode: "ADD"
+      });
+      if (this.scene.cameras?.main) {
+        this.scene.cameras.main.flash(200, 255, 245, 195, false);
+      }
     }
   }
 

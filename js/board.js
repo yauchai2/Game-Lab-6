@@ -27,6 +27,7 @@ class BoardEngine {
 
     this.impulseQueue = [];
     this.waveRings = [];
+    this.starBeams = []; // v6.1 Board-to-Battle rising starlight energy pillars!
     this.colorBleedSeams = []; // { x1, y1, x2, y2, colorA, colorB, mixColor, kind }
     this.emptyHighlightCells = [];
     this.availableRecipes = [];
@@ -169,6 +170,7 @@ class BoardEngine {
     this.items = [];
     this.impulseQueue = [];
     this.waveRings = [];
+    this.starBeams = [];
     this.colorBleedSeams = [];
     this.selectedUid = null;
     this.dragging = null;
@@ -713,6 +715,22 @@ class BoardEngine {
         x: srcCenter.x, y: srcCenter.y, r: 10, maxR: this.cellSize * (isMegaBurst ? 1.15 : 0.78),
         color: sourceItem.def.accent || "#fff6dc", life: 0.28, maxLife: 0.28
       });
+    }
+
+    // v6.1 Rising Starlight Energy Beams shooting UPWARD from board cells to Battle Arena!
+    if (this.starBeams && this.starBeams.length < 18) {
+      const cellsToBeam = isMegaBurst ? sourceItem.relCells : [sourceItem.relCells[0]];
+      for (const [dx, dy] of cellsToBeam) {
+        const bx = this.originX + (sourceItem.gx + dx + 0.5) * this.cellSize;
+        const by = this.originY + (sourceItem.gy + dy + 0.5) * this.cellSize;
+        this.starBeams.push({
+          x: bx, y: by, startY: by,
+          color: sourceItem.def.accent || sourceItem.def.color || "#ffe066",
+          life: isMegaBurst ? 0.62 : 0.44,
+          maxLife: isMegaBurst ? 0.62 : 0.44,
+          mega: Boolean(isMegaBurst)
+        });
+      }
     }
 
     const visited = new Set([sourceItem.uid]);
@@ -1505,6 +1523,15 @@ class BoardEngine {
       if (wr.life <= 0) this.waveRings.splice(i, 1);
     }
 
+    if (this.starBeams) {
+      for (let i = this.starBeams.length - 1; i >= 0; i--) {
+        const sb = this.starBeams[i];
+        sb.life -= dt;
+        sb.y -= (sb.mega ? 380 : 290) * dt;
+        if (sb.life <= 0) this.starBeams.splice(i, 1);
+      }
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
@@ -1728,6 +1755,28 @@ class BoardEngine {
       ctx.strokeStyle = wr.color; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(wr.x, wr.y, wr.r, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
+    }
+
+    // 5b. v6.1 Rising Starlight Energy Pillars (Board -> Battle visual connection!)
+    if (this.starBeams && this.starBeams.length > 0) {
+      for (const sb of this.starBeams) {
+        const ratio = Math.max(0, sb.life / sb.maxLife);
+        ctx.save();
+        const beamH = Math.max(16, sb.startY - sb.y);
+        const beamW = sb.mega ? 12 : 7;
+        const grad = ctx.createLinearGradient(sb.x, sb.y, sb.x, sb.startY);
+        grad.addColorStop(0, "rgba(255, 252, 224, 0.95)");
+        grad.addColorStop(0.45, sb.color);
+        grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.globalAlpha = ratio * 0.92;
+        ctx.fillStyle = grad;
+        ctx.fillRect(sb.x - beamW * 0.5, sb.y, beamW, beamH);
+        ctx.font = `${sb.mega ? 18 : 14}px sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("⭐", sb.x, sb.y);
+        ctx.restore();
+      }
     }
 
     // 6. Dragged Piece (+ subtle touch tether line so finger never obscures target!)
@@ -2047,6 +2096,44 @@ class BoardEngine {
       ctx.fill();
 
       this.drawDiegeticSlimeFace(ctx, faceX, faceY, item, isFloating);
+
+      // v6.1 Multi-Cell Cute Eyes on every extra cell of a polyomino slime (matches storybook video!)
+      if (cells.length > 1 && !item.isFallen && !(item.deflateTimer > 0)) {
+        for (let ci = 1; ci < cells.length; ci++) {
+          const [cdx, cdy] = cells[ci];
+          const cx = cdx * cs - ((maxX + 1) * cs) / 2 + cs * 0.5;
+          const cy = cdy * cs - ((maxY + 1) * cs) / 2 + cs * 0.52;
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(cx - 5.2, cy - 1, 3.8, 0, Math.PI * 2);
+          ctx.arc(cx + 5.2, cy - 1, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#3c281b";
+          ctx.beginPath();
+          ctx.arc(cx - 5.2, cy - 1, 1.9, 0, Math.PI * 2);
+          ctx.arc(cx + 5.2, cy - 1, 1.9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(255, 130, 120, 0.48)";
+          ctx.beginPath();
+          ctx.ellipse(cx - 8.5, cy + 3.2, 2.5, 1.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(cx + 8.5, cy + 3.2, 2.5, 1.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // v6.1 Comic white jiggle ticks (\\ //) around lively / pressured slimes!
+      if (!isFloating && !item.isFallen && !(item.deflateTimer > 0) && (item.pressure >= 45 || item.castFlash > 0.1 || Math.abs(item.vsx || 0) > 0.6)) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255, 252, 240, 0.88)";
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = "round";
+        const tx = hrx + 4, ty = hry + 5;
+        ctx.beginPath();
+        ctx.moveTo(tx - 6, ty - 2); ctx.lineTo(tx - 2, ty + 2);
+        ctx.moveTo(tx - 2, ty - 6); ctx.lineTo(tx + 1, ty - 1);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // B5: Shiny Slime Sparkling Gold Star Badge!
       if (item.isShiny) {

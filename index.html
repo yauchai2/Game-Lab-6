@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v6.0</title>
-  <link rel="stylesheet" href="styles.css?v=6.0.0" />
+  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v6.1</title>
+  <link rel="stylesheet" href="styles.css?v=6.1.0" />
 </head>
 <body class="portrait-storybook">
   <div id="app" class="storybook-shell">
@@ -17,7 +17,7 @@
       <div class="drawer-meta-row">
         <span class="pill pill-core" id="core-indicator" title="目前主角與核心">🧢 🔥</span>
         <span class="pill pill-crystal" id="crystal-indicator">💎 0</span>
-        <span class="drawer-ver">v6.0</span>
+        <span class="drawer-ver">v6.1</span>
       </div>
       <div class="drawer-btn-grid">
         <button id="btn-codex" class="btn btn-codex" title="開啟《史萊姆編年史》圖鑑 (W)">📖 編年史</button>
@@ -64,6 +64,15 @@
         </div>
 
         <div id="wave-banner" class="hidden"></div>
+
+        <!-- v6.1 過波／通關三星慶祝橫幅（非阻塞自動淡出） -->
+        <div id="stage-clear-overlay" class="sb-clear-overlay hidden" aria-hidden="true">
+          <div class="sb-clear-badge">
+            <div class="sb-clear-crown">👑</div>
+            <div id="stage-clear-title" class="sb-clear-title">STAGE CLEAR!</div>
+            <div class="sb-clear-stars"><span>⭐</span><span>⭐</span><span>⭐</span></div>
+          </div>
+        </div>
       </div>
     </section>
 
