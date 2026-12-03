@@ -1,7 +1,8 @@
 # Game-Lab-6：《史萊姆拼圖防衛戰》（Slime Grid Auto-Battler）
 
-- **目前版本**：`v4.2 Diegetic Storybook + 2D Physics Prototype`
-- **技術棧**：零建置純原生 HTML5 Canvas 2D + CSS3 + ES6 JS + 自研輕量 2D 物理模組（`js/physics.js`）+ Web Audio API 程式合成音樂與音效
+- **目前版本**：`v4.3 Gravity Physics Satchel + Expanded Content`
+- **公開試玩連結**：`https://yauchai2.github.io/Game-Lab-6/`
+- **技術棧**：零建置純原生 HTML5 Canvas 2D + CSS3 + ES6 JS + 自研輕量 2D 物理模組（`js/physics.js`, `js/gravity_bag.js`）+ Web Audio API 程式合成音樂與音效
 - **視覺方向**：Amelicart 暖色水彩繪本風＋極簡去 UI 化（以動畫、果汁水位、水彩混色與表情傳達狀態）
 
 ---
@@ -55,6 +56,10 @@
   - **Phase 1（戰場剛體與撞擊）**：`SpatialHash` + 固定步長 `ArenaPhysics`，實作質量／彈性／阻尼、Pop & Deflate 與 Idea A 形狀擊退衝量、撞牆額外傷害與暈眩（Wall-Slam）、魔物間保齡球動量傳導（Domino）與 Debug 速度向量疊層。
   - **Phase 2（元素力場與彈性菇菇柱）**：冰面低阻尼滑行、蒸氣擴散氣流、沼澤奇點引力漩渦，以及戰場兩側可反彈魔物與彈射彈幕的彈性菇菇柱。
   - **Phase 3（棋盤軟物質果凍網格）**：`SoftBodyMesh` 真實多格輪廓質點彈簧、拖曳掠過鄰居即時果凍凹陷（Poke）、全向波紋實體震波與高壓膨脹／漏氣重力扁塌。
+- [x] **重力物理背包、新內容與難度微調（v4.3）**：
+  - **重力物理背包（`js/gravity_bag.js`）**：取代原靜態商店卡片盤；開局、每波通關戰利品、波次寶箱與金幣空投皆以 2D 重力自由落體彈跳堆疊進皮革背包，可直接抓起拖上棋盤或將棋盤道具放回暫存。
+  - **內容擴充**：新增 3 隻史萊姆（蜂蜜、熔岩重錘、晶鏡稜鏡）、2 種水彩混色反應（火＋雷 `💥` 電漿爆衝、雷＋草 `🌿` 雷藤過載）與 2 組命名進化配方（電漿磁軌史萊姆、蜂王蜜露史萊姆）。
+  - **W4～W8 難度曲線微調**：強化困難／夢魘中前段敵人密度與倍率，20 場壓測下標準冒險夢魘（Meta Lv.0）勝率收斂至約 60%（平均 6.8/8 波），策略張力更明確。
 - *(目前仍處於原型研發階段，暫不進行 Godot 4 移植。)*
 
 ---
