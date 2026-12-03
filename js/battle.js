@@ -39,6 +39,7 @@ class BattleEngine {
 
     this.rallyFlag = null;
     this.rallyCooldown = 0;
+    this.rallyChargesLeft = 2;
 
     this.companions = [];
     this.enemies = [];
@@ -96,20 +97,21 @@ class BattleEngine {
         }
       }
 
-      if (this.rallyCooldown > 0) return;
-      this.rallyFlag = { x: fx, y: fy, life: 3.6, auraRadius: 112, healTick: 0.9 };
-      this.rallyCooldown = 4.0;
+      if (this.rallyCooldown > 0 || (this.rallyChargesLeft || 0) <= 0) return;
+      this.rallyChargesLeft--;
+      this.rallyFlag = { x: fx, y: fy, life: 4.0, auraRadius: 112, healTick: 0.9 };
+      this.rallyCooldown = 12.0;
       const healMult = (this.hero.grievousTimer || 0) > 0 ? 0.45 : 1.0;
-      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + Math.max(2, Math.round(8 * healMult)));
+      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + Math.max(2, Math.round(10 * healMult)));
       let healedAny = false;
       for (const c of this.companions) {
         if (!c.dead && Math.hypot(c.x - fx, c.y - fy) <= 135) {
-          c.hp = Math.min(c.maxHp, c.hp + Math.max(4, Math.round(c.maxHp * 0.16 * healMult)));
+          c.hp = Math.min(c.maxHp, c.hp + Math.max(5, Math.round(c.maxHp * 0.18 * healMult)));
           healedAny = true;
         }
       }
       SFX.playPurr();
-      this.floatingNums.push({ x: fx, y: fy - 24, text: healedAny ? "🚩 急救光環!" : "🚩 集結急救!", color: "#9ff078", scale: 1.05, life: 0.9 });
+      this.floatingNums.push({ x: fx, y: fy - 24, text: `🚩 ${healedAny ? "急救" : "集結"} (剩${this.rallyChargesLeft})`, color: "#9ff078", scale: 1.05, life: 0.95 });
       this.effects.push({ type: "ring", x: fx, y: fy, radius: 112, color: "#7ce89e", life: 0.45, maxLife: 0.45 });
     });
 
@@ -279,12 +281,14 @@ class BattleEngine {
     const hpDiff = newMaxHp - this.hero.maxHp;
     this.hero.maxHp = newMaxHp;
     if (hpDiff > 0) this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + hpDiff);
-    const healPct = 0.06 + (this.activeEventMod?.healHeroPct || 0);
+    const healPct = 0.03 + (this.activeEventMod?.healHeroPct || 0);
     this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + Math.round(this.hero.maxHp * healPct));
     this.hero.shield = (stats.heroShieldStart || 0) + startShieldBonus + (this.activeEventMod?.heroShieldBonus || 0);
-    this.hero.baseAtk = 10 + (stats.heroAtkBonus || 0);
+    this.hero.baseAtk = 6 + (stats.heroAtkBonus || 0);
     this.hero.atkTimer = 0.35;
     this.hero.classAbilityTimer = 2.6;
+    this.rallyChargesLeft = waveDef.type === "boss" ? 3 : 2;
+    this.rallyCooldown = 0;
     this.spawnArenaBumpers(waveDef);
 
     if (this.gameMode === "defense") {
@@ -310,9 +314,9 @@ class BattleEngine {
     for (const c of this.companions) {
       c.maxHp = Math.round((c.item.computed?.maxHp || 80) * slimeHpMod);
       if (c.wasFallenPrevWave) {
-        c.hp = Math.round(c.maxHp * (isHardPlus ? 0.50 : 0.65));
+        c.hp = Math.round(c.maxHp * (isHardPlus ? 0.40 : 0.60));
       } else if (isHardPlus && c.hp > 0 && c.hp < c.maxHp) {
-        c.hp = Math.min(c.maxHp, c.hp + Math.round(c.maxHp * 0.35));
+        c.hp = Math.min(c.maxHp, c.hp + Math.round(c.maxHp * 0.20));
       } else {
         c.hp = c.maxHp;
       }
@@ -1404,10 +1408,10 @@ class BattleEngine {
           this.floatingNums.push({ x: d.x, y: d.y - 14, text: `🥚 ${shp.glyph}${shp.label}!`, color: "#ffe878", scale: 1.15, life: 1.1 });
           SFX.playSynthesize();
         } else if (d.kind === "gold") {
-          if (this.callbacks.onFieldGold) this.callbacks.onFieldGold(2);
-          this.floatingNums.push({ x: d.x, y: d.y - 12, text: "+2💰", color: "#ffe066", scale: 1.05, life: 0.8 });
+          if (this.callbacks.onFieldGold) this.callbacks.onFieldGold(1);
+          this.floatingNums.push({ x: d.x, y: d.y - 12, text: "+1💰", color: "#ffe066", scale: 1.0, life: 0.8 });
           SFX.playCoin();
-        } else { this.healHero(16); SFX.playPurr(); }
+        } else { this.healHero(8); SFX.playPurr(); }
         this.fieldDrops.splice(i, 1);
         continue;
       }
@@ -1700,7 +1704,7 @@ class BattleEngine {
 
     this.physics.step(dt, this.enemies, fields, this.bumpers, this.getArenaBounds(), {
       onWallSlam: (e, impactSpeed) => {
-        const slamDmg = Math.max(4, Math.round(impactSpeed * 0.085));
+        const slamDmg = Math.max(3, Math.round(impactSpeed * 0.055));
         this.damageEnemy(e, slamDmg, false, "#fff0a8", true);
         this.floatingNums.push({ x: e.x, y: e.y - e.def.radius - 10, text: `💥撞牆 ${slamDmg}`, color: "#ffe478", scale: 0.95, life: 0.65 });
         this.effects.push({ type: "ring", x: e.x, y: e.y, radius: e.def.radius + 18, color: "#fff4c2", life: 0.24, maxLife: 0.24 });
@@ -1831,7 +1835,7 @@ class BattleEngine {
         this.enemies.splice(idx, 1);
         this.killsThisRun++;
         this.effects.push({ type: "puff", x: enemy.x, y: enemy.y, color: "#fff8e7", radius: enemy.def.radius * 1.2, life: 0.35, maxLife: 0.35 });
-        if ((enemy.def.elite || enemy.def.isBoss || (this.waveTimer > 15 && Math.random() < 0.065)) && this.shapeEggsDroppedThisWave < 2) {
+        if ((enemy.def.elite || enemy.def.isBoss || (this.waveTimer > 22 && Math.random() < 0.05)) && this.shapeEggsDroppedThisWave < 1) {
           const multiSlimes = Object.values(GAME_DATA.ITEMS).filter(it => it.isSlime && (it.volume || 1) >= 2);
           if (multiSlimes.length > 0) {
             this.shapeEggsDroppedThisWave++;
@@ -1839,7 +1843,7 @@ class BattleEngine {
             const shapeCells = this.board.getRandomShapeVariant ? this.board.getRandomShapeVariant(pick) : pick.cells;
             this.fieldDrops.push({ x: enemy.x, y: enemy.y, kind: "slime_egg", slimeDef: pick, shapeCells, life: 35.0 });
           }
-        } else if (enemy.def.elite || Math.random() < 0.14) {
+        } else if (enemy.def.elite || Math.random() < 0.07) {
           this.fieldDrops.push({ x: enemy.x, y: enemy.y, kind: Math.random() < 0.62 ? "gold" : "berry", life: 12.0 });
         }
       }

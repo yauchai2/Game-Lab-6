@@ -290,7 +290,7 @@
       if (px >= 0 && px <= rect.width && py >= 0 && py <= rect.height && gravityBag.isInSellChute(px, py)) {
         gravityBag.sellChuteHighlight = false;
         const def = dragObj.item.def;
-        const refund = Math.max(2, Math.floor((def.price || 4) * 0.55) + ((dragObj.item.swallowed || []).length * 2));
+        const refund = Math.max(1, Math.floor((def.price || 4) * 0.40) + ((dragObj.item.swallowed || []).length));
         state.gold += refund;
         SFX.playCoin();
         showWaveBanner(`💰 已回收「${def.name}」獲得 +${refund} 金幣！`, "normal");
@@ -325,7 +325,7 @@
     },
     onSellBody: (body) => {
       if (battle.inBattle || !body) return;
-      const refund = Math.max(2, Math.floor((body.def.price || 4) * 0.55));
+      const refund = Math.max(1, Math.floor((body.def.price || 4) * 0.40));
       gravityBag.removeBody(body.uid);
       state.gold += refund;
       SFX.playCoin();
@@ -375,7 +375,7 @@
 
     const diff = getActiveDifficulty();
     state.waveIndex = 0;
-    state.gold = 8 + meta.startGold;
+    state.gold = 3 + meta.startGold;
     state.freeBagPicksLeft = 1;
     state.freeRerollsLeft = meta.freeRerolls + (core.extraFreeReroll || 0);
     state.rerollCountThisWave = 0;
@@ -384,14 +384,16 @@
 
     board.initGrid(meta.extraSlots);
     if (core.starterItem) board.tryAutoPlace(core.starterItem);
-    if (hero.starterItem) board.tryAutoPlace(hero.starterItem);
     board.evaluateBoard();
 
     battle.resetHeroForRun(100 + meta.heroHp, meta.agilityMult, mode.id, diff);
     battle.syncCompanionsFromBoard();
 
     gravityBag.clear();
-    rollShop(true, true, false, 3, true);
+    if (hero.starterItem && GAME_DATA.ITEMS[hero.starterItem]) {
+      gravityBag.dropItems([{ def: GAME_DATA.ITEMS[hero.starterItem], free: true }]);
+    }
+    rollShop(true, true, false, 2, true);
     state.tutorialStep = state.save.tutorialDone ? 3 : 0;
     renderTutorialBubble();
     modalStart.classList.add("hidden");
@@ -408,7 +410,7 @@
 
   function getRerollCost() {
     if (state.freeRerollsLeft > 0) return 0;
-    return 3 + state.rerollCountThisWave * 2;
+    return 4 + state.rerollCountThisWave * 2;
   }
 
   function rollShop(ignoreLocks = false, animate = true, guaranteeRare = false, dropCount = 3, isFreeDrop = true) {
@@ -726,11 +728,12 @@
     const clearedWaveDef = waveDef;
     state.waveIndex++;
     const meta = getMetaBonuses(), core = getActiveCore();
-    state.freeBagPicksLeft = 1;
+    // v5.0 Scarcity: Free pick only on odd waves (W1/W3/W5/W7...); even waves require gold!
+    state.freeBagPicksLeft = (state.waveIndex % 2 === 0) ? 1 : 0;
     state.freeRerollsLeft = meta.freeRerolls + (core.extraFreeReroll || 0);
     state.rerollCountThisWave = 0;
     state.shopMode = "items";
-    rollShop(false, true, false, 3, true);
+    rollShop(false, true, false, 3, state.freeBagPicksLeft > 0);
     refreshUI();
 
     const nextWave = GAME_DATA.WAVES[state.waveIndex];
@@ -845,7 +848,8 @@
     if (!battle.inBattle && avail.length > 0 && elSynthBar) {
       const pair = avail[0];
       elSynthText.textContent = `${pair.recipe.icon} ${pair.recipe.name}`;
-      btnSynthesize.disabled = state.gold < 3;
+      btnSynthesize.disabled = state.gold < 4;
+      btnSynthesize.textContent = "合成 (4💰) ✨";
       elSynthBar.classList.remove("hidden");
     } else if (elSynthBar) {
       elSynthBar.classList.add("hidden");
@@ -1249,8 +1253,8 @@
     btnSynthesize.addEventListener("click", () => {
       if (battle.inBattle) return;
       const avail = board.availableRecipes || [];
-      if (avail.length === 0 || state.gold < 3) { SFX.playShiver(); return; }
-      state.gold -= 3;
+      if (avail.length === 0 || state.gold < 4) { SFX.playShiver(); return; }
+      state.gold -= 4;
       board.synthesizePair(avail[0]);
       refreshUI();
     });
@@ -1507,7 +1511,8 @@
     battle.render();
 
     if (battle.inBattle) {
-      elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}`;
+      const flags = "🚩".repeat(Math.max(0, battle.rallyChargesLeft || 0));
+      elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}${flags ? ` ${flags}` : ""}`;
       if (battle.hero.shield > 0) { elHeroShield.textContent = `🛡 ${Math.ceil(battle.hero.shield)}`; elHeroShield.classList.remove("hidden"); }
       else elHeroShield.classList.add("hidden");
     }
