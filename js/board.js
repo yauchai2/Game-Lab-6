@@ -155,12 +155,13 @@ class BoardEngine {
     for (let r = 0; r < this.rows; r++) {
       const row = [];
       for (let c = 0; c < this.cols; c++) {
-        const unlocked = c >= 1 && c <= 4 && r >= 1 && r <= 4;
+        // v5.0 Scarcity: Start with a tight 12-cell (4x3) satchel so every cell & bag upgrade matters!
+        const unlocked = c >= 1 && c <= 4 && r >= 1 && r <= 3;
         row.push({ unlocked, bagType: null });
       }
       this.grid.push(row);
     }
-    const extraOrder = [[5, 2], [5, 3], [0, 2], [0, 3], [2, 0], [3, 0]];
+    const extraOrder = [[2, 4], [3, 4], [1, 4], [4, 4], [5, 2], [0, 2]];
     for (let i = 0; i < Math.min(extraSlots, extraOrder.length); i++) {
       const [c, r] = extraOrder[i];
       this.grid[r][c].unlocked = true;
@@ -242,7 +243,7 @@ class BoardEngine {
   getMaxStomach(item) {
     if (!item.def.isSlime) return 0;
     const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
-    const base = Math.floor(item.volume / 2);
+    const base = item.volume >= 4 ? 2 : 1;
     return base + (hero?.id === "hero_dango" ? 1 : 0);
   }
 
@@ -831,7 +832,7 @@ class BoardEngine {
         }
 
         let evoDmg = 0, evoHeal = 0, evoSlow = 0, evoChains = 0, evoAoeMult = 1.0;
-        if (item.evolvedRecipeId === "recipe_flame_blade") evoDmg = 0.30;
+        if (item.evolvedRecipeId === "recipe_flame_blade") evoDmg = 0.18;
         else if (item.evolvedRecipeId === "recipe_feast_jelly") evoHeal = 10;
         else if (item.evolvedRecipeId === "recipe_prism_frost") { evoDmg = 0.25; evoSlow = 0.55; }
         else if (item.evolvedRecipeId === "recipe_steam_burst") { evoDmg = 0.40; evoSlow = 0.50; }
@@ -961,7 +962,7 @@ class BoardEngine {
     const idx = this.items.findIndex(i => i.uid === this.selectedUid);
     if (idx === -1) return 0;
     const item = this.items[idx];
-    const refund = Math.max(2, Math.floor(item.def.price * 0.65) + item.swallowed.length * 2);
+    const refund = Math.max(1, Math.floor(item.def.price * 0.40) + item.swallowed.length);
     this.items.splice(idx, 1);
     this.selectedUid = null;
     SFX.playCoin();
