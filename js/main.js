@@ -237,11 +237,39 @@
         const show = Boolean(dragging && dragging.item?.def?.isSlime && (dragging.isTouch || window.innerWidth <= 768));
         fab.classList.toggle("hidden", !show);
       }
+      const ghost = document.getElementById("mobile-drag-ghost");
+      if (ghost) {
+        if (!dragging) {
+          ghost.classList.add("hidden");
+        } else {
+          const def = dragging.item.def;
+          const elIcon = { fire: "🔥", frost: "❄️", volt: "⚡", leaf: "🌿", arcane: "🔮", wind: "💨", rock: "🪨" }[def.element];
+          const itemIcon = { item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️", gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡", relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊" }[def.id];
+          ghost.style.background = def.color || "#fff4d9";
+          ghost.textContent = itemIcon || elIcon || "🫧";
+        }
+      }
       if (!dragging && typeof gravityBag !== "undefined") {
         gravityBag.sellChuteHighlight = false;
       }
     },
-    onDragMove: (clientX, clientY) => {
+    onDragMove: (clientX, clientY, dragging) => {
+      // Show floating cross-canvas ghost whenever finger is outside #board-canvas (e.g. crossing from Gravity Bag!)
+      const ghost = document.getElementById("mobile-drag-ghost");
+      if (ghost && dragging) {
+        const bRect = board.canvas.getBoundingClientRect();
+        const yOff = dragging.isTouch ? -52 : 0;
+        const gx = clientX;
+        const gy = clientY + yOff;
+        const insideBoard = gx >= bRect.left && gx <= bRect.right && gy >= bRect.top && gy <= bRect.bottom;
+        if (insideBoard) {
+          ghost.classList.add("hidden");
+        } else {
+          ghost.style.left = `${gx}px`;
+          ghost.style.top = `${gy}px`;
+          ghost.classList.remove("hidden");
+        }
+      }
       if (typeof gravityBag === "undefined" || !gravityBag.canvas) return;
       const rect = gravityBag.canvas.getBoundingClientRect();
       const px = clientX - rect.left;
@@ -291,6 +319,12 @@
       elTooltip.classList.add("hidden");
       gravityBag.removeBody(body.uid);
       board.startShopDrag(body.def, -1, clientX, clientY, body, isTouch);
+      const ghost = document.getElementById("mobile-drag-ghost");
+      if (ghost) {
+        ghost.style.left = `${clientX}px`;
+        ghost.style.top = `${clientY + (isTouch ? -52 : 0)}px`;
+        ghost.classList.remove("hidden");
+      }
     },
     shouldPulseSwallow: () => getOnboardingCue() === "swallow" && !board.items.some(it => it.def.swallowable)
   });
@@ -449,8 +483,10 @@
     });
 
     const cost = getRerollCost();
-    btnReroll.textContent = `🎲 ${cost === 0 ? "免費空投" : `空投 ${cost}💰`}`;
+    btnReroll.textContent = `🎲 ${cost === 0 ? "免費" : `${cost}💰`}`;
     btnBuyBag.textContent = state.shopMode === "bags" ? "🧺 返回" : "🎒 擴張";
+    const mStart = document.getElementById("btn-mobile-start-wave");
+    if (mStart) mStart.textContent = `▶ 第${state.waveIndex + 1}波`;
   }
 
   function renderMiniPolyominoSVG(def) {
@@ -1176,6 +1212,8 @@
       launchWave(waveDef, null);
     }
   });
+  const btnMobileStartWave = document.getElementById("btn-mobile-start-wave");
+  if (btnMobileStartWave) btnMobileStartWave.addEventListener("click", () => btnStartWave.click());
 
   if (btnSynthesize) {
     btnSynthesize.addEventListener("click", () => {
