@@ -10,6 +10,7 @@
   const FIXED_DT = 1 / 60;
 
   // === 1. Spatial Hash Grid ===
+  // === [SECTION: SPATIAL_HASH — Owner: battle / combat] ===
   class SpatialHash {
     constructor(cellSize = 64) {
       this.cellSize = cellSize;
@@ -66,6 +67,7 @@
   }
 
   // === 2. Arena 2D Rigid-Body & Elemental Field Physics ===
+  // === [SECTION: ARENA_PHYSICS — Owner: battle / combat] ===
   class ArenaPhysics {
     constructor() {
       this.hash = new SpatialHash(64);
@@ -317,6 +319,7 @@
   // === 3. Board Soft-Body Spring-Mass Jelly Contour ===
   // Builds an exact CCW perimeter loop around any polyomino (1x1, 1x4, 2x2, L/T/Z),
   // subdividing each cell edge into elastic spring nodes for genuine jelly squish & ripple!
+  // === [SECTION: SOFT_BODY_MESH — Owner: board / core] ===
   class SoftBodyMesh {
     constructor(relCells, cellSize) {
       this.nodes = [];
