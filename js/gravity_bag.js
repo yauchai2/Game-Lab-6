@@ -54,16 +54,17 @@ class GravityBagEngine {
     });
   }
 
-  spawnBody(def, free = true, dropX = null, dropY = null) {
+  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false) {
     // Keep satchel tidy if over capacity by popping oldest non-rare body
     while (this.bodies.length >= this.maxCapacity) {
-      const dropIdx = this.bodies.findIndex(b => b.def.rarity !== "rare");
+      const dropIdx = this.bodies.findIndex(b => b.def.rarity !== "rare" && !b.stashed);
       this.bodies.splice(dropIdx >= 0 ? dropIdx : 0, 1);
     }
     const vol = def.volume || (def.cells ? def.cells.length : 1);
     const r = def.isSlime ? (vol >= 4 ? 23 : vol === 3 ? 20 : vol === 2 ? 18 : 15) : 16;
     const pad = r + 14;
-    const x = dropX !== null ? Math.max(pad, Math.min(this.width - pad, dropX)) : (pad + Math.random() * Math.max(20, this.width - pad * 2));
+    const maxW = Math.max(pad + 20, this.width - 66); // keep clear of bottom-right sell chute
+    const x = dropX !== null ? Math.max(pad, Math.min(maxW, dropX)) : (pad + Math.random() * Math.max(20, maxW - pad));
     const y = dropY !== null ? dropY : (-r - Math.random() * 14);
     const body = {
       uid: this.nextUid++,
@@ -78,11 +79,37 @@ class GravityBagEngine {
       sx: 0.88,
       sy: 1.14,
       free,
-      price: free ? 0 : (def.price || 3),
+      stashed,
+      price: (free || stashed) ? 0 : (def.price || 3),
       landedOnce: false
     };
     this.bodies.push(body);
     return body;
+  }
+
+  // Compute effective gold cost respecting per-wave free pick quota
+  getEffectivePrice(body) {
+    if (!body) return 0;
+    if (body.stashed) return 0;
+    const freeLeft = this.callbacks.getFreePicksLeft ? this.callbacks.getFreePicksLeft() : 0;
+    if (body.free && freeLeft > 0) return 0;
+    return body.def.price || 3;
+  }
+
+  // Playful toy shake: bounce all slimes inside the pouch!
+  shakeAll() {
+    for (const b of this.bodies) {
+      b.vy = -(185 + Math.random() * 110);
+      b.vx += (Math.random() - 0.5) * 140;
+      b.angVel += (Math.random() - 0.5) * 6;
+      b.sx = 0.82;
+      b.sy = 1.24;
+    }
+    if (this.bodies.length > 0 && typeof SFX !== "undefined" && SFX.playBoing) SFX.playBoing(1);
+  }
+
+  isInSellChute(px, py) {
+    return px >= this.width - 58 && py >= this.height - 44;
   }
 
   removeBody(uid) {
@@ -131,16 +158,28 @@ class GravityBagEngine {
     });
 
     this.canvas.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
       const rect = this.canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
       const hit = this.getBodyAt(px, py);
-      if (!hit) return;
+
+      // Right-click on any item inside the satchel to quick-sell into coins!
+      if (e.button === 2 && hit) {
+        if (this.callbacks.onSellBody) this.callbacks.onSellBody(hit);
+        return;
+      }
+      if (e.button !== 0) return;
+      if (!hit) {
+        // Clicking empty space playfully shakes all slimes in the satchel!
+        this.shakeAll();
+        return;
+      }
       if (this.callbacks.onGrab) {
         this.callbacks.onGrab(hit, e.clientX, e.clientY);
       }
     });
+
+    this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
   update(dt) {
@@ -272,15 +311,54 @@ class GravityBagEngine {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle stitched leather floor line & inner rim
+    // Subtle stitched leather floor line & near-full border pulse
     ctx.save();
-    ctx.strokeStyle = "rgba(110, 74, 42, 0.28)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = this.bodies.length >= this.maxCapacity - 2
+      ? `rgba(217, 91, 60, ${0.45 + 0.35 * Math.sin(this.time * 7)})`
+      : "rgba(110, 74, 42, 0.28)";
+    ctx.lineWidth = this.bodies.length >= this.maxCapacity - 2 ? 3 : 2;
     ctx.setLineDash([6, 5]);
     ctx.beginPath();
     ctx.moveTo(10, h - 8);
-    ctx.lineTo(w - 10, h - 8);
+    ctx.lineTo(w - 64, h - 8);
     ctx.stroke();
+    ctx.restore();
+
+    // Top-left Free-Pick Quota Pill (🎁 免費 1/1)
+    const freeLeft = this.callbacks.getFreePicksLeft ? this.callbacks.getFreePicksLeft() : 0;
+    if (freeLeft > 0) {
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 244, 209, 0.92)";
+      ctx.strokeStyle = "#d9a438";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(7, 6, 74, 20, 9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#7a4b06";
+      ctx.font = "800 10.5px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`🎁 免費 ${freeLeft}`, 44, 16.5);
+      ctx.restore();
+    }
+
+    // Bottom-right Coin Sell Chute (right-click or drop to sell!)
+    ctx.save();
+    ctx.fillStyle = "rgba(122, 75, 6, 0.14)";
+    ctx.strokeStyle = "rgba(173, 114, 24, 0.65)";
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.roundRect(w - 56, h - 42, 50, 36, 9);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#7a4b06";
+    ctx.font = "800 11px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("💰回收", w - 31, h - 24);
     ctx.restore();
 
     // Empty pouch subtle visual hint
@@ -390,10 +468,24 @@ class GravityBagEngine {
 
       ctx.restore();
 
-      // Tiny free sparkle or price pill at top-right (upright, unrotated)
-      if (!b.free && b.price > 0) {
+      // Element mini-badge (top-left) for instant slime identification without hovering!
+      if (b.def.isSlime && b.def.element) {
+        const elIcon = { fire: "🔥", frost: "❄️", volt: "⚡", leaf: "🌿", arcane: "🔮", wind: "💨", rock: "🪨" }[b.def.element];
+        if (elIcon) {
+          ctx.save();
+          ctx.font = "10.5px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(elIcon, b.x - b.r * 0.62, b.y - b.r * 0.62);
+          ctx.restore();
+        }
+      }
+
+      // Dynamic price pill (respects per-wave free pick quota)
+      const effPrice = this.getEffectivePrice(b);
+      if (effPrice > 0) {
         ctx.save();
-        ctx.fillStyle = "rgba(68, 49, 35, 0.85)";
+        ctx.fillStyle = "rgba(68, 49, 35, 0.86)";
         ctx.beginPath();
         ctx.roundRect(b.x + b.r * 0.35 - 10, b.y - b.r - 4, 22, 13, 6);
         ctx.fill();
@@ -401,7 +493,7 @@ class GravityBagEngine {
         ctx.font = "800 9.5px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(`${b.price}G`, b.x + b.r * 0.35 + 1, b.y - b.r + 3);
+        ctx.fillText(`${effPrice}G`, b.x + b.r * 0.35 + 1, b.y - b.r + 3);
         ctx.restore();
       }
     }
