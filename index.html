@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v7.0</title>
+  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v7.1</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='26' fill='%23ff7a59'/><circle cx='23' cy='28' r='5' fill='%23fff'/><circle cx='41' cy='28' r='5' fill='%23fff'/><circle cx='24' cy='28' r='2.5' fill='%23332211'/><circle cx='42' cy='28' r='2.5' fill='%23332211'/></svg>" />
-  <link rel="stylesheet" href="styles.css?v=7.0.0" />
+  <link rel="stylesheet" href="styles.css?v=7.1.0" />
 </head>
 <body class="portrait-storybook in-camp">
   <div id="app" class="storybook-shell">
@@ -89,7 +89,7 @@
 
     <!-- 2. 皮革狀態帶（生命 / 覺醒能量 / 金幣） -->
     <div id="mid-status-ribbon" class="sb-mid-ribbon">
-      <div id="hero-diegetic-badge" class="sb-pill-hearts" title="英雄體力、護盾與急救旗">
+      <div id="hero-diegetic-badge" class="sb-pill-hearts" title="英雄體力與護盾">
         <span class="heart-icon">❤️</span>
         <span id="hero-hp-text">100 / 100</span>
         <span id="hero-shield-badge" class="hidden">🛡 0</span>
@@ -159,20 +159,13 @@
 
       <!-- 3B. 戰鬥專屬微操列（與 shop-section 完全平級獨立，開戰時平順替換！） -->
       <aside id="battle-tactics-panel" class="sb-battle-tactics">
-        <div class="sb-tactic-card">
+        <button id="battle-rally-hint" type="button" class="sb-tactic-card sb-rally-hint" title="點擊戰場草地插旗引導走位；再次點擊旗幟或此處取消">
           <span class="sb-tactic-icon">🚩</span>
           <div class="sb-tactic-text">
-            <strong id="tactic-rally-text">急救旗 ×2</strong>
-            <small>點草地插旗治療</small>
+            <strong id="tactic-rally-text">點擊戰場插旗</strong>
+            <small id="tactic-rally-sub">引導角色移動走位</small>
           </div>
-        </div>
-        <div class="sb-tactic-card">
-          <span class="sb-tactic-icon">🍄</span>
-          <div class="sb-tactic-text">
-            <strong>彈性菇菇柱</strong>
-            <small>拖曳移動接怪反彈</small>
-          </div>
-        </div>
+        </button>
         <button id="btn-speed" type="button" class="sb-speed-cta" title="切換戰鬥倍速 (1 / 2 / 3)">⚡ 1x 倍速</button>
       </aside>
     </main>
@@ -472,15 +465,15 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-  <script src="js/phaser_fx.js?v=7.0.0"></script>
-  <script src="js/audio.js?v=7.0.0"></script>
-  <script src="js/data.js?v=7.0.0"></script>
-  <script src="js/physics.js?v=7.0.0"></script>
-  <script src="js/board.js?v=7.0.0"></script>
-  <script src="js/battle.js?v=7.0.0"></script>
-  <script src="js/codex.js?v=7.0.0"></script>
-  <script src="js/gravity_bag.js?v=7.0.0"></script>
-  <script src="js/debug_ai.js?v=7.0.0"></script>
-  <script src="js/main.js?v=7.0.0"></script>
+  <script src="js/phaser_fx.js?v=7.1.0"></script>
+  <script src="js/audio.js?v=7.1.0"></script>
+  <script src="js/data.js?v=7.1.0"></script>
+  <script src="js/physics.js?v=7.1.0"></script>
+  <script src="js/board.js?v=7.1.0"></script>
+  <script src="js/battle.js?v=7.1.0"></script>
+  <script src="js/codex.js?v=7.1.0"></script>
+  <script src="js/gravity_bag.js?v=7.1.0"></script>
+  <script src="js/debug_ai.js?v=7.1.0"></script>
+  <script src="js/main.js?v=7.1.0"></script>
 </body>
 </html>

@@ -38,8 +38,6 @@ class BattleEngine {
     };
 
     this.rallyFlag = null;
-    this.rallyCooldown = 0;
-    this.rallyChargesLeft = 2;
 
     this.companions = [];
     this.enemies = [];
@@ -58,7 +56,6 @@ class BattleEngine {
     this.physics = window.Physics2D ? new window.Physics2D.ArenaPhysics() : null;
     this.physicsFields = [];
     this.bumpers = [];
-    this.draggingBumper = null;
     this.waveDamageByUid = new Map();
     this.pendingEchoes = [];
     this.meteors = [];
@@ -83,54 +80,25 @@ class BattleEngine {
   }
 
   bindCanvasInteraction() {
+    this.canvas.style.cursor = "pointer";
     this.canvas.addEventListener("pointerdown", (e) => {
-      if (!this.inBattle || this.paused) return;
+      if (this.paused) return;
       const rect = this.canvas.getBoundingClientRect();
       const b = this.getArenaBounds();
       const fx = Math.max(b.minX, Math.min(b.maxX, e.clientX - rect.left));
       const fy = Math.max(b.minY, Math.min(b.maxY, e.clientY - rect.top));
 
-      // Interactive Arena Bouncy Mushroom micro-repositioning!
-      for (const bmp of this.bumpers) {
-        if (Math.hypot(fx - bmp.x, fy - bmp.y) <= bmp.radius + 16) {
-          this.draggingBumper = bmp;
-          bmp.squish = 0.85;
-          SFX.playPickup();
-          return;
-        }
+      // Tap existing flag to pull it up and resume free AI movement
+      if (this.rallyFlag && Math.hypot(fx - this.rallyFlag.x, fy - this.rallyFlag.y) <= 24) {
+        this.rallyFlag = null;
+        SFX.playRotate();
+        return;
       }
 
-      if (this.rallyCooldown > 0 || (this.rallyChargesLeft || 0) <= 0) return;
-      this.rallyChargesLeft--;
-      this.rallyFlag = { x: fx, y: fy, life: 4.0, auraRadius: 112, healTick: 0.9 };
-      this.rallyCooldown = 12.0;
-      const healMult = (this.hero.grievousTimer || 0) > 0 ? 0.45 : 1.0;
-      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + Math.max(2, Math.round(10 * healMult)));
-      let healedAny = false;
-      for (const c of this.companions) {
-        if (!c.dead && Math.hypot(c.x - fx, c.y - fy) <= 135) {
-          c.hp = Math.min(c.maxHp, c.hp + Math.max(5, Math.round(c.maxHp * 0.18 * healMult)));
-          healedAny = true;
-        }
-      }
-      SFX.playPurr();
-      this.floatingNums.push({ x: fx, y: fy - 24, text: `🚩 ${healedAny ? "急救" : "集結"} (剩${this.rallyChargesLeft})`, color: "#9ff078", scale: 1.05, life: 0.95 });
-      this.effects.push({ type: "ring", x: fx, y: fy, radius: 112, color: "#7ce89e", life: 0.45, maxLife: 0.45 });
-    });
-
-    window.addEventListener("pointermove", (e) => {
-      if (!this.draggingBumper) return;
-      const rect = this.canvas.getBoundingClientRect();
-      const b = this.getArenaBounds();
-      this.draggingBumper.x = Math.max(b.minX + 24, Math.min(b.maxX - 24, e.clientX - rect.left));
-      this.draggingBumper.y = Math.max(b.minY + 24, Math.min(b.maxY - 24, e.clientY - rect.top));
-    });
-
-    window.addEventListener("pointerup", () => {
-      if (!this.draggingBumper) return;
-      this.draggingBumper.squish = 1.0;
-      SFX.playBoing(1);
-      this.draggingBumper = null;
+      // Plant or reposition Rally Flag anywhere on the meadow to guide hero & slimes
+      this.rallyFlag = { x: fx, y: fy, life: 7.0, maxLife: 7.0, pop: 1.0 };
+      SFX.playDrop(true, false);
+      this.effects.push({ type: "ring", x: fx, y: fy, radius: 42, color: "#ffd966", life: 0.36, maxLife: 0.36 });
     });
   }
 
@@ -241,18 +209,6 @@ class BattleEngine {
     this.runStats = { wallSlams: 0, bleeds: 0, ailments: 0, mimicsKilled: 0, totalDmgByUid: new Map() };
   }
 
-  spawnArenaBumpers(waveDef) {
-    const w = this.width || 460;
-    const h = this.height || 260;
-    this.bumpers = [
-      { x: w * 0.46, y: h * 0.58, radius: 17, restitution: 1.28, squish: 0 },
-      { x: w * 0.64, y: h * 0.82, radius: 17, restitution: 1.28, squish: 0 }
-    ];
-    if (waveDef && (waveDef.type === "trial" || waveDef.type === "boss")) {
-      this.bumpers.push({ x: w * 0.78, y: h * 0.62, radius: 16, restitution: 1.32, squish: 0 });
-    }
-  }
-
   clearTransientBattleState() {
     this.enemies = []; this.projectiles = []; this.enemyProjectiles = [];
     this.groundZones = []; this.vortices = []; this.beams = [];
@@ -292,9 +248,7 @@ class BattleEngine {
     this.hero.baseAtk = 6 + (stats.heroAtkBonus || 0);
     this.hero.atkTimer = 0.35;
     this.hero.classAbilityTimer = 2.6;
-    this.rallyChargesLeft = waveDef.type === "boss" ? 3 : 2;
-    this.rallyCooldown = 0;
-    this.spawnArenaBumpers(waveDef);
+    this.bumpers = [];
     // Biome Wind Strip (W1-W6) & Mimic Chest chance (W3-W7)
     this.windStrip = waveDef.wave <= 6 ? {
       y: (this.height || 420) * (0.28 + Math.random() * 0.42),
@@ -316,7 +270,6 @@ class BattleEngine {
     this.foodTimers.clear();
     this.waveDamageByUid.clear();
     this.hero.grievousTimer = 0;
-    this.draggingBumper = null;
     this.shapeEggsDroppedThisWave = 0;
     for (const it of this.board.items) { it.charge = 0; it.castLockout = 0; it.lastImpulseAt = 0; it.lastCaramelAt = 0; it.castCount = 0; it.bubbleCharge = 0; it.isFallen = false; it.deflateTimer = 0; }
 
@@ -446,18 +399,9 @@ class BattleEngine {
     this.time += dt;
     this.screenShake = Math.max(0, this.screenShake - dt * 18);
     if (this.bossIntro) { this.bossIntro.life -= dtRaw; if (this.bossIntro.life <= 0) this.bossIntro = null; }
-    this.rallyCooldown = Math.max(0, this.rallyCooldown - dt);
     if (this.rallyFlag) {
       this.rallyFlag.life -= dt;
-      this.rallyFlag.healTick = (this.rallyFlag.healTick || 0.9) - dt;
-      if (this.rallyFlag.healTick <= 0) {
-        this.rallyFlag.healTick = 0.9;
-        for (const c of this.companions) {
-          if (!c.dead && Math.hypot(c.x - this.rallyFlag.x, c.y - this.rallyFlag.y) <= (this.rallyFlag.auraRadius || 112)) {
-            c.hp = Math.min(c.maxHp, c.hp + Math.max(4, Math.round(c.maxHp * 0.08)));
-          }
-        }
-      }
+      this.rallyFlag.pop = Math.max(0, (this.rallyFlag.pop || 0) - dt * 5.5);
       if (this.rallyFlag.life <= 0) this.rallyFlag = null;
     }
 
@@ -552,7 +496,7 @@ class BattleEngine {
       if (this.callbacks.onDefeat) this.callbacks.onDefeat("base");
     } else if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
       this.inBattle = false;
-      this.draggingBumper = null;
+      this.rallyFlag = null;
       if (window.PhaserFX) window.PhaserFX.emitWaveCleared();
       // Auto-collect any remaining Slime Shape Eggs left on the battlefield at wave clear!
       for (const d of this.fieldDrops) {
@@ -1221,7 +1165,21 @@ class BattleEngine {
     const maxSpd = h.moveSpeed * this.agilityMult * (h.overdriveTimer > 0 ? 1.25 : 1.0);
     let steerX = 0, steerY = 0;
 
-    if (!this.inBattle || this.enemies.length === 0) {
+    if (this.rallyFlag) {
+      const dx = this.rallyFlag.x - h.x, dy = this.rallyFlag.y - h.y, d = Math.hypot(dx, dy) || 1;
+      if (d > 10) { steerX = (dx / d) * maxSpd * 1.15; steerY = (dy / d) * maxSpd * 1.15; }
+      if (this.inBattle && this.enemies.length > 0) {
+        const nearest = this.findNearestEnemy(h.x, h.y);
+        h.targetEnemy = nearest;
+        h.atkTimer -= dt;
+        if (h.atkTimer <= 0 && nearest && Math.hypot(nearest.x - h.x, nearest.y - h.y) <= nearest.def.radius + 58) {
+          h.atkTimer = 0.82; h.slashAnim = 1.0; h.facing = nearest.x >= h.x ? 1 : -1;
+          this.damageEnemy(nearest, h.baseAtk, false, "#fff2c6");
+          this.effects.push({ type: "slash", x: h.x + h.facing * 26, y: h.y, facing: h.facing, life: 0.2, maxLife: 0.2 });
+          SFX.playHit();
+        }
+      }
+    } else if (!this.inBattle || this.enemies.length === 0) {
       h.targetEnemy = null;
       h.wanderTimer -= dt;
       if (h.wanderTimer <= 0 || Math.hypot(h.wanderX - h.x, h.wanderY - h.y) < 18) {
@@ -1231,9 +1189,6 @@ class BattleEngine {
       }
       const dx = h.wanderX - h.x, dy = h.wanderY - h.y, d = Math.hypot(dx, dy) || 1;
       if (d > 10) { steerX = (dx / d) * maxSpd * 0.52; steerY = (dy / d) * maxSpd * 0.52; }
-    } else if (this.rallyFlag) {
-      const dx = this.rallyFlag.x - h.x, dy = this.rallyFlag.y - h.y, d = Math.hypot(dx, dy) || 1;
-      if (d > 12) { steerX = (dx / d) * maxSpd * 1.15; steerY = (dy / d) * maxSpd * 1.15; }
     } else {
       const nearest = this.findNearestEnemy(h.x, h.y);
       h.targetEnemy = nearest;
@@ -1305,7 +1260,21 @@ class BattleEngine {
       const maxSpd = c.moveSpeed * this.agilityMult * whistleMult;
       let steerX = 0, steerY = 0;
 
-      if (!this.inBattle || this.enemies.length === 0) {
+      if (this.rallyFlag) {
+        const ang = c.bouncePhase || 0;
+        const tx = Math.max(b.minX + 12, Math.min(b.maxX - 12, this.rallyFlag.x + Math.cos(ang) * 28));
+        const ty = Math.max(b.minY + 12, Math.min(b.maxY - 12, this.rallyFlag.y + Math.sin(ang) * 22));
+        const dx = tx - c.x, dy = ty - c.y, d = Math.hypot(dx, dy) || 1;
+        if (d > 14) { steerX = (dx / d) * maxSpd * 1.1; steerY = (dy / d) * maxSpd * 1.1; }
+        if (this.inBattle && this.enemies.length > 0 && c.role !== "support") {
+          const nearest = this.findNearestEnemy(c.x, c.y);
+          if (nearest && c.tackleTimer <= 0 && Math.hypot(nearest.x - c.x, nearest.y - c.y) <= nearest.def.radius + 26) {
+            c.tackleTimer = 1.05; c.castPop = 0.85;
+            this.damageEnemy(nearest, Math.max(5, Math.round((c.item.computed?.finalDamage || 10) * 0.45)), false, c.item.def.accent);
+            SFX.playHit();
+          }
+        }
+      } else if (!this.inBattle || this.enemies.length === 0) {
         c.wanderTimer -= dt;
         if (c.wanderTimer <= 0 || Math.hypot(c.wanderX - c.x, c.wanderY - c.y) < 16) {
           c.wanderTimer = 1.2 + Math.random() * 2.0;
@@ -1315,9 +1284,6 @@ class BattleEngine {
         }
         const dx = c.wanderX - c.x, dy = c.wanderY - c.y, d = Math.hypot(dx, dy) || 1;
         if (d > 8) { steerX = (dx / d) * maxSpd * 0.62; steerY = (dy / d) * maxSpd * 0.62; }
-      } else if (this.rallyFlag) {
-        const dx = this.rallyFlag.x - c.x, dy = this.rallyFlag.y - c.y, d = Math.hypot(dx, dy) || 1;
-        if (d > 38) { steerX = (dx / d) * maxSpd; steerY = (dy / d) * maxSpd; }
       } else {
         const nearest = this.findNearestEnemy(c.x, c.y);
         if (c.role === "support") {
@@ -1806,26 +1772,6 @@ class BattleEngine {
       if (p.bouncesLeft > 0) {
         if (p.x < b.minX || p.x > b.maxX) { p.vx *= -1; p.x = Math.max(b.minX, Math.min(b.maxX, p.x)); p.bouncesLeft--; p.hitSet.clear(); }
         if (p.y < b.minY || p.y > b.maxY) { p.vy *= -1; p.y = Math.max(b.minY, Math.min(b.maxY, p.y)); p.bouncesLeft--; p.hitSet.clear(); }
-        // Elastic reflection off Arena Bouncy Mushrooms
-        for (const bmp of this.bumpers) {
-          const dx = p.x - bmp.x, dy = p.y - bmp.y;
-          const dist = Math.hypot(dx, dy);
-          const minD = bmp.radius + p.radius;
-          if (dist < minD && dist > 0.01) {
-            const nx = dx / dist, ny = dy / dist;
-            const dot = p.vx * nx + p.vy * ny;
-            if (dot < 0) {
-              p.vx = (p.vx - 2 * dot * nx) * 1.12;
-              p.vy = (p.vy - 2 * dot * ny) * 1.12;
-              p.x = bmp.x + nx * (minD + 1);
-              p.y = bmp.y + ny * (minD + 1);
-              p.bouncesLeft--;
-              p.hitSet.clear();
-              bmp.squish = 0.85;
-              SFX.playBoing(1);
-            }
-          }
-        }
       }
 
       if (p.life <= 0 || p.x > this.width + 60 || p.x < -60 || p.y < -60 || p.y > this.height + 60) {
@@ -1899,9 +1845,6 @@ class BattleEngine {
     for (let i = this.physicsFields.length - 1; i >= 0; i--) {
       this.physicsFields[i].life -= dt;
       if (this.physicsFields[i].life <= 0) this.physicsFields.splice(i, 1);
-    }
-    for (const bmp of this.bumpers) {
-      if (bmp.squish > 0) bmp.squish = Math.max(0, bmp.squish - dt * 5.2);
     }
     for (let i = 0; i < this.enemies.length; i++) this.enemies[i]._physIdx = i;
 
@@ -2355,13 +2298,38 @@ class BattleEngine {
       }
     }
     if (this.rallyFlag) {
+      const f = this.rallyFlag;
+      const pct = Math.max(0, Math.min(1, f.life / (f.maxLife || 7.0)));
+      const pop = f.pop || 0;
+      const flutter = Math.sin(this.time * 9) * 2.2;
       ctx.save();
-      ctx.fillStyle = `rgba(124, 232, 158, ${0.14 + 0.06 * Math.sin(this.time * 8)})`;
-      ctx.strokeStyle = "rgba(124, 232, 158, 0.72)"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(this.rallyFlag.x, this.rallyFlag.y, this.rallyFlag.auraRadius || 112, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.translate(f.x, f.y);
+      // Warm waypoint ring + subtle remaining-time arc
+      ctx.fillStyle = `rgba(255, 224, 118, ${0.14 + 0.05 * Math.sin(this.time * 6)})`;
+      ctx.beginPath(); ctx.ellipse(0, 4, 26, 13, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(255, 214, 92, 0.85)"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, 4, 26, 13, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct); ctx.stroke();
+      // Small ground shadow
+      ctx.fillStyle = "rgba(68, 49, 35, 0.22)";
+      ctx.beginPath(); ctx.ellipse(0, 6, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
+      // Bouncy planted flag scale
+      const sx = 1 + pop * 0.24;
+      const sy = 1 - pop * 0.18;
+      ctx.scale(sx, sy);
+      // Pole + gold finial
+      ctx.strokeStyle = "#6f4228"; ctx.lineWidth = 3; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(0, 5); ctx.lineTo(0, -24); ctx.stroke();
+      ctx.fillStyle = "#ffd65c";
+      ctx.beginPath(); ctx.arc(0, -25, 3, 0, Math.PI * 2); ctx.fill();
+      // Waving coral pennant
+      ctx.fillStyle = "#f26b4e";
+      ctx.beginPath();
+      ctx.moveTo(1, -23);
+      ctx.quadraticCurveTo(10, -21 + flutter, 19, -17 + flutter * 0.7);
+      ctx.quadraticCurveTo(10, -13 + flutter * 0.5, 1, -11);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
-      ctx.strokeStyle = "#6f4228"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(this.rallyFlag.x, this.rallyFlag.y + 8); ctx.lineTo(this.rallyFlag.x, this.rallyFlag.y - 20); ctx.stroke();
-      ctx.fillStyle = "#f26b4e"; ctx.beginPath(); ctx.moveTo(this.rallyFlag.x, this.rallyFlag.y - 20); ctx.lineTo(this.rallyFlag.x + 16, this.rallyFlag.y - 14); ctx.lineTo(this.rallyFlag.x, this.rallyFlag.y - 8); ctx.fill();
     }
 
     if (this.inBattle) {
@@ -2383,29 +2351,6 @@ class BattleEngine {
       ctx.strokeStyle = bm.color || "#ff7847"; ctx.globalAlpha = 0.65; ctx.lineWidth = bm.width;
       ctx.beginPath(); ctx.moveTo(bm.sx, bm.sy); ctx.lineTo(ex, ey); ctx.stroke();
       ctx.strokeStyle = bm.accent || "#ffffff"; ctx.globalAlpha = 0.95; ctx.lineWidth = bm.width * 0.42; ctx.stroke();
-      ctx.restore();
-    }
-
-    // Phase 2: Render Arena Bouncy Mushroom Bumpers
-    for (const bmp of this.bumpers) {
-      const sq = bmp.squish || 0;
-      const sx = 1 + sq * 0.28;
-      const sy = 1 - sq * 0.24;
-      ctx.save();
-      ctx.translate(bmp.x, bmp.y);
-      ctx.scale(sx, sy);
-      // Soft ground shadow
-      ctx.fillStyle = "rgba(68, 49, 35, 0.2)";
-      ctx.beginPath(); ctx.ellipse(0, bmp.radius * 0.65, bmp.radius * 0.9, bmp.radius * 0.38, 0, 0, Math.PI * 2); ctx.fill();
-      // Cream stem
-      ctx.fillStyle = "#f7ead2"; ctx.strokeStyle = "#5c3d28"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(0, 5, bmp.radius * 0.48, bmp.radius * 0.56, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Coral-red bouncy cap
-      ctx.fillStyle = "#e8685a";
-      ctx.beginPath(); ctx.arc(0, -3, bmp.radius * 0.88, Math.PI, Math.PI * 2); ctx.quadraticCurveTo(bmp.radius * 0.88, 6, 0, 6); ctx.quadraticCurveTo(-bmp.radius * 0.88, 6, -bmp.radius * 0.88, -3); ctx.fill(); ctx.stroke();
-      // Cute cream polka-dots
-      ctx.fillStyle = "#fff8eb";
-      ctx.beginPath(); ctx.arc(-6, -8, 3.2, 0, Math.PI * 2); ctx.arc(6, -6, 2.8, 0, Math.PI * 2); ctx.arc(0, -13, 2.4, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
 

@@ -1555,6 +1555,15 @@
       }
     }
   });
+  const btnRallyHint = document.getElementById("battle-rally-hint");
+  if (btnRallyHint) {
+    btnRallyHint.addEventListener("click", () => {
+      if (battle.rallyFlag) {
+        battle.rallyFlag = null;
+        SFX.playRotate();
+      }
+    });
+  }
   btnSpeed.addEventListener("click", () => {
     battle.speedMult = battle.speedMult === 1 ? 2 : battle.speedMult === 2 ? 4 : 1;
     btnSpeed.textContent = `⚡ ${battle.speedMult}x 倍速`;
@@ -1894,10 +1903,14 @@
     battle.render();
 
     if (battle.inBattle) {
-      const flags = "🚩".repeat(Math.max(0, battle.rallyChargesLeft || 0));
-      elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}${flags ? ` ${flags}` : ""}`;
+      elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}`;
+      const elRallyCard = document.getElementById("battle-rally-hint");
       const elTacticRally = document.getElementById("tactic-rally-text");
-      if (elTacticRally) elTacticRally.textContent = `急救旗 ×${Math.max(0, battle.rallyChargesLeft || 0)}`;
+      const elTacticSub = document.getElementById("tactic-rally-sub");
+      const hasFlag = !!battle.rallyFlag;
+      if (elRallyCard) elRallyCard.classList.toggle("active", hasFlag);
+      if (elTacticRally) elTacticRally.textContent = hasFlag ? "集結引導中" : "點擊戰場插旗";
+      if (elTacticSub) elTacticSub.textContent = hasFlag ? "點擊他處移旗 · 點此取消" : "引導角色移動走位";
       if (battle.hero.shield > 0) { elHeroShield.textContent = `🛡 ${Math.ceil(battle.hero.shield)}`; elHeroShield.classList.remove("hidden"); }
       else elHeroShield.classList.add("hidden");
 
