@@ -42,7 +42,7 @@ window.GAME_DATA = {
       crystalMult: 1.4,
       unlockText: "通關第 6 波或通關標準模式解鎖",
       isUnlocked: (prog) => (prog.bestWave || 0) >= 6 || (prog.victories || 0) >= 1,
-      desc: "每波限時 38 秒（Boss 波 65 秒）內全滅魔物，超時未清場即算戰敗！結晶獎勵 +40%。"
+      desc: "每波限時 95 秒（Boss 波 135 秒）內全滅魔物，超時未清場即算戰敗！結晶獎勵 +40%。"
     },
     {
       id: "endless",
@@ -143,10 +143,11 @@ window.GAME_DATA = {
       accent: "#dff6ff",
       oddsLabel: "冰雷與質變寶石 +45%",
       oddsPct: 76,
-      desc: "冰、雷、質變輔助寶石與可吞裝備出現率大增。開局附贈 4 格寒晶史萊姆。",
+      desc: "冰、雷、質變輔助寶石與可吞裝備出現率大增，每吞噬 1 件道具額外 +15% 傷害。開局附贈 4 格寒晶史萊姆。",
       bias: { element: "frost", weightBonus: 1.6 },
       starterItem: "slime_frost_4",
-      frostSlowBonus: 0.15
+      frostSlowBonus: 0.18,
+      swallowDmgBonus: 0.15
     }
   ],
 

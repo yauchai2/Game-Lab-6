@@ -117,11 +117,17 @@ class AutoTestBot {
     if (waveIdx !== this.lastWaveSeen) {
       this.lastWaveSeen = waveIdx;
       this.rerollsDoneThisWave = 0;
+      this.prepStepsThisWave = 0;
+    }
+    this.prepStepsThisWave = (this.prepStepsThisWave || 0) + 1;
+    if (this.prepStepsThisWave >= 24) {
+      this.api.startCurrentWave();
+      return;
     }
 
     // 4a. Auto-synthesize available named recipe on board!
     const availRecipes = board.availableRecipes || [];
-    if (availRecipes.length > 0 && this.api.getGold() >= 3 && this.api.triggerSynthesis) {
+    if (availRecipes.length > 0 && this.api.getGold() >= 4 && this.api.triggerSynthesis) {
       const rec = availRecipes[0].recipe;
       if (this.api.triggerSynthesis()) {
         this.statusText = `狀態：自動合成進化「${rec.name}」！`;
