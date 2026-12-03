@@ -165,6 +165,192 @@ body.portrait-storybook {
   flex: 0 0 40%;
 }
 
+.storybook-shell.chest-open .sb-battle-pane {
+  flex: 0 0 44%;
+  min-height: 268px;
+}
+
+/* v8.0 Zero-Blocking Living Supply Chest Stage (strictly inside #battle-pane!) */
+.chest-stage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at 50% 62%, rgba(255, 245, 210, 0.44) 0%, rgba(72, 46, 22, 0.5) 100%);
+  backdrop-filter: blur(1.5px);
+  padding: 50px 10px 8px;
+}
+
+.chest-stage-inner {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 0;
+}
+
+.chest-stage-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chest-stage-pill {
+  background: rgba(68, 42, 20, 0.92);
+  color: #ffe89e;
+  border: 2px solid #ffd966;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 900;
+  box-shadow: 0 3px 10px rgba(32, 18, 6, 0.32);
+}
+
+.chest-skip-btn {
+  border: 2px solid #e6d1a3;
+  background: rgba(253, 248, 236, 0.94);
+  color: #6b4724;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.toy-bubbles-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 4px;
+}
+
+.jelly-bubble {
+  position: relative;
+  flex: 0 1 118px;
+  min-width: 82px;
+  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.94) 0%, rgba(242, 248, 255, 0.8) 60%, rgba(215, 232, 255, 0.86) 100%);
+  border: 3px solid rgba(255, 255, 255, 0.94);
+  border-radius: 26px;
+  padding: 7px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: 0 8px 18px rgba(42, 26, 12, 0.28), inset 0 -4px 10px rgba(120, 170, 230, 0.22);
+  animation: jellyFloat 2.4s ease-in-out infinite;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+.jelly-bubble:nth-child(2) { animation-delay: 0.45s; }
+.jelly-bubble:nth-child(3) { animation-delay: 0.9s; }
+.jelly-bubble:hover { transform: translateY(-5px) scale(1.06); box-shadow: 0 12px 24px rgba(42, 26, 12, 0.34); }
+.jelly-bubble:active { transform: scale(0.92); }
+.jelly-bubble.rarity-rare {
+  border-color: #ffe066;
+  background: radial-gradient(circle at 30% 25%, rgba(255, 253, 240, 0.96) 0%, rgba(255, 240, 186, 0.9) 70%, rgba(248, 208, 96, 0.86) 100%);
+}
+.jelly-bubble.rarity-shiny {
+  border-color: #fff3b0;
+  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 224, 246, 0.9) 55%, rgba(196, 238, 255, 0.9) 100%);
+  box-shadow: 0 0 18px rgba(255, 224, 102, 0.72), 0 8px 18px rgba(42, 26, 12, 0.28);
+}
+.jelly-bubble-shine {
+  position: absolute; top: 6px; left: 10px; width: 16px; height: 7px;
+  border-radius: 999px; background: rgba(255, 255, 255, 0.84); transform: rotate(-22deg); pointer-events: none;
+}
+.jelly-bubble-preview { height: 40px; display: flex; align-items: center; justify-content: center; }
+.jelly-bubble-name {
+  font-size: 10px; font-weight: 900; color: #4a2e18; line-height: 1.15;
+  text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+@keyframes jellyFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.toy-tap-prompt {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; color: #fff8e2;
+  text-shadow: 0 2px 4px rgba(42, 22, 8, 0.7); font-weight: 900; font-size: 12px;
+}
+.tap-pips { display: flex; gap: 6px; }
+.tap-pip {
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid #fff3c4; background: rgba(68, 42, 20, 0.55);
+}
+.tap-pip.lit { background: #ffd447; box-shadow: 0 0 8px #ffd447; }
+
+.toy-center-row {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+}
+
+.toy-actor-btn {
+  border: none; background: transparent; padding: 0; cursor: pointer;
+  transition: transform 0.14s ease;
+}
+.toy-actor-btn.clickable { animation: chestWiggle 1.4s ease-in-out infinite; }
+.toy-actor-btn.squish-hit { animation: chestSquish 0.24s ease; }
+.toy-hero-svg { width: 112px; height: 86px; display: block; filter: drop-shadow(0 6px 10px rgba(42, 24, 10, 0.34)); }
+.toy-hero-svg.golden { filter: drop-shadow(0 0 14px rgba(255, 220, 88, 0.92)); }
+
+@keyframes chestWiggle {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-3deg) scale(1.04, 0.96); }
+  75% { transform: rotate(3deg) scale(0.97, 1.04); }
+}
+@keyframes chestSquish {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.24, 0.76); }
+  75% { transform: scale(0.92, 1.12); }
+  100% { transform: scale(1); }
+}
+
+.toy-side-btn {
+  border: 2.5px solid #fff3c4;
+  background: linear-gradient(180deg, #ffe370 0%, #f4ba32 100%);
+  color: #543519; border-radius: 14px; padding: 7px 10px;
+  font-size: 11.5px; font-weight: 900; font-family: inherit; cursor: pointer;
+  box-shadow: 0 4px 0 #c78b18; white-space: nowrap;
+}
+.toy-side-btn.disabled { opacity: 0.52; filter: grayscale(0.4); }
+.toy-side-btn:active:not(.disabled) { transform: translateY(2px); box-shadow: 0 2px 0 #c78b18; }
+
+/* Stage Unlock Celebration Postcard Toast */
+.stage-unlock-toast {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 96;
+  width: min(390px, 92vw);
+  background: linear-gradient(180deg, #fff9e6 0%, #f7e6bf 100%);
+  border: 3px solid #d99b26;
+  border-radius: 18px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 12px 30px rgba(42, 24, 8, 0.42);
+  cursor: pointer;
+}
+.stage-unlock-toast .sut-icon { font-size: 28px; flex-shrink: 0; }
+.stage-unlock-toast .sut-body strong { display: block; font-size: 13.5px; color: #543519; }
+.stage-unlock-toast .sut-body small { display: block; font-size: 11px; color: #7a5228; font-weight: 700; line-height: 1.35; }
+
+.camp-nav-btn.locked { opacity: 0.45; }
+.camp-nav-btn.locked small::after { content: " 🔒"; font-size: 9px; }
+.diff-pill.locked { opacity: 0.48; cursor: not-allowed; }
+
 .sb-battle-frame {
   position: relative;
   width: 100%;
@@ -1306,6 +1492,18 @@ body.in-camp .camp-dockable .camp-hide-close {
     gap: 10px;
   }
   .sb-speed-cta { font-size: 15px; }
+
+  /* Desktop Living Supply Chest Toys: centered & generously scaled on tall meadow stage */
+  .chest-stage-overlay { padding: 60px 20px 24px; }
+  .chest-stage-inner { justify-content: flex-start; gap: 28px; }
+  .chest-stage-top { margin-bottom: 58px; }
+  .chest-stage-pill { font-size: 13.5px; padding: 6px 16px; }
+  .toy-bubbles-row { gap: 14px; }
+  .jelly-bubble { flex: 0 1 148px; padding: 12px 10px 10px; border-radius: 30px; }
+  .jelly-bubble-preview { height: 50px; }
+  .jelly-bubble-name { font-size: 12px; }
+  .toy-hero-svg { width: 178px; height: 140px; }
+  .toy-side-btn { font-size: 13px; padding: 10px 14px; }
 
   /* Camp Hub Desktop: Left 204px Sidebar Nav + Wide Multi-Column Canvas */
   .camp-hub-shell {

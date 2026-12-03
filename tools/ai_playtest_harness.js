@@ -265,11 +265,12 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
           return;
         }
         waveIndex++;
-        freeBagPicksLeft = (waveIndex % 2 === 0) ? 1 : 0;
-        freeRerolls = meta.freeRerolls + (core.extraFreeReroll || 0);
+        if (board.growBoardBy) board.growBoardBy(2, true);
+        freeBagPicksLeft = 0;
+        freeRerolls = 0;
         rerollCountThisWave = 0;
         waveStartSimSec = simSec;
-        rollDrops(3, freeBagPicksLeft > 0, false);
+        rollDrops(2, false, false);
       },
       onDefeat: (reason) => {
         victory = false;

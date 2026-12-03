@@ -21,18 +21,33 @@
     codexSpoilerMode: false,
     tutorialDone: false,
     onboardingReshapeDone: false,
-    onboardingSwallowDone: false
+    onboardingSwallowDone: false,
+    metaStage: 0,
+    unlockAllOverride: false
   };
+
+  function deriveStageFromProgress(prog) {
+    const bw = Number(prog?.bestWave || 0);
+    const rc = Number(prog?.runsCompleted || 0);
+    if (bw >= 8) return 4;
+    if (bw >= 6 || rc >= 3) return 3;
+    if (bw >= 4 || rc >= 2) return 2;
+    if (bw >= 2 || rc >= 1) return 1;
+    return 0;
+  }
 
   function loadSave() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return structuredClone(defaultSave);
       const parsed = JSON.parse(raw);
+      const prog = { ...defaultSave.progress, ...(parsed.progress || {}) };
+      const derived = deriveStageFromProgress(prog);
+      const savedStage = parsed.metaStage !== undefined ? Math.max(derived, Math.min(4, Number(parsed.metaStage) || 0)) : derived;
       return {
         crystals: Number(parsed.crystals || 0),
         upgrades: { ...defaultSave.upgrades, ...(parsed.upgrades || {}) },
-        progress: { ...defaultSave.progress, ...(parsed.progress || {}) },
+        progress: prog,
         unlockedCards: Array.isArray(parsed.unlockedCards) ? parsed.unlockedCards : [],
         cardLevels: parsed.cardLevels && typeof parsed.cardLevels === "object" ? parsed.cardLevels : {},
         ownedEquipment: parsed.ownedEquipment && typeof parsed.ownedEquipment === "object" ? parsed.ownedEquipment : {},
@@ -42,7 +57,9 @@
         codexSpoilerMode: Boolean(parsed.codexSpoilerMode),
         tutorialDone: Boolean(parsed.tutorialDone),
         onboardingReshapeDone: parsed.onboardingReshapeDone !== undefined ? Boolean(parsed.onboardingReshapeDone) : Boolean(parsed.tutorialDone),
-        onboardingSwallowDone: parsed.onboardingSwallowDone !== undefined ? Boolean(parsed.onboardingSwallowDone) : Boolean(parsed.tutorialDone)
+        onboardingSwallowDone: parsed.onboardingSwallowDone !== undefined ? Boolean(parsed.onboardingSwallowDone) : Boolean(parsed.tutorialDone),
+        metaStage: savedStage,
+        unlockAllOverride: Boolean(parsed.unlockAllOverride)
       };
     } catch { return structuredClone(defaultSave); }
   }
@@ -51,16 +68,16 @@
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {}
   }
 
+  const initialSave = loadSave();
   const state = {
-    save: loadSave(),
-    selectedDifficultyId: "hard",
+    save: initialSave,
+    selectedDifficultyId: (initialSave.unlockAllOverride || initialSave.metaStage >= 3) ? "hard" : "normal",
     selectedModeId: "standard",
     selectedHeroId: GAME_DATA.HEROES[0].id,
     selectedCoreId: GAME_DATA.CORES[0].id,
     waveIndex: 0,
-    gold: 8,
-    freeBagPicksLeft: 1,
-    freeRerollsLeft: 0,
+    gold: 3,
+    freeBagPicksLeft: 0,
     rerollCountThisWave: 0,
     shopMode: "items",
     shopSlots: [],
@@ -107,16 +124,56 @@
   const modalTrialEvent = document.getElementById("modal-trial-event");
   const modalGameOver = document.getElementById("modal-gameover");
 
-  function getActiveDifficulty() { return (GAME_DATA.DIFFICULTIES || []).find(d => d.id === state.selectedDifficultyId) || { id: "hard", name: "困難", icon: "🔥", hpMult: 1.35, dmgMult: 1.25, spdMult: 1.1, crystalMult: 1.35 }; }
+  let bot = null;
+
+  function getUnlockedStage() {
+    if (state.save.unlockAllOverride) return 4;
+    if (bot && bot.enabled) return 4;
+    return Math.max(0, Math.min(4, Number(state.save.metaStage || 0)));
+  }
+
+  let stageToastTimer = null;
+  function showStageUnlockToast(stage) {
+    const toast = document.getElementById("stage-unlock-toast");
+    const info = (GAME_DATA.PROGRESSIVE_STAGES || []).find(s => s.stage === stage);
+    if (!toast || !info) return;
+    toast.innerHTML = `
+      <div class="sut-icon">${info.icon}</div>
+      <div class="sut-body">
+        <strong>✨ 新章節解鎖：${info.title}</strong>
+        <small>${info.shortHint}</small>
+      </div>
+    `;
+    toast.classList.remove("hidden");
+    toast.onclick = () => toast.classList.add("hidden");
+    if (stageToastTimer) clearTimeout(stageToastTimer);
+    stageToastTimer = setTimeout(() => toast.classList.add("hidden"), 5600);
+  }
+
+  function maybeAdvanceMetaStage() {
+    const nextStage = deriveStageFromProgress(state.save.progress);
+    if (nextStage > (state.save.metaStage || 0)) {
+      state.save.metaStage = nextStage;
+      writeSave(state.save);
+      if (!(typeof bot !== "undefined" && bot.enabled)) {
+        showStageUnlockToast(nextStage);
+        SFX.playSynthesize();
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function getActiveDifficulty() { return (GAME_DATA.DIFFICULTIES || []).find(d => d.id === state.selectedDifficultyId) || { id: "normal", name: "普通", icon: "🌿", hpMult: 1.0, dmgMult: 1.0, spdMult: 1.0, crystalMult: 1.0 }; }
   function getActiveMode() { return GAME_DATA.MODES.find(m => m.id === state.selectedModeId) || GAME_DATA.MODES[0]; }
   function getActiveHero() { return GAME_DATA.HEROES.find(h => h.id === state.selectedHeroId) || GAME_DATA.HEROES[0]; }
   function getActiveCore() { return GAME_DATA.CORES.find(c => c.id === state.selectedCoreId) || GAME_DATA.CORES[0]; }
-  function isCardUnlocked(def) { return !def.lockable || state.save.unlockedCards.includes(def.id); }
+  function isCardUnlocked(def) { return !def.lockable || state.save.unlockedCards.includes(def.id) || state.save.unlockAllOverride; }
   function getCardLevel(defId) { return Math.max(1, Number(state.save.cardLevels[defId] || 1)); }
-  function isDeckUnlocked() { return (state.save.progress.runsCompleted || 0) >= 1 || (state.save.progress.bestWave || 0) >= 3; }
+  function isDeckUnlocked() { return getUnlockedStage() >= 3 || (state.save.progress.runsCompleted || 0) >= 1 || (state.save.progress.bestWave || 0) >= 3; }
 
   function getEquipmentBonuses() {
-    const out = { atk: 0, crit: 0, maxHp: 0, startShield: 0, pressureBonus: 0, slimeDmgPct: 0, slimeHpPct: 0, agilityBonus: 0, startGold: 0, freeReroll: 0, impulseBoost: 0, reflectBonus: false };
+    const out = { atk: 0, crit: 0, maxHp: 0, startShield: 0, pressureBonus: 0, slimeDmgPct: 0, slimeHpPct: 0, agilityBonus: 0, startGold: 0, rerollDiscount: 0, impulseBoost: 0, reflectBonus: false };
     for (const slot of ["weapon", "armor", "trinket"]) {
       const eqId = state.save.equipped[slot];
       const eq = eqId ? GAME_DATA.HERO_EQUIPMENT[eqId] : null;
@@ -132,7 +189,7 @@
       out.slimeHpPct += (eq.slimeHpPct || 0) + (eq.slimeHpPct ? extra * 0.08 : 0);
       out.agilityBonus += (eq.agilityBonus || 0);
       out.startGold += (eq.startGold || 0);
-      out.freeReroll += (eq.freeReroll || 0);
+      out.rerollDiscount += (eq.rerollDiscount || eq.freeReroll || 0);
       out.impulseBoost += (eq.impulseBoost || 0);
       if (eq.reflectBonus) out.reflectBonus = true;
     }
@@ -152,7 +209,8 @@
       synergyPower: (u.synergy_power || 0) * 0.12,
       shopLuck: (u.shop_luck || 0) * 0.08,
       synthMastery: (u.synth_mastery || 0) * 0.18,
-      freeRerolls: (u.free_reroll || 0) + eq.freeReroll,
+      rerollDiscount: (u.free_reroll || 0) + eq.rerollDiscount,
+      waveBonusGold: (u.free_reroll || 0),
       extraSlots: (u.extra_slots || 0) * 2
     };
   }
@@ -182,6 +240,7 @@
     getMetaBonuses,
     getEquipmentBonuses,
     getCardLevel,
+    getUnlockedStage,
     isLocked: () => battle.inBattle,
     onImpulseShield: (amt) => { battle.hero.shield += amt; },
     onBubbleBurst: () => battle.triggerBubbleBurst(),
@@ -293,6 +352,12 @@
       const py = clientY - rect.top;
       if (px >= 0 && px <= rect.width && py >= 0 && py <= rect.height && gravityBag.isInSellChute(px, py)) {
         gravityBag.sellChuteHighlight = false;
+        // v8.0 Exploit Fix: Never allow recycling unbought shop offers for free gold!
+        if (dragObj.isFromShop && dragObj.bagBody && !dragObj.bagBody.stashed && !dragObj.bagBody.earned) {
+          SFX.playShiver();
+          showWaveBanner("尚未購買的貨品無法回收變現！", "normal");
+          return false;
+        }
         const def = dragObj.item.def;
         const refund = Math.max(1, Math.floor((def.price || 4) * 0.40) + ((dragObj.item.swallowed || []).length));
         state.gold += refund;
@@ -336,6 +401,12 @@
     },
     onSellBody: (body) => {
       if (battle.inBattle || !body) return;
+      // v8.0 Exploit Fix: Only already-owned items (stashed or earned) can be recycled for gold!
+      if (!body.stashed && !body.earned) {
+        SFX.playShiver();
+        showWaveBanner("尚未購買的商店貨品無法直接回收變現！", "normal");
+        return;
+      }
       const refund = Math.max(1, Math.floor((body.def.price || 4) * 0.40));
       gravityBag.removeBody(body.uid);
       state.gold += refund;
@@ -372,13 +443,66 @@
     onDefeat: (reason) => handleRunEnd(false, reason)
   });
 
+  // v8.0 Zero-Blocking Storybook Supply Chest Toys (lives strictly inside #battle-pane!)
+  const chestStage = typeof ChestStageController !== "undefined"
+    ? new ChestStageController(document.getElementById("chest-stage-overlay"), {
+        getUnlockedStage,
+        getGold: () => state.gold,
+        spendGold: (amt) => {
+          if (state.gold < amt) return false;
+          state.gold -= amt;
+          refreshUI();
+          return true;
+        },
+        getLootPool: (upgraded) => getEligibleLootPool(true, upgraded),
+        renderMiniPolyominoSVG: (def) => renderMiniPolyominoSVG(def),
+        onShowTooltip: (def, isShiny, cx, cy) => showTooltip(def, isShiny ? { def, isShiny: true, tier: 1 } : null, cx, cy),
+        onHideTooltip: () => { if (elTooltip) elTooltip.classList.add("hidden"); },
+        onResizeNeeded: () => { if (typeof scheduleAllResizes === "function") scheduleAllResizes(); },
+        onClaim: (chosen, bonusGold) => {
+          state.shopMode = "items";
+          if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
+          elShopTray.classList.add("hidden");
+          gravityBag.dropItems([{ def: chosen.def, free: true, earned: true, isShiny: Boolean(chosen.isShiny) }]);
+          if (bonusGold > 0) state.gold += bonusGold;
+          SFX.playSynthesize();
+          const coinTxt = bonusGold > 0 ? `（餘下氣泡化作 +${bonusGold}💰）` : "";
+          showWaveBanner(`🎁 「${chosen.isShiny ? "✨ " : ""}${chosen.def.name}」已飛入行囊${coinTxt}！`, "trial");
+          refreshUI();
+        },
+        onSkipGold: (amt) => {
+          state.gold += amt;
+          SFX.playCoin();
+          showWaveBanner(`💰 已改領 +${amt} 金幣！`, "normal");
+          refreshUI();
+        }
+      })
+    : null;
+
   if (tabBoard && tabShop) {
     setMobileTab("board");
     tabBoard.addEventListener("click", () => setMobileTab("board"));
     tabShop.addEventListener("click", () => setMobileTab("shop"));
   }
 
+  function getEligibleLootPool(excludeTools = false, allowNextWave = false) {
+    const stage = getUnlockedStage();
+    const waveNum = state.waveIndex + 1 + (allowNextWave ? 1 : 0);
+    let pool = Object.values(GAME_DATA.ITEMS).filter(it => {
+      if (excludeTools && it.category === "tool") return false;
+      if (!isCardUnlocked(it)) return false;
+      if ((it.unlockStage || 0) > stage) return false;
+      if ((it.minWave || 1) > waveNum) return false;
+      return true;
+    });
+    if (pool.length < 3) {
+      pool = Object.values(GAME_DATA.ITEMS).filter(it => (!excludeTools || it.category !== "tool") && isCardUnlocked(it) && (it.unlockStage || 0) <= stage);
+    }
+    return pool.length > 0 ? pool : Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool");
+  }
+
   function startNewRun() {
+    const stage = getUnlockedStage();
     const meta = getMetaBonuses();
     const core = getActiveCore();
     const hero = getActiveHero();
@@ -387,14 +511,16 @@
     const diff = getActiveDifficulty();
     state.waveIndex = 0;
     state.gold = 3 + meta.startGold;
-    state.freeBagPicksLeft = 1;
-    state.freeRerollsLeft = meta.freeRerolls + (core.extraFreeReroll || 0);
+    state.freeBagPicksLeft = 0;
     state.rerollCountThisWave = 0;
     state.pityCounter = 0;
     state.shopMode = "items";
+    if (chestStage && chestStage.isOpen()) chestStage.close();
 
+    // v8.0 Progressive Growing Board: starts compact at 3x2 (6 tiles) + meta extraSlots!
     board.initGrid(meta.extraSlots);
-    if (core.starterItem) board.tryAutoPlace(core.starterItem);
+    const starterId = stage < 2 ? "slime_fire_4" : (core.starterItem || "slime_fire_4");
+    board.tryAutoPlace(starterId);
     board.evaluateBoard();
 
     battle.resetHeroForRun(100 + meta.heroHp, meta.agilityMult, mode.id, diff);
@@ -418,7 +544,10 @@
     battle.paused = false;
     refreshUI();
     if (typeof scheduleAllResizes === "function") scheduleAllResizes();
-    showWaveBanner(`${mode.icon} ${mode.name}開始！拖曳史萊姆按 R 硬塞變形，或把裝備塞進肚裡！`, "normal");
+    const introMsg = stage === 0
+      ? `${mode.icon} 第 1 波開始！把裝備或史萊姆放進 6 格小棋盤，開戰後點草地可插旗走位！`
+      : `${mode.icon} ${mode.name}開始！棋盤會隨波次自動長大，點擊草地即可插旗引導走位！`;
+    showWaveBanner(introMsg, "normal");
   }
 
   function getRareChance() {
@@ -428,9 +557,16 @@
     return Math.min(0.45, 0.10 + meta.shopLuck + cloverLuck + state.waveIndex * 0.025);
   }
 
+  function getMaxRerollsThisWave() {
+    return state.waveIndex < 3 ? 1 : 2;
+  }
+
   function getRerollCost() {
-    if (state.freeRerollsLeft > 0) return 0;
-    return 4 + state.rerollCountThisWave * 2;
+    const meta = getMetaBonuses();
+    const core = getActiveCore();
+    const discount = (meta.rerollDiscount || 0) + (getUnlockedStage() >= 2 ? (core.rerollDiscount || 0) : 0);
+    // v8.0 Strict Scarcity: Never 0-gold free reroll spam! Floor is strictly 2 gold!
+    return Math.max(2, 4 + state.rerollCountThisWave * 2 - discount);
   }
 
   function rollShop(ignoreLocks = false, animate = true, guaranteeRare = false, dropCount = 2, isFreeDrop = false) {
@@ -450,14 +586,14 @@
     // v6.2 Scarcity: Clear old unbought shop offers so items never pile up in the bag!
     if (gravityBag.clearUnboughtOffers) gravityBag.clearUnboughtOffers();
 
-    const pool = Object.values(GAME_DATA.ITEMS).filter(it => isCardUnlocked(it));
+    const pool = getEligibleLootPool(false, false);
     const rarePool = pool.filter(it => it.rarity === "rare" || it.isMorphGem || it.category === "tool");
     const drops = [];
     let pityApplied = false;
     for (let i = 0; i < dropCount; i++) {
       if (guaranteeRare && !pityApplied && rarePool.length > 0) {
         const chosen = rarePool[Math.floor(Math.random() * rarePool.length)];
-        drops.push({ def: chosen, free: isFreeDrop });
+        drops.push({ def: chosen, free: false });
         pityApplied = true;
         continue;
       }
@@ -466,14 +602,14 @@
         let w = 1.0;
         if (wantRare && it.rarity === "rare") w *= 2.6;
         if (!wantRare && it.rarity === "common") w *= 1.8;
-        if (core.bias?.element && it.element === core.bias.element) w *= core.bias.weightBonus;
-        if (core.bias?.category && it.category === core.bias.category) w *= core.bias.weightBonus;
+        if (getUnlockedStage() >= 2 && core.bias?.element && it.element === core.bias.element) w *= core.bias.weightBonus;
+        if (getUnlockedStage() >= 2 && core.bias?.category && it.category === core.bias.category) w *= core.bias.weightBonus;
         return { it, w };
       });
       const totalW = weighted.reduce((s, x) => s + x.w, 0);
       let r = Math.random() * totalW, chosen = weighted[0].it;
       for (const entry of weighted) { r -= entry.w; if (r <= 0) { chosen = entry.it; break; } }
-      drops.push({ def: chosen, free: isFreeDrop });
+      drops.push({ def: chosen, free: false });
     }
     gravityBag.dropItems(drops);
     renderShop(false);
@@ -532,10 +668,13 @@
     });
 
     const cost = getRerollCost();
+    const maxedReroll = state.rerollCountThisWave >= getMaxRerollsThisWave();
     const rerollTag = document.getElementById("reroll-cost-tag");
-    if (rerollTag) rerollTag.textContent = cost === 0 ? "免費" : `${cost}💰`;
-    else btnReroll.textContent = `🎲 ${cost === 0 ? "免費" : `${cost}💰`}`;
+    if (rerollTag) rerollTag.textContent = maxedReroll ? "已上限" : `${cost}💰`;
+    else btnReroll.textContent = `🎲 ${maxedReroll ? "已上限" : `${cost}💰`}`;
+    btnReroll.disabled = battle.inBattle || maxedReroll;
     btnBuyBag.textContent = state.shopMode === "bags" ? "🧺" : "🎒";
+    btnBuyBag.classList.toggle("hidden", getUnlockedStage() < 2);
     btnBuyBag.title = state.shopMode === "bags" ? "返回重力行囊" : "購買擴張格數";
     const mStart = document.getElementById("btn-mobile-start-wave");
     if (mStart) mStart.textContent = `▶ 第${state.waveIndex + 1}波`;
@@ -553,6 +692,13 @@
       return `<div style="font-size:28px">${mIcon}</div>`;
     }
     if (def.isEmptyRelic) return `<div style="font-size:28px">🎐</div>`;
+    if (!def.isSlime && def.category === "item") {
+      const itemIcon = {
+        item_sword: "🗡️", item_onigiri: "🍙", item_shield: "🛡️",
+        item_chili: "🌶️", item_gear: "⚙️", item_clover: "🍀"
+      }[def.id];
+      if (itemIcon) return `<div style="font-size:28px;line-height:1;">${itemIcon}</div>`;
+    }
     const cells = def.cells || [[0, 0]];
     const minX = Math.min(...cells.map(p => p[0])), maxX = Math.max(...cells.map(p => p[0]));
     const minY = Math.min(...cells.map(p => p[1])), maxY = Math.max(...cells.map(p => p[1]));
@@ -727,12 +873,16 @@
   }
 
   // === Wave Milestone 3-Choose-1 Reward Modal ===
-  function openMilestoneModal(waveNum) {
+  function openMilestoneModal(waveNum, forcedKind = null) {
     if (typeof bot !== "undefined" && bot.enabled) {
       // Auto-pick for AI bot so auto-testing never stalls
       state.gold += 6; refreshUI(); return;
     }
-    const pool = Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool" && isCardUnlocked(it));
+    if (chestStage) {
+      chestStage.open(waveNum, forcedKind);
+      return;
+    }
+    const pool = getEligibleLootPool(true, true);
     const picks = [];
     const used = new Set();
     while (picks.length < 3 && used.size < pool.length) {
@@ -804,12 +954,14 @@
   function handleWaveCleared(eventMod) {
     const mode = getActiveMode();
     const waveDef = GAME_DATA.WAVES[state.waveIndex];
-    const extraGold = eventMod?.bonusGold || 0;
+    const meta = getMetaBonuses();
+    const extraGold = (eventMod?.bonusGold || 0) + (meta.waveBonusGold || 0);
     const extraCrystals = eventMod?.bonusCrystals || 0;
     state.gold += waveDef.reward + extraGold;
     if (extraCrystals > 0) { state.save.crystals += extraCrystals; }
     state.save.progress.bestWave = Math.max(state.save.progress.bestWave || 0, state.waveIndex + 1);
     writeSave(state.save);
+    maybeAdvanceMetaStage();
 
     SFX.playSynthesize();
     if (state.waveIndex + 1 >= mode.maxWaves || state.waveIndex >= GAME_DATA.WAVES.length - 1) {
@@ -821,9 +973,9 @@
 
     const clearedWaveDef = waveDef;
     state.waveIndex++;
-    const meta = getMetaBonuses(), core = getActiveCore();
+    // v8.0 Organic Growing Board: automatically sprout +2 fresh soil tiles every wave!
+    const grownTiles = board.growBoardBy(2, false);
     state.freeBagPicksLeft = 0;
-    state.freeRerollsLeft = meta.freeRerolls + (core.extraFreeReroll || 0);
     state.rerollCountThisWave = 0;
     state.shopMode = "items";
     rollShop(false, true, false, 2, false);
@@ -831,11 +983,12 @@
 
     const nextWave = GAME_DATA.WAVES[state.waveIndex];
     const bannerType = nextWave.type === "boss" ? "boss" : nextWave.type === "trial" ? "trial" : "normal";
-    showWaveBanner(`波次通過！獲得 ${clearedWaveDef.reward + extraGold} 金幣 · 下一波：${nextWave.title}`, bannerType);
+    const growText = grownTiles > 0 ? ` · 🌱 棋盤長大 +${grownTiles} 格` : "";
+    showWaveBanner(`波次通過！+${clearedWaveDef.reward + extraGold}💰${growText} · 下一波：${nextWave.title}`, bannerType);
 
     if (clearedWaveDef.milestone) {
       openMilestoneModal(clearedWaveDef.wave);
-    } else if ([2, 5, 7].includes(clearedWaveDef.wave)) {
+    } else if (getUnlockedStage() >= 3 && [5, 7].includes(clearedWaveDef.wave)) {
       openEncounterModal(clearedWaveDef.wave);
     }
   }
@@ -931,7 +1084,9 @@
     if (victory) state.save.progress.victories = (state.save.progress.victories || 0) + 1;
 
     const loot = awardRunEquipment(victory, wavesCleared);
+    if (chestStage && chestStage.isOpen()) chestStage.close();
     writeSave(state.save);
+    maybeAdvanceMetaStage();
 
     const defeatText = reason === "base" ? "史萊姆聖樹基地已遭攻破！" : reason === "timeout" ? "討伐時間耗盡，未能於限時內清場！" : `英雄力竭，止步於第 ${state.waveIndex + 1} 波`;
     document.getElementById("gameover-kicker").textContent = victory ? "VICTORY · RUN COMPLETE" : "RUN ENDED · KEEP GROWING";
@@ -1098,9 +1253,15 @@
 
     btnStartWave.disabled = battle.inBattle;
     btnStartWave.textContent = battle.inBattle ? "⚔️ 戰鬥中" : "✓ 開戰!";
-    btnReroll.disabled = battle.inBattle;
+    const maxedReroll = state.rerollCountThisWave >= getMaxRerollsThisWave();
+    btnReroll.disabled = battle.inBattle || maxedReroll;
+    const rerollTag = document.getElementById("reroll-cost-tag");
+    if (rerollTag) rerollTag.textContent = maxedReroll ? "已上限" : `${getRerollCost()}💰`;
     btnBuyBag.disabled = battle.inBattle;
+    btnBuyBag.classList.toggle("hidden", getUnlockedStage() < 2);
     btnSell.disabled = battle.inBattle || board.selectedUid == null;
+    if (btnSpit) btnSpit.classList.toggle("hidden", getUnlockedStage() < 1);
+    syncSandboxToggleUI();
 
     document.getElementById("start-crystal-count").textContent = state.save.crystals;
     document.getElementById("tree-crystal-count").textContent = state.save.crystals;
@@ -1114,7 +1275,7 @@
     if (!wrap) return;
     wrap.innerHTML = "";
     GAME_DATA.MODES.forEach(mode => {
-      const unlocked = mode.isUnlocked(state.save.progress);
+      const unlocked = Boolean(state.save.unlockAllOverride) || mode.isUnlocked(state.save.progress);
       if (!unlocked && state.selectedModeId === mode.id) state.selectedModeId = "standard";
       const card = document.createElement("div");
       card.className = `mode-card${mode.id === state.selectedModeId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
@@ -1236,12 +1397,48 @@
     });
   }
 
+  function syncCampStageLocks() {
+    const stage = getUnlockedStage();
+    const tabReq = { home: 0, codex: 0, talents: 1, heroes: 2, deck: 3 };
+    campNavBtns.forEach(btn => {
+      const req = tabReq[btn.dataset.campTab] || 0;
+      const locked = stage < req;
+      btn.classList.toggle("locked", locked);
+      btn.title = locked ? `推進至第 ${req} 章（通關第 ${req * 2} 波）解鎖` : "";
+    });
+    const cProg = document.getElementById("camp-progress-sub");
+    if (cProg) {
+      const stInfo = (GAME_DATA.PROGRESSIVE_STAGES || [])[stage];
+      const best = state.save.progress.bestWave || 0;
+      cProg.textContent = state.save.unlockAllOverride
+        ? `🔓 全機制沙盒 · 最高第 ${best} 波`
+        : `${stInfo ? stInfo.title : "冒險營地"} · 最高第 ${best} 波`;
+    }
+  }
+
+  function syncSandboxToggleUI() {
+    const isAll = Boolean(state.save.unlockAllOverride);
+    const btnSandbox = document.getElementById("btn-toggle-sandbox");
+    if (btnSandbox) {
+      btnSandbox.textContent = isAll ? "🔓 全機制沙盒" : `🌱 第 ${getUnlockedStage()} 章漸進`;
+    }
+    const chkDbg = document.getElementById("dbg-unlock-all-stages");
+    if (chkDbg) chkDbg.checked = isAll;
+  }
+
   function openAltarModal(initialTab = "home") {
-    const showAdvanced = (state.save.progress.runsCompleted || 0) >= 1 || (state.save.progress.bestWave || 0) >= 3 || Object.keys(state.save.ownedEquipment || {}).length > 0;
+    const stage = getUnlockedStage();
     const onboardHint = document.getElementById("altar-onboarding-hint");
     const btnForge = document.getElementById("btn-forge-equip");
     if (btnForge) btnForge.disabled = state.save.crystals < 20;
-    if (onboardHint) onboardHint.classList.toggle("hidden", showAdvanced);
+    if (onboardHint) {
+      const stInfo = (GAME_DATA.PROGRESSIVE_STAGES || [])[stage];
+      onboardHint.classList.toggle("hidden", stage >= 4);
+      if (stInfo && stage < 4) {
+        onboardHint.textContent = `${stInfo.icon} 目前進度：${stInfo.title} — ${stInfo.shortHint}`;
+      }
+    }
+    if (chestStage && chestStage.isOpen()) chestStage.close();
     document.body.classList.add("in-camp");
     battle.inBattle = false;
     battle.paused = false;
@@ -1250,6 +1447,8 @@
     renderHeroChoices();
     renderHeroEquipmentRow();
     renderCoreChoices();
+    syncCampStageLocks();
+    syncSandboxToggleUI();
     modalStart.classList.remove("hidden");
     const modalCoreDraft = document.getElementById("modal-core-draft");
     if (modalCoreDraft) modalCoreDraft.classList.add("hidden");
@@ -1259,13 +1458,21 @@
   function renderDifficultyChoices() {
     const wrap = document.getElementById("difficulty-choices");
     if (!wrap || !GAME_DATA.DIFFICULTIES) return;
+    const stage = getUnlockedStage();
+    const diffReq = { normal: 0, hard: 3, nightmare: 4 };
+    if (stage < (diffReq[state.selectedDifficultyId] || 0)) {
+      state.selectedDifficultyId = "normal";
+    }
     wrap.innerHTML = "";
     GAME_DATA.DIFFICULTIES.forEach(d => {
+      const req = diffReq[d.id] || 0;
+      const unlocked = stage >= req;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `diff-pill${d.id === state.selectedDifficultyId ? " selected" : ""}`;
-      btn.innerHTML = `<strong>${d.icon} 難度：${d.name}</strong><small>${d.desc}</small>`;
+      btn.className = `diff-pill${d.id === state.selectedDifficultyId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
+      btn.innerHTML = `<strong>${unlocked ? d.icon : "🔒"} 難度：${d.name}</strong><small>${unlocked ? d.desc : `第 ${req} 章（第 ${req * 2} 波）解鎖`}</small>`;
       btn.addEventListener("click", () => {
+        if (!unlocked) { SFX.playShiver(); return; }
         state.selectedDifficultyId = d.id;
         SFX.playRotate();
         renderDifficultyChoices();
@@ -1489,8 +1696,13 @@
 
   btnStartWave.addEventListener("click", () => {
     if (battle.inBattle) return;
+    if (chestStage && chestStage.isOpen()) {
+      SFX.playShiver();
+      showWaveBanner("🎁 請先在草地上領取補給箱戰利品（或點擊右上角改領金幣）再出戰！", "trial");
+      return;
+    }
     const waveDef = GAME_DATA.WAVES[state.waveIndex];
-    if (waveDef.trialEvent) {
+    if (waveDef.trialEvent && getUnlockedStage() >= 2) {
       openTrialEventModal(waveDef, (chosenMod) => launchWave(waveDef, chosenMod));
     } else {
       launchWave(waveDef, null);
@@ -1519,24 +1731,26 @@
   btnReroll.addEventListener("click", () => {
     if (battle.inBattle) return;
     if (state.shopMode === "bags") state.shopMode = "items";
-    const cost = getRerollCost();
-    if (cost === 0) {
-      state.freeRerollsLeft--;
-      SFX.playRotate();
-    } else if (state.gold >= cost) {
-      state.gold -= cost;
-      state.rerollCountThisWave++;
-      SFX.playCoin();
-    } else {
+    const maxRerolls = getMaxRerollsThisWave();
+    if (state.rerollCountThisWave >= maxRerolls) {
       SFX.playShiver();
-      showWaveBanner(`金幣不足（本次重抽需 ${cost} 金）！`, "normal");
+      showWaveBanner(`本波最多可重抽 ${maxRerolls} 次，請進入下一波再補給！`, "normal");
       return;
     }
+    const cost = getRerollCost();
+    if (state.gold < cost) {
+      SFX.playShiver();
+      showWaveBanner(`金幣不足（本次重抽需 ${cost}💰）！`, "normal");
+      return;
+    }
+    state.gold -= cost;
+    state.rerollCountThisWave++;
+    SFX.playCoin();
     state.pityCounter++;
     const hitPity = state.pityCounter >= 3;
     if (hitPity) {
       state.pityCounter = 0;
-      showWaveBanner("✨ 抽獎 3 次保底觸發！本輪必出稀有史萊姆或質變寶石！", "trial");
+      showWaveBanner("✨ 抽獎 3 次保底觸發！本輪必出稀有道具！", "trial");
     }
     rollShop(false, true, hitPity, 2, false);
     refreshUI();
@@ -1573,9 +1787,24 @@
   const btnBgm = document.getElementById("btn-bgm");
   if (btnBgm) btnBgm.addEventListener("click", () => { btnBgm.textContent = SFX.toggleBgm() ? "🎵 音樂" : "🎵 關閉"; });
 
-  // v7.0 Unified 5-Tab Native Camp Hub Router (zero nested popup choreography!)
+  // v8.0 Progressive 5-Tab Native Camp Hub Router
   const campNavBtns = document.querySelectorAll("[data-camp-tab]");
+  const campTabReq = { home: 0, codex: 0, talents: 1, heroes: 2, deck: 3 };
   function switchCampTab(target, silent = false) {
+    const req = campTabReq[target] || 0;
+    if (!silent && getUnlockedStage() < req) {
+      SFX.playShiver();
+      const info = (GAME_DATA.PROGRESSIVE_STAGES || [])[req];
+      const toast = document.getElementById("stage-unlock-toast");
+      if (toast && info) {
+        toast.innerHTML = `<div class="sut-icon">🔒</div><div class="sut-body"><strong>尚未解鎖（${info.title}）</strong><small>通關第 ${req * 2} 波（或於右上角 ⚙️ 開啟「全機制沙盒」）即可解鎖！</small></div>`;
+        toast.classList.remove("hidden");
+        toast.onclick = () => toast.classList.add("hidden");
+        if (stageToastTimer) clearTimeout(stageToastTimer);
+        stageToastTimer = setTimeout(() => toast.classList.add("hidden"), 3200);
+      }
+      return;
+    }
     campNavBtns.forEach(b => b.classList.toggle("active", b.dataset.campTab === target));
     document.querySelectorAll(".camp-page").forEach(p => p.classList.remove("active"));
     if (modalUpgrades) modalUpgrades.classList.add("hidden");
@@ -1605,10 +1834,33 @@
   const btnBackToCamp = document.getElementById("btn-back-to-camp");
   if (btnGoCoreDraft && modalCoreDraft) {
     btnGoCoreDraft.addEventListener("click", () => {
+      // Stage 0-1: Zero friction! Launch straight into Wave 1 mini board without Core Draft overwhelm!
+      if (getUnlockedStage() < 2) {
+        startNewRun();
+        SFX.playSynthesize();
+        return;
+      }
       renderCoreChoices();
       modalCoreDraft.classList.remove("hidden");
       SFX.playRotate();
     });
+  }
+
+  const btnToggleSandbox = document.getElementById("btn-toggle-sandbox");
+  function setSandboxUnlockAll(enable) {
+    state.save.unlockAllOverride = Boolean(enable);
+    writeSave(state.save);
+    syncCampStageLocks();
+    syncSandboxToggleUI();
+    renderDifficultyChoices();
+    renderModeChoices();
+    board.evaluateBoard();
+    refreshUI();
+    SFX.playSynthesize();
+    showWaveBanner(enable ? "🔓 已切換為「全機制沙盒模式」！" : `🌱 已切回「漸進解鎖模式（目前第 ${getUnlockedStage()} 章）」！`, "trial");
+  }
+  if (btnToggleSandbox) {
+    btnToggleSandbox.addEventListener("click", () => setSandboxUnlockAll(!state.save.unlockAllOverride));
   }
   if (btnBackToCamp && modalCoreDraft) {
     btnBackToCamp.addEventListener("click", () => {
@@ -1730,11 +1982,11 @@
     });
   }
 
-  const bot = new AutoTestBot({
+  bot = new AutoTestBot({
     board, battle, getActiveCore, getActiveMode, getRerollCost,
     getGold: () => state.gold,
     spendGold: (amt) => { state.gold = Math.max(0, state.gold - amt); },
-    getFreeRerolls: () => state.freeRerollsLeft,
+    getFreeRerolls: () => 0,
     getWaveIndex: () => state.waveIndex,
     getShopSlots: () => gravityBag.bodies.map(b => ({ def: { ...b.def, price: gravityBag.getEffectivePrice(b) }, sold: false, bagUid: b.uid, shapeCells: b.shapeCells })),
     getSpeedMult: () => battle.speedMult,
@@ -1818,6 +2070,11 @@
   dbgAiLoop.addEventListener("change", () => { bot.autoLoop = dbgAiLoop.checked; });
   dbgAiAutoUpg.addEventListener("change", () => { bot.autoUpgrade = dbgAiAutoUpg.checked; });
 
+  const dbgUnlockAllStages = document.getElementById("dbg-unlock-all-stages");
+  if (dbgUnlockAllStages) {
+    dbgUnlockAllStages.addEventListener("change", () => setSandboxUnlockAll(dbgUnlockAllStages.checked));
+  }
+
   if (dbgGodMode) {
     dbgGodMode.addEventListener("change", () => {
       battle.godMode = dbgGodMode.checked;
@@ -1848,16 +2105,16 @@
       if (bot.enabled) bot.setEnabled(false);
       try { localStorage.removeItem(SAVE_KEY); } catch {}
       state.save = structuredClone(defaultSave);
-      state.selectedDifficultyId = "hard";
+      state.selectedDifficultyId = "normal";
       state.selectedModeId = "standard";
       state.selectedHeroId = GAME_DATA.HEROES[0].id;
       state.selectedCoreId = GAME_DATA.CORES[0].id;
       state.waveIndex = 0;
       state.gold = 3;
-      state.freeBagPicksLeft = 1;
-      state.freeRerollsLeft = 0;
+      state.freeBagPicksLeft = 0;
       state.rerollCountThisWave = 0;
       state.shopMode = "items";
+      if (chestStage && chestStage.isOpen()) chestStage.close();
       battle.inBattle = false;
       battle.paused = false;
       battle.godMode = false;
@@ -1897,6 +2154,8 @@
   document.getElementById("dbg-unlock-all").addEventListener("click", () => { board.unlockAllSlots(); SFX.playSynthesize(); refreshUI(); });
   document.getElementById("dbg-unlock-progress").addEventListener("click", () => {
     state.save.progress = { runsCompleted: 3, bestWave: 12, victories: 2 };
+    state.save.metaStage = 4;
+    state.save.unlockAllOverride = true;
     Object.values(GAME_DATA.ITEMS).filter(it => it.lockable).forEach(it => {
       if (!state.save.unlockedCards.includes(it.id)) state.save.unlockedCards.push(it.id);
     });
@@ -1959,7 +2218,21 @@
   if (btnOpenChest) {
     btnOpenChest.addEventListener("click", () => {
       if (document.body.classList.contains("in-camp")) startNewRun();
-      openMilestoneModal(state.waveIndex + 1);
+      openMilestoneModal(state.waveIndex + 1, "pinata");
+    });
+  }
+  const btnOpenPot = document.getElementById("dbg-open-pot");
+  if (btnOpenPot) {
+    btnOpenPot.addEventListener("click", () => {
+      if (document.body.classList.contains("in-camp")) startNewRun();
+      openMilestoneModal(state.waveIndex + 1, "pot");
+    });
+  }
+  const btnOpenMimic = document.getElementById("dbg-open-mimic");
+  if (btnOpenMimic) {
+    btnOpenMimic.addEventListener("click", () => {
+      if (document.body.classList.contains("in-camp")) startNewRun();
+      openMilestoneModal(state.waveIndex + 1, "mimic");
     });
   }
   const btnOpenTrial = document.getElementById("dbg-open-trial");
