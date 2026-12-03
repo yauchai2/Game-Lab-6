@@ -466,6 +466,31 @@ class SoundEngine {
         osc.start(now + i * 0.032);
         osc.stop(now + i * 0.032 + 0.14);
       });
+    } else if (kind === "plasma") {
+      // High-energy plasma punch
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
+      gain.gain.setValueAtTime(0.042, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.16);
+    } else if (kind === "overgrowth") {
+      // Bright botanical-electric shimmer
+      [660, 880, 1174.66].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now + i * 0.03);
+        gain.gain.setValueAtTime(0.03, now + i * 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.03 + 0.12);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + i * 0.03);
+        osc.stop(now + i * 0.03 + 0.13);
+      });
     } else {
       // Gentle watercolor blend sparkle
       const osc = ctx.createOscillator();

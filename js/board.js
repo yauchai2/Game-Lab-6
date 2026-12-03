@@ -104,6 +104,8 @@ class BoardEngine {
     if (pair === "fire+frost") return { kind: "steam", mixColor: "#e8f4ff", icon: "💨" };
     if (pair === "frost+volt") return { kind: "superconduct", mixColor: "#78ffe0", icon: "⚡" };
     if (pair === "fire+leaf") return { kind: "caramel", mixColor: "#ffbe6b", icon: "🍯" };
+    if (pair === "fire+volt") return { kind: "plasma", mixColor: "#ff8c42", icon: "💥" };
+    if (pair === "leaf+volt") return { kind: "overgrowth", mixColor: "#b8ff6b", icon: "🌿" };
     if (elA === "arcane" || elB === "arcane" || elA === "wind" || elB === "wind") {
       return { kind: "prism", mixColor: "#f2b8ff", icon: "🌈" };
     }

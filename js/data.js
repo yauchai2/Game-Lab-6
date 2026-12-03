@@ -8,8 +8,8 @@ window.GAME_DATA = {
   // 3 階難度選擇（預設「困難」提供高壓戰術挑戰）
   DIFFICULTIES: [
     { id: "normal", name: "普通", icon: "🌿", hpMult: 1.0, dmgMult: 1.0, spdMult: 1.0, crystalMult: 1.0, desc: "標準魔物成長曲線" },
-    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.35, dmgMult: 1.25, spdMult: 1.1, crystalMult: 1.35, desc: "敵血 +35%、敵攻 +25%、結晶 ×1.35" },
-    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.75, dmgMult: 1.5, spdMult: 1.18, crystalMult: 1.85, desc: "敵血 +75%、敵攻 +50%、結晶 ×1.85" }
+    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.5, dmgMult: 1.4, spdMult: 1.12, crystalMult: 1.35, desc: "敵血 +50%、敵攻 +40%、結晶 ×1.35" },
+    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 2.05, dmgMult: 1.75, spdMult: 1.22, crystalMult: 1.85, desc: "敵血 +105%、敵攻 +75%、結晶 ×1.85" }
   ],
 
   // 4 種隨進度開放的遊戲模式（不同勝負規則）
@@ -751,19 +751,81 @@ window.GAME_DATA = {
       accent: "#fff0fa",
       cells: [[0, 0]],
       desc: "【手術耗材】拖到有相鄰史萊姆的目標身上，將兩隻搓合成「雙色漸層混種史萊姆」或觸發專屬配方進化！"
+    },
+
+    // === v4.3 擴充新史萊姆 ===
+    slime_honey_2: {
+      id: "slime_honey_2",
+      name: "蜂蜜史萊姆 (2格)",
+      category: "active",
+      isSlime: true,
+      volume: 2,
+      element: "leaf",
+      baseRigidity: "pudding",
+      rarity: "common",
+      price: 5,
+      color: "#f5b841",
+      accent: "#fff0b3",
+      cells: [[0, 0], [1, 0]],
+      cooldown: 3.1,
+      damage: 16,
+      aoe: 56,
+      projectiles: 1,
+      bounces: 0,
+      desc: "【2 格黏滯治癒】投出琥珀蜜球，落地形成焦糖黏滯領域減緩魔物並回復主角少量生命。"
+    },
+    slime_magma_3: {
+      id: "slime_magma_3",
+      name: "熔岩重錘史萊姆 (3格)",
+      category: "active",
+      isSlime: true,
+      volume: 3,
+      element: "fire",
+      baseRigidity: "rigid",
+      rarity: "rare",
+      price: 7,
+      color: "#d94826",
+      accent: "#ffb84d",
+      cells: [[0, 0], [1, 0], [2, 0]],
+      cooldown: 3.4,
+      damage: 34,
+      aoe: 62,
+      projectiles: 1,
+      bounces: 0,
+      desc: "【3 格重擊擊飛】砸出高衝量熔岩重錘，將敵群強力轟飛觸發「💥撞牆」與保齡球連鎖！"
+    },
+    slime_crystal_2: {
+      id: "slime_crystal_2",
+      name: "晶鏡稜鏡史萊姆 (2格)",
+      category: "active",
+      isSlime: true,
+      volume: 2,
+      element: "arcane",
+      baseRigidity: "jelly",
+      rarity: "rare",
+      price: 6,
+      color: "#b47fe8",
+      accent: "#f3e0ff",
+      cells: [[0, 0], [0, 1]],
+      cooldown: 2.8,
+      damage: 20,
+      aoe: 0,
+      projectiles: 1,
+      bounces: 4,
+      desc: "【2 格多段彈射】射出可反彈 4 次的晶鏡光球，撞上彈性菇菇柱與牆壁會越彈越快！"
     }
   },
 
-  // 12 波次設計（標準／防線／限時打 1~8 波；無盡深淵打滿 1~12 波！）
+  // 12 波次設計（標準／防線／限時打 1~8 波；無盡深淵打滿 1~12 波！W4~W8 中前段張力微調）
   WAVES: [
     { wave: 1, title: "第 1 波 · 草原初遇", type: "normal", reward: 7, enemies: [{ kind: "goblin", count: 6, interval: 1.3 }] },
     { wave: 2, title: "第 2 波 · 丘陵巡邏隊", type: "normal", reward: 8, milestone: true, enemies: [{ kind: "goblin", count: 7, interval: 1.1 }, { kind: "bat", count: 5, interval: 1.35 }] },
-    { wave: 3, title: "審判波次 · 疾風突襲", type: "trial", reward: 11, trialEvent: true, enemies: [{ kind: "bat", count: 13, interval: 0.52 }, { kind: "goblin", count: 7, interval: 0.85 }] },
-    { wave: 4, title: "第 4 波 · 鐵甲先鋒", type: "normal", reward: 9, milestone: true, enemies: [{ kind: "knight", count: 5, interval: 1.55 }, { kind: "goblin", count: 7, interval: 0.95 }] },
-    { wave: 5, title: "第 5 波 · 幽暗法陣", type: "normal", reward: 10, enemies: [{ kind: "mage", count: 6, interval: 1.4 }, { kind: "knight", count: 5, interval: 1.45 }] },
-    { wave: 6, title: "審判波次 · 雙子巨像", type: "trial", reward: 13, milestone: true, trialEvent: true, enemies: [{ kind: "golem", count: 2, interval: 3.4 }, { kind: "mage", count: 6, interval: 1.05 }, { kind: "bat", count: 8, interval: 0.7 }] },
-    { wave: 7, title: "第 7 波 · 龍衛前哨", type: "normal", reward: 12, enemies: [{ kind: "knight", count: 7, interval: 1.1 }, { kind: "mage", count: 6, interval: 1.15 }, { kind: "golem", count: 2, interval: 3.8 }] },
-    { wave: 8, title: "BOSS 戰 · 熔岩魔龍「赤鱗」", type: "boss", reward: 22, trialEvent: true, enemies: [{ kind: "boss_dragon", count: 1, interval: 1.0 }, { kind: "bat", count: 9, interval: 1.7 }, { kind: "goblin", count: 7, interval: 2.0 }] },
+    { wave: 3, title: "審判波次 · 疾風突襲", type: "trial", reward: 11, trialEvent: true, enemies: [{ kind: "bat", count: 14, interval: 0.48 }, { kind: "goblin", count: 8, interval: 0.8 }] },
+    { wave: 4, title: "第 4 波 · 鐵甲先鋒", type: "normal", reward: 9, milestone: true, enemies: [{ kind: "knight", count: 7, interval: 1.25 }, { kind: "mage", count: 4, interval: 1.55 }, { kind: "goblin", count: 8, interval: 0.85 }] },
+    { wave: 5, title: "第 5 波 · 幽暗法陣", type: "normal", reward: 10, enemies: [{ kind: "golem", count: 1, interval: 4.0 }, { kind: "mage", count: 8, interval: 1.15 }, { kind: "knight", count: 7, interval: 1.2 }] },
+    { wave: 6, title: "審判波次 · 雙子巨像", type: "trial", reward: 13, milestone: true, trialEvent: true, enemies: [{ kind: "golem", count: 3, interval: 2.8 }, { kind: "mage", count: 8, interval: 0.95 }, { kind: "bat", count: 12, interval: 0.55 }] },
+    { wave: 7, title: "第 7 波 · 龍衛前哨", type: "normal", reward: 12, enemies: [{ kind: "knight", count: 9, interval: 0.95 }, { kind: "mage", count: 8, interval: 0.95 }, { kind: "golem", count: 3, interval: 3.1 }] },
+    { wave: 8, title: "BOSS 戰 · 熔岩魔龍「赤鱗」", type: "boss", reward: 22, trialEvent: true, enemies: [{ kind: "boss_dragon", count: 1, interval: 1.0 }, { kind: "knight", count: 6, interval: 1.6 }, { kind: "mage", count: 6, interval: 1.5 }, { kind: "bat", count: 10, interval: 1.3 }] },
     { wave: 9, title: "深淵第 9 波 · 寒霜先遣", type: "normal", reward: 15, milestone: true, enemies: [{ kind: "knight", count: 8, interval: 0.95 }, { kind: "mage", count: 8, interval: 1.0 }, { kind: "golem", count: 3, interval: 2.9 }] },
     { wave: 10, title: "深淵 BOSS · 極寒冰龍「霜牙」", type: "boss", reward: 26, trialEvent: true, enemies: [{ kind: "boss_frost_dragon", count: 1, interval: 1.0 }, { kind: "mage", count: 8, interval: 1.4 }, { kind: "knight", count: 6, interval: 1.6 }] },
     { wave: 11, title: "深淵第 11 波 · 巨像軍團", type: "trial", reward: 20, milestone: true, enemies: [{ kind: "golem", count: 5, interval: 2.2 }, { kind: "bat", count: 16, interval: 0.45 }, { kind: "mage", count: 8, interval: 1.1 }] },
@@ -928,6 +990,30 @@ window.GAME_DATA = {
       secondColor: "#f2c641",
       bonusDesc: "繼承留白空格加成且傷害 +30%，每次施法同時召喚 3 段高壓落雷！",
       hint: "將「雲朵留白史萊姆」與「電火花史萊姆」相鄰擺放並合成。"
+    },
+    {
+      id: "recipe_plasma_cannon",
+      name: "電漿磁軌史萊姆",
+      icon: "💥⚡",
+      method: "fuse",
+      methodLabel: "💊 融合膠囊／合成條",
+      ingredients: ["slime_magma_3", "slime_volt_1"],
+      color: "#ff6a33",
+      secondColor: "#ffe45e",
+      bonusDesc: "傷害 +35%；每次施法發射高衝量穿透電漿彈並於命中點引爆強擊退電漿波！",
+      hint: "將「熔岩重錘史萊姆」與「電火花史萊姆」相鄰擺放並合成。"
+    },
+    {
+      id: "recipe_royal_honey",
+      name: "蜂王蜜露史萊姆",
+      icon: "🍯👑",
+      method: "swallow",
+      methodLabel: "🫧 透明吞噬",
+      ingredients: ["slime_honey_2", "item_onigiri"],
+      color: "#f5b841",
+      secondColor: "#fff2a8",
+      bonusDesc: "治療量翻倍；施法在戰場生成大型黃金蜜露黏滯領域，持續治療英雄並牢牢黏住魔物！",
+      hint: "將「海苔飯糰」直接拖進「蜂蜜史萊姆 (2格)」肚內吞噬。"
     }
   ],
 
@@ -953,9 +1039,11 @@ window.GAME_DATA = {
       tag: "鄰接反應",
       summary: "不同屬性的史萊姆只要在棋盤上互相貼著，交界縫隙就會泛起發光水彩暈染，自動觸發元素混合技！",
       details: [
-        "火 + 冰 💨 蒸氣霧：命中爆開減速蒸氣環並造成範圍傷害。",
+        "火 + 冰 💨 蒸氣霧：命中爆開減速蒸氣環、氣流推力並造成範圍傷害。",
         "冰 + 雷 ⚡ 超導：額外彈跳 2 段高壓青色連鎖閃電。",
         "火 + 草 🍯 焦糖療癒：施法時額外回復英雄與史萊姆同伴生命。",
+        "火 + 雷 💥 電漿爆衝：引爆高能電漿震波並強力物理擊飛敵群觸發撞牆！",
+        "雷 + 草 🌿 雷藤過載：爆出翠金藤蔓電環造成範圍傷並施加 +25% 易傷。",
         "秘法／風 + 異色 🌈 稜鏡：額外射出穿透追蹤稜鏡彈。"
       ]
     },

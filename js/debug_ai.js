@@ -302,9 +302,9 @@ class AutoTestBot {
                     if (react) {
                       const firstTime = !seenBleed.has(react.kind);
                       seenBleed.add(react.kind);
-                      if (react.kind === "steam" || react.kind === "superconduct" || react.kind === "prism") {
+                      if (react.kind === "steam" || react.kind === "superconduct" || react.kind === "prism" || react.kind === "plasma") {
                         score += firstTime ? 18 : 7;
-                      } else if (react.kind === "caramel") {
+                      } else if (react.kind === "caramel" || react.kind === "overgrowth") {
                         score += firstTime ? 16 : 6;
                       } else {
                         score += firstTime ? 8 : 3;

@@ -561,6 +561,19 @@ class BattleEngine {
       this.groundZones.push({
         x: target.x, y: target.y, radius: Math.max(66, c.aoe * 0.85), dmg: Math.round(dmgVal * 0.55), tickTimer: 0.12, life: 4.0, maxLife: 4.0, physKind: "vortex"
       });
+    } else if (c.evolvedRecipeId === "recipe_plasma_cannon") {
+      const ang = Math.atan2(target.y - sy, target.x - sx);
+      this.projectiles.push({
+        x: sx, y: sy, vx: Math.cos(ang) * 350, vy: Math.sin(ang) * 350,
+        dmg: Math.round(dmgVal * 1.15), crit: c.crit + 0.12, aoe: 66, slow: 0,
+        pierceLeft: 3, bouncesLeft: 0, homing: false, knockback: 340,
+        color: "#ff6a33", accent: "#ffe45e", radius: 13, life: 1.9, hitSet: new Set()
+      });
+    } else if (c.evolvedRecipeId === "recipe_royal_honey") {
+      this.healHero(Math.max(10, Math.round(dmgVal * 0.35)));
+      this.groundZones.push({
+        x: target.x, y: target.y, radius: Math.max(76, c.aoe || 72), dmg: Math.round(dmgVal * 0.4), tickTimer: 0.15, life: 4.5, maxLife: 4.5, physKind: "caramel", color: "#f5b841"
+      });
     }
 
     // Idea B: Watercolor Color-Bleed Adjacency Reactions (Dedicated Battlefield VFX + Micro-SFX)
@@ -655,6 +668,44 @@ class BattleEngine {
         }
       }
     }
+    if (bleeds.includes("plasma")) {
+      if (SFX.playBleed) SFX.playBleed("plasma");
+      this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 96, color: "#ff8c42", life: 0.32, maxLife: 0.32 });
+      if (this.physics) this.physics.applyRadialImpulse(this.enemies, target.x, target.y, 108, 275);
+      for (const e of [...this.enemies]) {
+        if (Math.hypot(e.x - target.x, e.y - target.y) <= 98) {
+          this.damageEnemy(e, Math.round(dmgVal * 0.55), false, "#ffbe6b");
+        }
+      }
+      if (canSpawnFx) {
+        for (let k = 0; k < 5; k++) {
+          const a = (Math.PI * 2 * k) / 5 + Math.random() * 0.3;
+          this.effects.push({
+            type: "spark", x: target.x, y: target.y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90,
+            radius: 4.5, color: k % 2 === 0 ? "#ff8c42" : "#ffe878", life: 0.3, maxLife: 0.3
+          });
+        }
+      }
+    }
+    if (bleeds.includes("overgrowth")) {
+      if (SFX.playBleed) SFX.playBleed("overgrowth");
+      this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 88, color: "#b8ff6b", life: 0.34, maxLife: 0.34 });
+      for (const e of [...this.enemies]) {
+        if (Math.hypot(e.x - target.x, e.y - target.y) <= 90) {
+          e.vulnTimer = Math.max(e.vulnTimer || 0, 2.5);
+          this.damageEnemy(e, Math.round(dmgVal * 0.42), false, "#c8ff82");
+        }
+      }
+      if (canSpawnFx) {
+        for (let k = 0; k < 4; k++) {
+          const a = Math.random() * Math.PI * 2;
+          this.effects.push({
+            type: "droplet", x: target.x, y: target.y, vx: Math.cos(a) * 55, vy: Math.sin(a) * 55 - 15,
+            radius: 4.2, color: k % 2 === 0 ? "#a4f056" : "#fff080", life: 0.36, maxLife: 0.36
+          });
+        }
+      }
+    }
     if (bleeds.includes("blend") && bleeds.length === 1) {
       if (SFX.playBleed) SFX.playBleed("blend");
       if (canSpawnFx) {
@@ -729,6 +780,21 @@ class BattleEngine {
     // 4. Classic Signature Forms
     if (item.defId === "slime_acid_4") {
       this.groundZones.push({ x: target.x, y: target.y, radius: c.aoe, dmg: dmgVal, tickTimer: 0.1, life: 4.0, maxLife: 4.0 });
+      return;
+    }
+    if (item.defId === "slime_honey_2") {
+      this.healHero(Math.max(4, Math.round(dmgVal * 0.22)));
+      this.groundZones.push({ x: target.x, y: target.y, radius: c.aoe || 58, dmg: Math.round(dmgVal * 0.5), tickTimer: 0.15, life: 3.6, maxLife: 3.6, physKind: "caramel", color: "#f5b841" });
+      return;
+    }
+    if (item.defId === "slime_magma_3") {
+      const baseAng = Math.atan2(target.y - sy, target.x - sx);
+      this.projectiles.push({
+        x: sx, y: sy, vx: Math.cos(baseAng) * 265, vy: Math.sin(baseAng) * 265,
+        dmg: Math.round(dmgVal * 1.1), crit: c.crit, aoe: Math.max(62, c.aoe || 62), slow: 0,
+        pierceLeft: 0, bouncesLeft: c.bounces, homing: false, knockback: 325,
+        color: "#d94826", accent: "#ffb84d", radius: 13.5, life: 2.0, hitSet: new Set()
+      });
       return;
     }
     if (item.defId === "slime_vortex_4") {
@@ -1511,9 +1577,9 @@ class BattleEngine {
     }
 
     for (const z of this.groundZones) {
-      ctx.save(); ctx.globalAlpha = Math.min(0.72, z.life);
-      ctx.fillStyle = "#8bc936"; ctx.beginPath(); ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#dff77e"; ctx.lineWidth = 2.5; ctx.stroke(); ctx.restore();
+      ctx.save(); ctx.globalAlpha = Math.min(0.68, z.life);
+      ctx.fillStyle = z.color || "#8bc936"; ctx.beginPath(); ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = z.color ? "#fff0b3" : "#dff77e"; ctx.lineWidth = 2.5; ctx.stroke(); ctx.restore();
     }
     for (const v of this.vortices) {
       ctx.save(); ctx.translate(v.x, v.y); ctx.rotate(this.time * 5);
