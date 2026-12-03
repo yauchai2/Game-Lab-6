@@ -227,14 +227,18 @@
     },
     onCancelGravityDrag: (bagBody) => {
       if (typeof gravityBag !== "undefined" && bagBody && bagBody.def) {
-        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null);
+        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null, Boolean(bagBody.isShiny));
       }
     },
     onDropToGravityBag: (boardItem) => {
       if (typeof gravityBag !== "undefined" && boardItem && boardItem.def) {
-        gravityBag.spawnBody(boardItem.def, true, null, null, true, boardItem.relCells || null);
+        gravityBag.spawnBody(boardItem.def, true, null, null, true, boardItem.relCells || null, Boolean(boardItem.isShiny));
         SFX.playDrop(false, false);
       }
+    },
+    onShapeDiscovered: (defId, shapeType) => {
+      const def = GAME_DATA.ITEMS[defId];
+      if (def) recordDiscoveredShape(def, null, shapeType);
     },
     onDragStateChange: (dragging) => {
       const fab = document.getElementById("btn-touch-morph");
@@ -249,7 +253,7 @@
         } else {
           const def = dragging.item.def;
           const elIcon = { fire: "🔥", frost: "❄️", volt: "⚡", leaf: "🌿", arcane: "🔮", wind: "💨", rock: "🪨" }[def.element];
-          const itemIcon = { item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️", gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡", gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐", gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡", gem_boomerang: "🪃", gem_meteor: "☄️", gem_turret: "🗼", gem_trap_mine: "💣", gem_spiral: "🌪️", gem_beam_prism: "🔦", relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊" }[def.id];
+          const itemIcon = { item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️", gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡", gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐", gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡", gem_boomerang: "🪃", gem_meteor: "☄️", gem_turret: "🗼", gem_trap_mine: "💣", gem_spiral: "🌪️", gem_beam_prism: "🔦", relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊", tool_mold: "🍪" }[def.id];
           ghost.style.background = def.color || "#fff4d9";
           ghost.textContent = itemIcon || elIcon || "🫧";
         }
@@ -301,9 +305,10 @@
     }
   });
 
-  function recordDiscoveredShape(def, shapeCells) {
-    if (!def || !def.isSlime || !shapeCells) return;
-    const shape = board.classifyShape(shapeCells);
+  function recordDiscoveredShape(def, shapeCells, forcedShapeType = null) {
+    if (!def || !def.isSlime) return;
+    const shape = shapeCells ? board.classifyShape(shapeCells) : { type: forcedShapeType, glyph: "✨", label: forcedShapeType || "" };
+    if (!shape.type) return;
     const key = `${def.id}::${shape.type}`;
     if (!state.save.discoveredShapes.includes(key)) {
       state.save.discoveredShapes.push(key);
@@ -319,10 +324,11 @@
     onHover: (body, cx, cy) => {
       if (!body) { elTooltip.classList.add("hidden"); return; }
       const previewInst = body.def.isSlime && body.shapeCells
-        ? { def: body.def, shapeInfo: board.classifyShape(body.shapeCells), pressure: 0, swallowed: [], computed: null }
+        ? { def: body.def, shapeInfo: board.classifyShape(body.shapeCells), pressure: 0, swallowed: [], computed: null, isShiny: Boolean(body.isShiny) }
         : null;
       showTooltip(body.def, previewInst, cx, cy);
     },
+    onTapBody: (body) => openBagMiniSheet(body),
     onSellBody: (body) => {
       if (battle.inBattle || !body) return;
       const refund = Math.max(1, Math.floor((body.def.price || 4) * 0.40));
@@ -557,8 +563,10 @@
       const bIcons = { steam: "💨", superconduct: "⚡", caramel: "🍯", prism: "🌈" };
       (c.bleedKinds || []).forEach(k => { if (bIcons[k]) chips.push(bIcons[k]); });
     }
+    if (instance?.isShiny) chips.push("✨ 閃光 (+25%傷/+20%血)");
+    if (instance?.isFullBelly) chips.push("🍖 飽食巨化 (+20%傷/+45%擊退)");
     const chipHtml = chips.length ? `<div class="tt-chips">${chips.map(x => `<span>${x}</span>`).join("")}</div>` : "";
-    const displayTitle = instance?.evolvedName ? `👑 ${instance.evolvedName}` : `${def.name}${instance?.isHybrid ? " ✨" : ""}`;
+    const displayTitle = instance?.evolvedName ? `👑 ${instance.evolvedName}` : `${instance?.isShiny ? "✨ " : ""}${def.name}${instance?.isHybrid ? " ✨" : ""}`;
     elTooltip.innerHTML = `<h4>${displayTitle}</h4>${chipHtml}<div class="tt-desc">${def.desc}</div>`;
     elTooltip.classList.remove("hidden");
     elTooltip.style.left = `${Math.min(window.innerWidth - 265, cx + 14)}px`;
@@ -572,11 +580,57 @@
   const btnMiniSpit = document.getElementById("mini-btn-spit");
   const btnMiniSell = document.getElementById("mini-btn-sell");
   const btnMiniClose = document.getElementById("mini-btn-close");
+  let selectedBagBodyUid = null;
+
+  function openBagMiniSheet(body) {
+    if (!body || !elMiniSheet || battle.inBattle) return;
+    selectedBagBodyUid = body.uid;
+    board.selectedUid = null;
+    const def = body.def;
+    const effPrice = gravityBag.getEffectivePrice(body);
+    const refund = Math.max(1, Math.floor((def.price || 4) * 0.40));
+    elMiniName.textContent = `${body.isShiny ? "✨ " : ""}${def.name}`;
+    const chips = [];
+    if (def.isSlime && body.shapeCells) {
+      const sh = board.classifyShape(body.shapeCells);
+      chips.push(`${sh.glyph} ${sh.label}`);
+      if (body.isShiny) chips.push("✨ 閃光");
+    } else if (def.isMorphGem) {
+      chips.push("💎 質變寶石");
+    } else if (def.swallowable) {
+      chips.push("🫧 可吞噬");
+    }
+    chips.push(effPrice > 0 ? `購買 ${effPrice}💰` : "🎁 免費拿取");
+    chips.push(`回收 +${refund}💰`);
+    elMiniChips.innerHTML = chips.map(t => `<span>${t}</span>`).join("");
+    if (btnMiniMorph) btnMiniMorph.classList.add("hidden");
+    if (btnMiniSpit) btnMiniSpit.classList.add("hidden");
+    if (btnMiniSell) btnMiniSell.classList.remove("hidden");
+    elMiniSheet.classList.remove("hidden");
+  }
 
   if (btnMiniMorph) btnMiniMorph.addEventListener("click", () => board.morphSelectedInPlace());
   if (btnMiniSpit) btnMiniSpit.addEventListener("click", () => { if (!battle.inBattle) board.spitSelectedItem(); });
-  if (btnMiniSell) btnMiniSell.addEventListener("click", () => { if (!battle.inBattle) { const g = board.sellSelected(); if (g > 0) { state.gold += g; refreshUI(); } } });
-  if (btnMiniClose) btnMiniClose.addEventListener("click", () => { board.selectedUid = null; updateInspector(null); });
+  if (btnMiniSell) btnMiniSell.addEventListener("click", () => {
+    if (battle.inBattle) return;
+    if (selectedBagBodyUid !== null) {
+      const body = gravityBag.bodies.find(b => b.uid === selectedBagBodyUid);
+      selectedBagBodyUid = null;
+      if (elMiniSheet) elMiniSheet.classList.add("hidden");
+      if (body) {
+        const refund = Math.max(1, Math.floor((body.def.price || 4) * 0.40));
+        gravityBag.removeBody(body.uid);
+        state.gold += refund;
+        SFX.playCoin();
+        showWaveBanner(`💰 已回收「${body.def.name}」獲得 +${refund} 金幣！`, "normal");
+        refreshUI();
+      }
+      return;
+    }
+    const g = board.sellSelected();
+    if (g > 0) { state.gold += g; refreshUI(); }
+  });
+  if (btnMiniClose) btnMiniClose.addEventListener("click", () => { selectedBagBodyUid = null; board.selectedUid = null; updateInspector(null); });
 
   const btnTouchMorph = document.getElementById("btn-touch-morph");
   if (btnTouchMorph) {
@@ -603,6 +657,7 @@
   }
 
   function updateInspector(item) {
+    selectedBagBodyUid = null;
     if (!item) {
       if (elInspector) elInspector.innerHTML = "";
       btnSell.disabled = true;
@@ -742,7 +797,66 @@
 
     if (clearedWaveDef.milestone) {
       openMilestoneModal(clearedWaveDef.wave);
+    } else if ([2, 5, 7].includes(clearedWaveDef.wave)) {
+      openEncounterModal(clearedWaveDef.wave);
     }
+  }
+
+  // B7: Wave Intermission Random Encounter Modal (W2 / W5 / W7)
+  function openEncounterModal(waveNum) {
+    if (typeof bot !== "undefined" && bot.enabled) return;
+    const encs = GAME_DATA.ENCOUNTERS || [];
+    if (encs.length === 0) return;
+    document.getElementById("milestone-title").textContent = `⛺ 第 ${waveNum} 波行旅奇遇（3 選 1）`;
+    const wrap = document.getElementById("milestone-choices");
+    wrap.innerHTML = "";
+    encs.forEach(enc => {
+      const card = document.createElement("div");
+      card.className = "milestone-card rarity-rare";
+      card.innerHTML = `
+        <div class="shop-preview" style="font-size:30px;display:flex;align-items:center;justify-content:center;">${enc.icon}</div>
+        <h4>${enc.title}</h4>
+        <p>${enc.desc}</p>
+        <button type="button" class="btn btn-primary btn-mini" style="width:100%">接受奇遇</button>
+      `;
+      card.addEventListener("click", () => {
+        modalMilestone.classList.add("hidden");
+        if (enc.id === "enc_smith") {
+          const targets = board.items.filter(it => it.def.isSlime && !it.isShiny);
+          if (targets.length > 0) {
+            const pick = targets[Math.floor(Math.random() * targets.length)];
+            pick.isShiny = true;
+            board.evaluateBoard();
+            battle.syncCompanionsFromBoard();
+            const pos = board.getItemCenterPx(pick);
+            board.spawnSparkles(pos.x, pos.y, "#ffd95a", 28);
+            SFX.playSynthesize();
+            showWaveBanner(`⚒️ 「${pick.def.name}」覺醒為 ✨ 閃光變異！`, "trial");
+          } else {
+            state.gold += 4;
+            SFX.playCoin();
+            showWaveBanner("⚒️ 全員皆已閃光！鐵匠贈予 +4 金幣！", "normal");
+          }
+        } else if (enc.id === "enc_gem_dealer") {
+          const morphGems = Object.values(GAME_DATA.ITEMS).filter(it => it.isMorphGem && it.rarity === "rare");
+          const gem = morphGems[Math.floor(Math.random() * morphGems.length)] || GAME_DATA.ITEMS.gem_boomerang;
+          if (gem) {
+            gravityBag.dropItems([{ def: gem, free: true }]);
+            SFX.playSynthesize();
+            showWaveBanner(`🧙 流浪商人贈送「${gem.name}」入袋！`, "trial");
+          }
+        } else if (enc.id === "enc_mold_pot") {
+          const mold = GAME_DATA.ITEMS.tool_mold;
+          if (mold) gravityBag.dropItems([{ def: mold, free: true }]);
+          state.gold += 2;
+          SFX.playSynthesize();
+          showWaveBanner("🍪 獲得「曲奇壓模」與 +2 金幣！", "normal");
+        }
+        refreshUI();
+      });
+      wrap.appendChild(card);
+    });
+    modalMilestone.classList.remove("hidden");
   }
 
   function awardRunEquipment(victory, wavesCleared) {
@@ -795,6 +909,51 @@
       document.getElementById("gameover-loot-name").textContent = `${loot.eq.icon} ${loot.eq.name} (Lv.${loot.nextLv})`;
     } else if (lootBox) {
       lootBox.classList.add("hidden");
+    }
+
+    // B8: Post-Run Detailed Stats & One-Click Share Report
+    const rs = battle.runStats || { wallSlams: 0, bleeds: 0, ailments: 0, mimicsKilled: 0, totalDmgByUid: {} };
+    const biome = battle.getCurrentBiome ? battle.getCurrentBiome() : { icon: "🌿", name: "晨露花圃" };
+    let mvpName = "無";
+    let mvpDmg = 0;
+    for (const [uidStr, dmg] of Object.entries(rs.totalDmgByUid || {})) {
+      if (dmg > mvpDmg) {
+        mvpDmg = dmg;
+        const found = board.items.find(it => String(it.uid) === uidStr);
+        if (found) mvpName = `${found.isShiny ? "✨" : ""}${found.evolvedName || found.def.name}`;
+      }
+    }
+    const statsGrid = document.getElementById("gameover-stats-grid");
+    if (statsGrid) {
+      statsGrid.innerHTML = `
+        <span>${biome.icon} ${biome.name}</span>
+        <span>👑 MVP：${mvpName}</span>
+        <span>💥 撞牆 ${rs.wallSlams || 0}</span>
+        <span>🔥 異常 ${rs.ailments || 0}</span>
+        <span>🎁 寶箱怪 ${rs.mimicsKilled || 0}</span>
+      `;
+    }
+    const btnShare = document.getElementById("btn-share-run");
+    if (btnShare) {
+      btnShare.textContent = "📋 複製戰報";
+      btnShare.onclick = () => {
+        const hero = getActiveHero();
+        const report = [
+          `《史萊姆拼圖防衛戰 v5.1》${victory ? "🏆 通關戰報" : "⚔️ 冒險紀錄"}`,
+          `難度：${diff.icon} ${diff.name} ｜ 模式：${mode.icon} ${mode.name} ｜ 英雄：${hero.icon} ${hero.name}`,
+          `進度：第 ${wavesCleared}/${mode.maxWaves} 波（${biome.icon} ${biome.name}）｜ 擊殺：${battle.killsThisRun}`,
+          `MVP：👑 ${mvpName} ｜ 撞牆：${rs.wallSlams || 0} ｜ 異常狀態：${rs.ailments || 0} ｜ 寶箱怪：${rs.mimicsKilled || 0}`,
+          `遊玩連結：https://yauchai2.github.io/Game-Lab-6/`
+        ].join("\n");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(report).then(() => {
+            btnShare.textContent = "✅ 已複製戰報！";
+            SFX.playPurr();
+          }).catch(() => {
+            btnShare.textContent = "📋 複製失敗";
+          });
+        }
+      };
     }
 
     modalGameOver.classList.remove("hidden");
@@ -1334,6 +1493,7 @@
   // 《史萊姆編年史》
   const codex = new CodexController({
     getDiscoveredRecipes: () => state.save.discoveredRecipes || [],
+    getDiscoveredShapes: () => state.save.discoveredShapes || [],
     getUnlockedCards: () => state.save.unlockedCards || [],
     getCardLevel,
     getOwnedEquipment: () => state.save.ownedEquipment || {},

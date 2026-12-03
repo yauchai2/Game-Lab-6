@@ -3008,3 +3008,21 @@ html, body {
   box-shadow: 0 8px 20px rgba(68, 49, 35, 0.38);
   transform: translate(-50%, -50%) scale(1.08);
 }
+
+.gameover-stats-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin: 10px 0 12px;
+}
+
+.gameover-stats-grid span {
+  background: #f5ebd4;
+  border: 1px solid #d5bd91;
+  color: #5c3b16;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
