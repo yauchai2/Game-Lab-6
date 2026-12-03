@@ -7,7 +7,9 @@
 ## 1. 全域命名空間與 `<script>` 載入順序（`index.html`）
 
 嚴格載入順序不可更動：
-1. `js/audio.js` → `window.SFX`
+0. `phaser@3.87.0` (CDN) → `window.Phaser`
+1. `js/phaser_fx.js` → `window.PhaserFX`（無網路或 Headless Node 環境自動降級為 no-op）
+2. `js/audio.js` → `window.SFX`
 2. `js/data.js` → `window.GAME_DATA`
 3. `js/physics.js` → `window.Physics2D` (`SpatialHash`, `ArenaPhysics`, `SoftBodyMesh`)
 4. `js/board.js` → `window.BoardEngine`

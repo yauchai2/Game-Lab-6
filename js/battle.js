@@ -156,6 +156,7 @@ class BattleEngine {
     this.base.x = this.width * 0.5;
     this.base.y = this.height * 0.52;
     this.syncCompanionsFromBoard();
+    if (window.PhaserFX) window.PhaserFX.syncSize(this.width, this.height);
   }
 
   getSlimeRole(def) {
@@ -372,9 +373,11 @@ class BattleEngine {
     this.waveTimer = 0;
     this.inBattle = true;
     this.currentWaveDef = waveDef;
+    if (window.PhaserFX) window.PhaserFX.setBiome(this.getCurrentBiome().id);
     if (waveDef.type === "boss") {
       this.bossIntro = { title: waveDef.title, life: 1.75, maxLife: 1.75 };
       this.screenShake = 9;
+      if (window.PhaserFX) window.PhaserFX.emitBossEntrance();
       if (SFX.playBossRoar) SFX.playBossRoar();
       if (SFX.setBgmMood) SFX.setBgmMood("boss");
     } else {
@@ -548,6 +551,7 @@ class BattleEngine {
     } else if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
       this.inBattle = false;
       this.draggingBumper = null;
+      if (window.PhaserFX) window.PhaserFX.emitWaveCleared();
       // Auto-collect any remaining Slime Shape Eggs left on the battlefield at wave clear!
       for (const d of this.fieldDrops) {
         if (d.kind === "slime_egg" && d.slimeDef && this.callbacks.onFieldSlimeDrop) {
@@ -869,6 +873,7 @@ class BattleEngine {
     // High-Pressure Pop & Deflate (200% Giant Burst -> 2.0s flat nap on board!)
     if (isPressureBurst) {
       this.screenShake = 6;
+      if (window.PhaserFX) window.PhaserFX.emitMegaBurst(sx, sy, item.def.color);
       if (this.board.triggerDeflate) this.board.triggerDeflate(item, 2.0);
       this.effects.push({ type: "ring", x: sx, y: sy, radius: 118, color: item.def.color, life: 0.42, maxLife: 0.42 });
       this.effects.push({ type: "ring", x: sx, y: sy, radius: 74, color: "#fff3c4", life: 0.3, maxLife: 0.3 });
@@ -1464,6 +1469,7 @@ class BattleEngine {
     if (element === "fire" || (fromWallSlam && biome.id === "caldera")) {
       enemy.igniteTimer = Math.max(enemy.igniteTimer || 0, 3.5);
       enemy.igniteDps = Math.max(enemy.igniteDps || 0, Math.max(4, Math.round(baseDmg * 0.28)));
+      if (window.PhaserFX) window.PhaserFX.emitAilment(enemy.x, enemy.y, "ignite");
       if (this.runStats) this.runStats.ailments++;
     } else if (element === "frost") {
       if ((enemy.freezeTimer || 0) <= 0 && (enemy.freezeImmunity || 0) <= 0) {
@@ -1475,12 +1481,14 @@ class BattleEngine {
           enemy.freezeImmunity = 4.5;
           this.effects.push({ type: "ring", x: enemy.x, y: enemy.y, radius: enemy.def.radius + 16, color: "#9ee8ff", life: 0.35, maxLife: 0.35 });
           this.floatingNums.push({ x: enemy.x, y: enemy.y - enemy.def.radius - 12, text: "❄️凍結!", color: "#a8ecff", scale: 1.05, life: 0.85 });
+          if (window.PhaserFX) window.PhaserFX.emitAilment(enemy.x, enemy.y, "freeze");
           if (SFX.playClang) SFX.playClang();
           if (this.runStats) this.runStats.ailments++;
         }
       }
     } else if (element === "volt") {
       enemy.shockTimer = Math.max(enemy.shockTimer || 0, 3.5);
+      if (window.PhaserFX) window.PhaserFX.emitAilment(enemy.x, enemy.y, "shock");
       if (this.runStats) this.runStats.ailments++;
     } else if (element === "leaf") {
       if (!enemy.poisonStacks) enemy.poisonStacks = [];
@@ -1489,10 +1497,12 @@ class BattleEngine {
       } else {
         enemy.poisonStacks[0].life = 4.0;
       }
+      if (window.PhaserFX) window.PhaserFX.emitAilment(enemy.x, enemy.y, "poison");
       if (this.runStats) this.runStats.ailments++;
     } else if (element === "rock" || fromWallSlam) {
       enemy.bleedTimer = Math.max(enemy.bleedTimer || 0, 3.5);
       enemy.bleedDps = Math.max(enemy.bleedDps || 0, Math.max(4, Math.round(baseDmg * 0.20)));
+      if (window.PhaserFX) window.PhaserFX.emitAilment(enemy.x, enemy.y, "bleed");
       if (this.runStats) this.runStats.ailments++;
     }
   }
@@ -1825,6 +1835,7 @@ class BattleEngine {
 
     this.physics.step(dt, this.enemies, fields, this.bumpers, this.getArenaBounds(), {
       onWallSlam: (e, impactSpeed) => {
+        if (window.PhaserFX) window.PhaserFX.emitWallSlam(e.x, e.y, "#ffd166");
         const slamDmg = Math.max(3, Math.round(impactSpeed * 0.055));
         if (this.runStats) this.runStats.wallSlams++;
         this.applyAilment(e, "rock", slamDmg, true);
@@ -1951,6 +1962,7 @@ class BattleEngine {
       rem -= abs;
     }
     enemy.hp -= rem; enemy.hitFlash = 1.0; enemy.wobble = 1.0;
+    if (!isDot && window.PhaserFX) window.PhaserFX.emitHit(enemy.x, enemy.y, color || "#fff3b0", isCrit);
     if (executed) {
       this.floatingNums.push({ x: enemy.x, y: enemy.y - enemy.def.radius - 16, text: "💀處決!", color: "#ff85a2", scale: 1.15, life: 0.85 });
     }
@@ -1965,6 +1977,10 @@ class BattleEngine {
         this.enemies.splice(idx, 1);
         this.killsThisRun++;
         this.effects.push({ type: "puff", x: enemy.x, y: enemy.y, color: "#fff8e7", radius: enemy.def.radius * 1.2, life: 0.35, maxLife: 0.35 });
+        if (window.PhaserFX) {
+          if (enemy.def.isMimic) window.PhaserFX.emitMimicJackpot(enemy.x, enemy.y);
+          else window.PhaserFX.emitKillPop(enemy.x, enemy.y, enemy.def.color, Boolean(enemy.def.isBoss));
+        }
         if (enemy.def.isMimic) {
           if (this.runStats) this.runStats.mimicsKilled++;
           const morphGems = Object.values(GAME_DATA.ITEMS).filter(it => it.isMorphGem);

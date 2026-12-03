@@ -1682,6 +1682,11 @@
     requestAnimationFrame(loop);
   }
 
+  if (window.PhaserFX) {
+    window.PhaserFX.init("phaser-fx-layer");
+    window.PhaserFX.syncSize(battle.width, battle.height);
+  }
+
   openAltarModal();
   refreshUI();
   requestAnimationFrame(loop);
