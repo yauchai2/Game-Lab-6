@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v7.2</title>
+  <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v7.3</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='26' fill='%23ff7a59'/><circle cx='23' cy='28' r='5' fill='%23fff'/><circle cx='41' cy='28' r='5' fill='%23fff'/><circle cx='24' cy='28' r='2.5' fill='%23332211'/><circle cx='42' cy='28' r='2.5' fill='%23332211'/></svg>" />
-  <link rel="stylesheet" href="styles.css?v=7.2.0" />
+  <link rel="stylesheet" href="styles.css?v=7.3.0" />
 </head>
 <body class="portrait-storybook in-camp">
   <div id="app" class="storybook-shell">
@@ -420,60 +420,83 @@
     <!-- Debug & AI 自動測試浮動面板（預設隱藏，快捷鍵 D 或設定開啟） -->
     <aside id="debug-drawer" class="debug-drawer hidden">
       <div class="debug-header">
-        <strong>🛠 Debug &amp; AI 自動測試控制台</strong>
+        <strong>🛠 Debug &amp; 測試控制台</strong>
         <button id="btn-debug-close" type="button" class="btn btn-soft btn-mini">✕</button>
       </div>
+      <div id="dbg-live-metrics" class="dbg-metrics">FPS: -- · 波次: -/- · 魔物: 0 · 彈幕: 0</div>
+
+      <div class="debug-section">
+        <div class="debug-label">系統與進度控制</div>
+        <div class="debug-btn-grid">
+          <button id="dbg-hard-reset" type="button" class="btn btn-danger btn-mini">🔄 重設整個遊戲</button>
+          <button id="dbg-restart-run" type="button" class="btn btn-warm btn-mini">↺ 重開本局</button>
+          <button id="dbg-unlock-progress" type="button" class="btn btn-gold btn-mini">🔓 全模式/卡池/裝備</button>
+          <button id="dbg-unlock-all" type="button" class="btn btn-soft btn-mini">全解鎖 42 格</button>
+        </div>
+      </div>
+
+      <div class="debug-section">
+        <div class="debug-label">除錯開關與戰鬥輔助</div>
+        <div class="debug-row">
+          <label class="dbg-check"><input type="checkbox" id="dbg-god-mode" /> 🛡️ 無敵模式</label>
+          <label class="dbg-check"><input type="checkbox" id="dbg-show-vectors" checked /> 戰鬥向量</label>
+          <label class="dbg-check"><input type="checkbox" id="dbg-show-grid-info" /> 棋盤數值</label>
+        </div>
+        <div class="debug-btn-grid" style="margin-top:6px;">
+          <button id="dbg-add-gold" type="button" class="btn btn-warm btn-mini">+20 金幣</button>
+          <button id="dbg-add-crystal" type="button" class="btn btn-soft btn-mini">+50 結晶</button>
+          <button id="dbg-heal-hero" type="button" class="btn btn-soft btn-mini">補滿生命與護盾</button>
+          <button id="dbg-full-awakening" type="button" class="btn btn-gold btn-mini">⚡ 瞬間滿覺醒</button>
+          <button id="dbg-all-shiny" type="button" class="btn btn-gold btn-mini">✨ 全體閃光化</button>
+          <button id="dbg-clear-board" type="button" class="btn btn-soft btn-mini">🗑️ 清空棋盤</button>
+          <button id="dbg-kill-wave" type="button" class="btn btn-danger btn-mini">💥 一鍵清場</button>
+          <button id="dbg-open-chest" type="button" class="btn btn-primary btn-mini">🎁 測試補給箱</button>
+          <button id="dbg-open-trial" type="button" class="btn btn-soft btn-mini">⚖️ 測試審判契約</button>
+          <button id="dbg-open-encounter" type="button" class="btn btn-soft btn-mini">⛺ 測試波間奇遇</button>
+        </div>
+      </div>
+
+      <div class="debug-section">
+        <div class="debug-label">波次跳轉與沙盒生成</div>
+        <div class="debug-row">
+          <select id="dbg-wave-select" class="dbg-select"></select>
+          <button id="dbg-wave-jump" type="button" class="btn btn-danger btn-mini">跳至此波</button>
+        </div>
+        <div class="debug-row" style="margin-top:6px;">
+          <select id="dbg-spawn-select" class="dbg-select"></select>
+          <button id="dbg-spawn-btn" type="button" class="btn btn-primary btn-mini">入棋盤</button>
+          <button id="dbg-drop-bag-btn" type="button" class="btn btn-warm btn-mini">入行囊</button>
+        </div>
+        <div class="debug-row" style="margin-top:6px;">
+          <select id="dbg-enemy-select" class="dbg-select"></select>
+          <button id="dbg-spawn-enemy" type="button" class="btn btn-danger btn-mini">召喚魔物</button>
+        </div>
+      </div>
+
       <div class="debug-section">
         <div class="debug-label">AI 自動玩 / 自動測試</div>
         <div class="debug-row">
           <button id="dbg-ai-start" type="button" class="btn btn-primary btn-mini">啟動 AI 自動玩</button>
-          <label class="dbg-check"><input type="checkbox" id="dbg-ai-loop" checked /> 結束後自動連測</label>
-          <label class="dbg-check"><input type="checkbox" id="dbg-ai-auto-upg" checked /> 自動點升級樹</label>
+          <label class="dbg-check"><input type="checkbox" id="dbg-ai-loop" checked /> 自動連測</label>
+          <label class="dbg-check"><input type="checkbox" id="dbg-ai-auto-upg" checked /> 自動升級</label>
         </div>
         <div id="dbg-ai-status" class="dbg-status">狀態：待機中</div>
-      </div>
-      <div class="debug-section">
-        <div class="debug-label">視覺除錯覆蓋層</div>
-        <div class="debug-row">
-          <label class="dbg-check"><input type="checkbox" id="dbg-show-vectors" checked /> 戰鬥資訊覆蓋</label>
-          <label class="dbg-check"><input type="checkbox" id="dbg-show-grid-info" /> 棋盤壓力與數值</label>
-        </div>
-      </div>
-      <div class="debug-section">
-        <div class="debug-label">快速測試工具</div>
-        <div class="debug-btn-grid">
-          <button id="dbg-add-gold" type="button" class="btn btn-warm btn-mini">+20 金幣</button>
-          <button id="dbg-add-crystal" type="button" class="btn btn-soft btn-mini">+50 結晶</button>
-          <button id="dbg-unlock-all" type="button" class="btn btn-soft btn-mini">全解鎖 42 格</button>
-          <button id="dbg-unlock-progress" type="button" class="btn btn-gold btn-mini">🔓 全模式/卡池/裝備</button>
-          <button id="dbg-heal-hero" type="button" class="btn btn-soft btn-mini">補滿生命</button>
-          <button id="dbg-kill-wave" type="button" class="btn btn-danger btn-mini">一鍵清場</button>
-          <button id="dbg-jump-trial" type="button" class="btn btn-soft btn-mini">跳至審判波(W3)</button>
-          <button id="dbg-jump-boss" type="button" class="btn btn-danger btn-mini">直衝 Boss(W8)</button>
-        </div>
-        <div class="debug-row" style="margin-top:6px;">
-          <select id="dbg-spawn-select" class="dbg-select"></select>
-          <button id="dbg-spawn-btn" type="button" class="btn btn-primary btn-mini">直接放入棋盤</button>
-        </div>
-      </div>
-      <div class="debug-section">
-        <div class="debug-label">自動測試統計與日誌</div>
-        <div id="dbg-stats-bar" class="dbg-stats">總場次: 0 · 勝率: 0% · 平均波次: 0.0</div>
+        <div id="dbg-stats-bar" class="dbg-stats" style="margin-top:5px;">總場次: 0 · 勝率: 0% · 平均波次: 0.0</div>
         <div id="dbg-log" class="dbg-log"></div>
       </div>
     </aside>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-  <script src="js/phaser_fx.js?v=7.2.0"></script>
-  <script src="js/audio.js?v=7.2.0"></script>
-  <script src="js/data.js?v=7.2.0"></script>
-  <script src="js/physics.js?v=7.2.0"></script>
-  <script src="js/board.js?v=7.2.0"></script>
-  <script src="js/battle.js?v=7.2.0"></script>
-  <script src="js/codex.js?v=7.2.0"></script>
-  <script src="js/gravity_bag.js?v=7.2.0"></script>
-  <script src="js/debug_ai.js?v=7.2.0"></script>
-  <script src="js/main.js?v=7.2.0"></script>
+  <script src="js/phaser_fx.js?v=7.3.0"></script>
+  <script src="js/audio.js?v=7.3.0"></script>
+  <script src="js/data.js?v=7.3.0"></script>
+  <script src="js/physics.js?v=7.3.0"></script>
+  <script src="js/board.js?v=7.3.0"></script>
+  <script src="js/battle.js?v=7.3.0"></script>
+  <script src="js/codex.js?v=7.3.0"></script>
+  <script src="js/gravity_bag.js?v=7.3.0"></script>
+  <script src="js/debug_ai.js?v=7.3.0"></script>
+  <script src="js/main.js?v=7.3.0"></script>
 </body>
 </html>

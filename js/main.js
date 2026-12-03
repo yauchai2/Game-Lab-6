@@ -1700,12 +1700,35 @@
   const dbgShowVectors = document.getElementById("dbg-show-vectors");
   const dbgShowGridInfo = document.getElementById("dbg-show-grid-info");
   const dbgSpawnSelect = document.getElementById("dbg-spawn-select");
+  const dbgWaveSelect = document.getElementById("dbg-wave-select");
+  const dbgEnemySelect = document.getElementById("dbg-enemy-select");
+  const dbgGodMode = document.getElementById("dbg-god-mode");
+  const dbgLiveMetrics = document.getElementById("dbg-live-metrics");
 
-  Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool").forEach(it => {
-    const opt = document.createElement("option");
-    opt.value = it.id; opt.textContent = it.name;
-    dbgSpawnSelect.appendChild(opt);
-  });
+  if (dbgSpawnSelect) {
+    Object.values(GAME_DATA.ITEMS).forEach(it => {
+      const opt = document.createElement("option");
+      const prefix = it.category === "tool" ? "✂️ " : it.isMorphGem ? "💎 " : it.isSlime ? "🫧 " : "🎒 ";
+      opt.value = it.id; opt.textContent = `${prefix}${it.name}`;
+      dbgSpawnSelect.appendChild(opt);
+    });
+  }
+  if (dbgWaveSelect) {
+    GAME_DATA.WAVES.forEach((w, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = `W${w.wave} · ${w.title.split(" · ")[1] || w.title}`;
+      dbgWaveSelect.appendChild(opt);
+    });
+  }
+  if (dbgEnemySelect) {
+    Object.entries(GAME_DATA.ENEMIES).forEach(([id, def]) => {
+      const opt = document.createElement("option");
+      const tag = def.isBoss ? "👑 " : def.elite ? "⭐ " : def.sizeTier === "medium" ? "🔸 " : "• ";
+      opt.value = id; opt.textContent = `${tag}${def.name} (r${def.radius})`;
+      dbgEnemySelect.appendChild(opt);
+    });
+  }
 
   const bot = new AutoTestBot({
     board, battle, getActiveCore, getActiveMode, getRerollCost,
@@ -1795,6 +1818,80 @@
   dbgAiLoop.addEventListener("change", () => { bot.autoLoop = dbgAiLoop.checked; });
   dbgAiAutoUpg.addEventListener("change", () => { bot.autoUpgrade = dbgAiAutoUpg.checked; });
 
+  if (dbgGodMode) {
+    dbgGodMode.addEventListener("change", () => {
+      battle.godMode = dbgGodMode.checked;
+      showWaveBanner(battle.godMode ? "🛡️ Debug：已開啟無敵模式（全隊免傷）" : "Debug：已關閉無敵模式", "normal");
+      SFX.playRotate();
+    });
+  }
+
+  // 🔴 Hard Reset Entire Game (clear localStorage + reset all state + return to fresh Camp Home)
+  let hardResetArmedAt = 0;
+  const btnHardReset = document.getElementById("dbg-hard-reset");
+  if (btnHardReset) {
+    btnHardReset.addEventListener("click", () => {
+      const now = performance.now();
+      if (now - hardResetArmedAt > 3500) {
+        hardResetArmedAt = now;
+        btnHardReset.textContent = "⚠️ 再按確認清空存檔";
+        SFX.playShiver();
+        setTimeout(() => {
+          if (performance.now() - hardResetArmedAt >= 3400 && btnHardReset) {
+            btnHardReset.textContent = "🔄 重設整個遊戲";
+          }
+        }, 3600);
+        return;
+      }
+      hardResetArmedAt = 0;
+      btnHardReset.textContent = "🔄 重設整個遊戲";
+      if (bot.enabled) bot.setEnabled(false);
+      try { localStorage.removeItem(SAVE_KEY); } catch {}
+      state.save = structuredClone(defaultSave);
+      state.selectedDifficultyId = "hard";
+      state.selectedModeId = "standard";
+      state.selectedHeroId = GAME_DATA.HEROES[0].id;
+      state.selectedCoreId = GAME_DATA.CORES[0].id;
+      state.waveIndex = 0;
+      state.gold = 3;
+      state.freeBagPicksLeft = 1;
+      state.freeRerollsLeft = 0;
+      state.rerollCountThisWave = 0;
+      state.shopMode = "items";
+      battle.inBattle = false;
+      battle.paused = false;
+      battle.godMode = false;
+      battle.speedMult = 1;
+      if (dbgGodMode) dbgGodMode.checked = false;
+      if (btnSpeed) btnSpeed.textContent = "⚡ 1x 倍速";
+      battle.clearTransientBattleState();
+      battle.resetHeroForRun(100, 1.0, "standard", getActiveDifficulty());
+      board.initGrid(0);
+      board.evaluateBoard();
+      gravityBag.clear();
+      [modalMilestone, modalTrialEvent, modalGameOver, modalUpgrades, modalDeck, document.getElementById("modal-core-draft")].forEach(m => {
+        if (m) m.classList.add("hidden");
+      });
+      if (typeof codex !== "undefined" && codex.isOpen()) codex.close();
+      toggleDebugDrawer(false);
+      openAltarModal("home");
+      refreshUI();
+      SFX.playSynthesize();
+    });
+  }
+
+  const btnRestartRunDbg = document.getElementById("dbg-restart-run");
+  if (btnRestartRunDbg) {
+    btnRestartRunDbg.addEventListener("click", () => {
+      if (bot.enabled) bot.setEnabled(false);
+      battle.inBattle = false;
+      battle.clearTransientBattleState();
+      [modalMilestone, modalTrialEvent, modalGameOver].forEach(m => { if (m) m.classList.add("hidden"); });
+      startNewRun();
+      SFX.playSynthesize();
+    });
+  }
+
   document.getElementById("dbg-add-gold").addEventListener("click", () => { state.gold += 20; SFX.playCoin(); refreshUI(); });
   document.getElementById("dbg-add-crystal").addEventListener("click", () => { state.save.crystals += 50; writeSave(state.save); SFX.playCoin(); refreshUI(); });
   document.getElementById("dbg-unlock-all").addEventListener("click", () => { board.unlockAllSlots(); SFX.playSynthesize(); refreshUI(); });
@@ -1813,16 +1910,141 @@
     renderModeChoices(); renderHeroEquipmentRow(); refreshUI();
     showWaveBanner("🔓 Debug：已解鎖全部 4 大模式、卡池卡片與 9 件主角裝備！", "boss");
   });
-  document.getElementById("dbg-heal-hero").addEventListener("click", () => { battle.hero.hp = battle.hero.maxHp; battle.hero.shield += 40; refreshUI(); });
-  document.getElementById("dbg-kill-wave").addEventListener("click", () => { if (battle.inBattle) battle.clearAllEnemies(); });
-  document.getElementById("dbg-jump-trial").addEventListener("click", () => { if (!battle.inBattle) { state.waveIndex = 2; refreshUI(); showWaveBanner("Debug：已跳至第 3 波審判波次！", "trial"); } });
-  document.getElementById("dbg-jump-boss").addEventListener("click", () => { if (!battle.inBattle) { state.waveIndex = 7; refreshUI(); showWaveBanner("Debug：已跳至第 8 波赤鱗魔龍 Boss 戰！", "boss"); } });
-  document.getElementById("dbg-spawn-btn").addEventListener("click", () => {
-    if (battle.inBattle) return;
-    const placed = board.tryAutoPlace(dbgSpawnSelect.value);
-    if (!placed) { showWaveBanner("棋盤空間不足！", "normal"); SFX.playShiver(); }
-    else { SFX.playDrop(true, false); refreshUI(); }
+  document.getElementById("dbg-heal-hero").addEventListener("click", () => {
+    battle.hero.hp = battle.hero.maxHp;
+    battle.hero.shield += 40;
+    for (const c of battle.companions) { c.dead = false; c.hp = c.maxHp; if (c.item) c.item.isFallen = false; }
+    SFX.playPurr();
+    refreshUI();
   });
+  const btnFullAwake = document.getElementById("dbg-full-awakening");
+  if (btnFullAwake) {
+    btnFullAwake.addEventListener("click", () => {
+      battle.hero.awakening = 100;
+      battle.hero.overdriveTimer = Math.max(battle.hero.overdriveTimer || 0, 7.0);
+      SFX.playSynthesize();
+      showWaveBanner("⚡ Debug：已啟動主角滿覺醒超載！", "trial");
+      refreshUI();
+    });
+  }
+  const btnAllShiny = document.getElementById("dbg-all-shiny");
+  if (btnAllShiny) {
+    btnAllShiny.addEventListener("click", () => {
+      let count = 0;
+      for (const it of board.items) {
+        if (it.def?.isSlime && !it.isShiny) { it.isShiny = true; count++; }
+      }
+      board.evaluateBoard();
+      battle.syncCompanionsFromBoard();
+      SFX.playSynthesize();
+      showWaveBanner(`✨ Debug：已將棋盤 ${count} 隻史萊姆升級為閃光變異！`, "trial");
+      refreshUI();
+    });
+  }
+  const btnClearBoard = document.getElementById("dbg-clear-board");
+  if (btnClearBoard) {
+    btnClearBoard.addEventListener("click", () => {
+      if (battle.inBattle) { showWaveBanner("請先結束目前波次再清空棋盤！", "normal"); return; }
+      board.items = [];
+      board.evaluateBoard();
+      battle.syncCompanionsFromBoard();
+      SFX.playRotate();
+      showWaveBanner("🗑️ Debug：已清空棋盤所有史萊姆與道具！", "normal");
+      refreshUI();
+    });
+  }
+  document.getElementById("dbg-kill-wave").addEventListener("click", () => { if (battle.inBattle) battle.clearAllEnemies(); });
+
+  const btnOpenChest = document.getElementById("dbg-open-chest");
+  if (btnOpenChest) {
+    btnOpenChest.addEventListener("click", () => {
+      if (document.body.classList.contains("in-camp")) startNewRun();
+      openMilestoneModal(state.waveIndex + 1);
+    });
+  }
+  const btnOpenTrial = document.getElementById("dbg-open-trial");
+  if (btnOpenTrial) {
+    btnOpenTrial.addEventListener("click", () => {
+      if (document.body.classList.contains("in-camp")) startNewRun();
+      const waveDef = GAME_DATA.WAVES[Math.min(state.waveIndex, GAME_DATA.WAVES.length - 1)];
+      openTrialEventModal(waveDef, (mod) => {
+        showWaveBanner(`⚖️ Debug 已套用契約：${mod.label}`, "trial");
+        refreshUI();
+      });
+    });
+  }
+  const btnOpenEnc = document.getElementById("dbg-open-encounter");
+  if (btnOpenEnc) {
+    btnOpenEnc.addEventListener("click", () => {
+      if (document.body.classList.contains("in-camp")) startNewRun();
+      openEncounterModal(state.waveIndex + 1);
+    });
+  }
+
+  const btnWaveJump = document.getElementById("dbg-wave-jump");
+  if (btnWaveJump && dbgWaveSelect) {
+    btnWaveJump.addEventListener("click", () => {
+      if (document.body.classList.contains("in-camp")) startNewRun();
+      if (battle.inBattle) {
+        battle.inBattle = false;
+        battle.clearTransientBattleState();
+      }
+      [modalMilestone, modalTrialEvent, modalGameOver].forEach(m => { if (m) m.classList.add("hidden"); });
+      const idx = Math.max(0, Math.min(GAME_DATA.WAVES.length - 1, Number(dbgWaveSelect.value) || 0));
+      state.waveIndex = idx;
+      const wDef = GAME_DATA.WAVES[idx];
+      refreshUI();
+      SFX.playSynthesize();
+      showWaveBanner(`🎯 Debug：已跳至 ${wDef.title}（按開戰立即挑戰）！`, wDef.type === "boss" ? "boss" : "trial");
+    });
+  }
+
+  document.getElementById("dbg-spawn-btn").addEventListener("click", () => {
+    if (battle.inBattle) { showWaveBanner("戰鬥中無法直接放置，請改按「入行囊」！", "normal"); return; }
+    const def = GAME_DATA.ITEMS[dbgSpawnSelect.value];
+    if (!def) return;
+    if (def.category === "tool") {
+      gravityBag.dropItems([{ def, free: true, earned: true }]);
+      SFX.playDrop(true, false);
+      showWaveBanner(`✂️ 手術耗材「${def.name}」已免費丟入行囊！`, "normal");
+      refreshUI();
+      return;
+    }
+    const placed = board.tryAutoPlace(dbgSpawnSelect.value);
+    if (!placed) { showWaveBanner("棋盤空間不足！請改按「入行囊」或先全解鎖 42 格", "normal"); SFX.playShiver(); }
+    else { battle.syncCompanionsFromBoard(); SFX.playDrop(true, false); refreshUI(); }
+  });
+
+  const btnDropBag = document.getElementById("dbg-drop-bag-btn");
+  if (btnDropBag) {
+    btnDropBag.addEventListener("click", () => {
+      const def = GAME_DATA.ITEMS[dbgSpawnSelect.value];
+      if (!def) return;
+      state.shopMode = "items";
+      if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
+      elShopTray.classList.add("hidden");
+      gravityBag.dropItems([{ def, free: true, earned: true }]);
+      SFX.playDrop(true, false);
+      showWaveBanner(`🎒 Debug：「${def.name}」已免費丟入重力行囊！`, "normal");
+      refreshUI();
+    });
+  }
+
+  const btnSpawnEnemy = document.getElementById("dbg-spawn-enemy");
+  if (btnSpawnEnemy && dbgEnemySelect) {
+    btnSpawnEnemy.addEventListener("click", () => {
+      if (document.body.classList.contains("in-camp")) {
+        showWaveBanner("請先進入冒險再召喚魔物！", "normal");
+        return;
+      }
+      const ok = battle.spawnDebugEnemy(dbgEnemySelect.value);
+      if (ok) {
+        const def = GAME_DATA.ENEMIES[dbgEnemySelect.value];
+        SFX.playBossRoar ? (def.isBoss ? SFX.playBossRoar() : SFX.playBoing(1)) : SFX.playBoing(1);
+        showWaveBanner(`👾 Debug：已在戰場召喚「${def.name}」！`, def.isBoss ? "boss" : "normal");
+      }
+    });
+  }
 
   window.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) {
@@ -1940,6 +2162,13 @@
           elProgFill.style.width = `${Math.max(0, Math.min(100, (left / totalEst) * 100))}%`;
         }
       }
+    }
+    if (dbgLiveMetrics && debugDrawer && !debugDrawer.classList.contains("hidden")) {
+      const m = getActiveMode();
+      const fps = Math.round(battle.fps || 60);
+      const projCount = (battle.projectiles?.length || 0) + (battle.enemyProjectiles?.length || 0);
+      const aliveComp = (battle.companions || []).filter(c => !c.dead).length;
+      dbgLiveMetrics.textContent = `FPS ${fps} · W${state.waveIndex + 1}/${m.maxWaves} · 魔物 ${battle.enemies.length} · 彈幕 ${projCount} · 史萊姆 ${aliveComp}${battle.godMode ? " · 🛡無敵" : ""}`;
     }
     requestAnimationFrame(loop);
   }
