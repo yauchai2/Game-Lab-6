@@ -14,6 +14,9 @@
     - Element adjacency = glowing **Watercolor Color-Bleed seams** between touching slimes.
     - Empty-space Wind Chime bonus = swaying mint grass blades on empty tiles.
     - Keep live-play HUD free of paragraphs; detailed numbers/wiki live inside the `📖` Codex (`js/codex.js`).
+  - **Core Addiction Pillars（讓玩家上癮的細節 — 永久設計鐵律）**：
+    - **去 UI 化回饋（Diegetic Feedback）**：盡量拿掉頭頂血條與複雜 buff 圖示。史萊姆站對位置時會開心地瞇眼發光、發出呼嚕聲（`SFX.playPurr()`）；站錯位置或旁邊有討厭的屬性／不利條件時，會流汗、皺眉、身體微微發抖（`SFX.playShiver()`）。
+    - **極致果凍物理（Squishy Juice）**：史萊姆被抓起時會自然拉長、落地時有軟糯彈性回彈、緊貼隊友時邊緣會微微融合壓扁，讓「擺陣」本身就像捏舒壓玩具一樣療癒。
 
 ## 2. Hard Rules & Conventions
 1. **Language**:
