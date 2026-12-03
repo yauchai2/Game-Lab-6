@@ -296,6 +296,7 @@ class BattleEngine {
     this.waveDamageByUid.clear();
     this.hero.grievousTimer = 0;
     this.draggingBumper = null;
+    this.shapeEggsDroppedThisWave = 0;
     for (const it of this.board.items) { it.charge = 0; it.castLockout = 0; it.lastImpulseAt = 0; it.lastCaramelAt = 0; it.castCount = 0; it.bubbleCharge = 0; it.isFallen = false; it.deflateTimer = 0; }
 
     const isHardPlus = this.difficulty && this.difficulty.id !== "normal";
@@ -314,16 +315,38 @@ class BattleEngine {
       c.hitFlash = 0;
     }
 
+    // 3-Phase Extended Wave Pacing (60-115s per wave at 1x speed: Vanguard -> Surge -> Final Assault!)
     this.spawnQueue = [];
     const spawnRate = this.difficulty?.spawnRateMult || 1.0;
+    const isBossWave = waveDef.type === "boss";
+    const waveSpan = isBossWave ? 86 : Math.min(78, 58 + waveDef.wave * 2.5);
     let idx = 0;
     for (const group of waveDef.enemies) {
-      for (let i = 0; i < group.count; i++) {
+      const def = GAME_DATA.ENEMIES[group.kind];
+      if (def && def.isBoss) {
+        // Boss enters dramatically during Phase 1/2 transition (or staggered for Twin Dragons)
+        for (let i = 0; i < group.count; i++) {
+          const pt = this.pickEdgeSpawn(group.kind, idx++);
+          this.spawnQueue.push({ time: (i === 0 ? 12 : 34) + i * 6, kind: group.kind, ...pt });
+        }
+        continue;
+      }
+      const totalCount = Math.max(group.count, Math.round(group.count * 2.1));
+      for (let i = 0; i < totalCount; i++) {
+        const frac = totalCount > 1 ? i / (totalCount - 1) : 0;
+        // Cluster into 3 rhythmic sub-waves with brief breathers between phases
+        const phaseIdx = frac < 0.34 ? 0 : frac < 0.68 ? 1 : 2;
+        const phaseOffset = phaseIdx * 3.8;
+        const t = 1.0 + (frac * (waveSpan - 8) + phaseOffset) / Math.pow(spawnRate, 0.45) + Math.random() * 0.9;
         const pt = this.pickEdgeSpawn(group.kind, idx++);
-        this.spawnQueue.push({ time: 0.55 + (i * group.interval * 0.92) / spawnRate + Math.random() * 0.18, kind: group.kind, ...pt });
+        this.spawnQueue.push({ time: t, kind: group.kind, ...pt });
       }
     }
     this.spawnQueue.sort((a, b) => a.time - b.time);
+
+    if (this.gameMode === "time_attack") {
+      this.timeAttackLimit = isBossWave ? 160 : 120;
+    }
 
     this.waveTimer = 0;
     this.inBattle = true;
@@ -490,6 +513,13 @@ class BattleEngine {
     } else if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
       this.inBattle = false;
       this.draggingBumper = null;
+      // Auto-collect any remaining Slime Shape Eggs left on the battlefield at wave clear!
+      for (const d of this.fieldDrops) {
+        if (d.kind === "slime_egg" && d.slimeDef && this.callbacks.onFieldSlimeDrop) {
+          this.callbacks.onFieldSlimeDrop(d.slimeDef, d.shapeCells);
+        }
+      }
+      this.fieldDrops = [];
       if (SFX.setBgmMood) SFX.setBgmMood("prep");
       // Compute Last-Wave MVP Crown & Damage Share!
       let totalWaveDmg = 0;
@@ -1198,8 +1228,13 @@ class BattleEngine {
     for (let i = this.fieldDrops.length - 1; i >= 0; i--) {
       const d = this.fieldDrops[i];
       d.life -= dt;
-      if (Math.hypot(this.hero.x - d.x, this.hero.y - d.y) <= 32) {
-        if (d.kind === "gold") {
+      if (Math.hypot(this.hero.x - d.x, this.hero.y - d.y) <= 34) {
+        if (d.kind === "slime_egg" && d.slimeDef) {
+          if (this.callbacks.onFieldSlimeDrop) this.callbacks.onFieldSlimeDrop(d.slimeDef, d.shapeCells);
+          const shp = this.board.classifyShape(d.shapeCells || d.slimeDef.cells);
+          this.floatingNums.push({ x: d.x, y: d.y - 14, text: `🥚 ${shp.glyph}${shp.label}!`, color: "#ffe878", scale: 1.15, life: 1.1 });
+          SFX.playSynthesize();
+        } else if (d.kind === "gold") {
           if (this.callbacks.onFieldGold) this.callbacks.onFieldGold(2);
           this.floatingNums.push({ x: d.x, y: d.y - 12, text: "+2💰", color: "#ffe066", scale: 1.05, life: 0.8 });
           SFX.playCoin();
@@ -1219,7 +1254,7 @@ class BattleEngine {
     const wNum = this.currentWaveDef ? this.currentWaveDef.wave : 1;
     const waveSpdScale = Math.min(1.42, 1 + (wNum - 1) * 0.035);
     const waveDmgScale = 1 + (wNum - 1) * 0.09;
-    const enrageStart = this.currentWaveDef?.type === "boss" ? 48 : 28;
+    const enrageStart = this.currentWaveDef?.type === "boss" ? 145 : 105;
     const enrageStacks = this.waveTimer > enrageStart ? Math.min(10, Math.floor((this.waveTimer - enrageStart) / 3)) : 0;
     const enrageSpd = 1 + enrageStacks * 0.12;
     const enrageDmg = 1 + enrageStacks * 0.15;
@@ -1564,8 +1599,16 @@ class BattleEngine {
         this.enemies.splice(idx, 1);
         this.killsThisRun++;
         this.effects.push({ type: "puff", x: enemy.x, y: enemy.y, color: "#fff8e7", radius: enemy.def.radius * 1.2, life: 0.35, maxLife: 0.35 });
-        if (enemy.def.elite || Math.random() < 0.18) {
-          this.fieldDrops.push({ x: enemy.x, y: enemy.y, kind: Math.random() < 0.62 ? "gold" : "berry", life: 10.0 });
+        if ((enemy.def.elite || enemy.def.isBoss || (this.waveTimer > 15 && Math.random() < 0.065)) && this.shapeEggsDroppedThisWave < 2) {
+          const multiSlimes = Object.values(GAME_DATA.ITEMS).filter(it => it.isSlime && (it.volume || 1) >= 2);
+          if (multiSlimes.length > 0) {
+            this.shapeEggsDroppedThisWave++;
+            const pick = multiSlimes[Math.floor(Math.random() * multiSlimes.length)];
+            const shapeCells = this.board.getRandomShapeVariant ? this.board.getRandomShapeVariant(pick) : pick.cells;
+            this.fieldDrops.push({ x: enemy.x, y: enemy.y, kind: "slime_egg", slimeDef: pick, shapeCells, life: 35.0 });
+          }
+        } else if (enemy.def.elite || Math.random() < 0.14) {
+          this.fieldDrops.push({ x: enemy.x, y: enemy.y, kind: Math.random() < 0.62 ? "gold" : "berry", life: 12.0 });
         }
       }
     }
@@ -1706,7 +1749,21 @@ class BattleEngine {
       ctx.fillStyle = Math.sin(this.time * 12) > 0 ? "#ff5240" : "#ffd95a"; ctx.beginPath(); ctx.arc(mn.x, mn.y, 3.5, 0, Math.PI * 2); ctx.fill();
     }
     for (const dc of this.decoys) { ctx.font = "22px sans-serif"; ctx.textAlign = "center"; ctx.fillText("🍙", dc.x, dc.y + 6); }
-    for (const d of this.fieldDrops) { ctx.font = "18px sans-serif"; ctx.textAlign = "center"; ctx.fillText(d.kind === "gold" ? "💰" : "🍓", d.x, d.y + Math.sin(this.time * 6 + d.x) * 3); }
+    for (const d of this.fieldDrops) {
+      if (d.kind === "slime_egg") {
+        const p = 0.55 + 0.45 * Math.sin(this.time * 7 + d.x);
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 224, 102, ${p})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(d.x, d.y, 14 + p * 3, 0, Math.PI * 2); ctx.stroke();
+        ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("🥚", d.x, d.y + Math.sin(this.time * 6 + d.x) * 2.5);
+        ctx.restore();
+      } else {
+        ctx.font = "18px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText(d.kind === "gold" ? "💰" : "🍓", d.x, d.y + Math.sin(this.time * 6 + d.x) * 3);
+      }
+    }
     if (this.rallyFlag) {
       ctx.save();
       ctx.fillStyle = `rgba(124, 232, 158, ${0.14 + 0.06 * Math.sin(this.time * 8)})`;

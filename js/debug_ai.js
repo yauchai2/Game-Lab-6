@@ -268,7 +268,9 @@ class AutoTestBot {
         for (let c = 0; c < board.cols; c++) {
           if (!board.grid[r][c].unlocked || board.getItemAtCell(c, r)) continue;
           const candidates = def.isSlime
-            ? board.findValidSquishPlacements(def.volume || 1, c, r).slice(0, 6)
+            ? (slot.shapeCells && board.findFixedShapePlacements
+                ? board.findFixedShapePlacements(slot.shapeCells, c, r)
+                : board.findValidSquishPlacements(def.volume || 1, c, r).slice(0, 6))
             : (board.canPlaceCells(c, r, def.cells) ? [{ gx: c, gy: r, relCells: def.cells }] : []);
 
           for (const fit of candidates) {

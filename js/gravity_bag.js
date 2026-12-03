@@ -51,18 +51,22 @@ class GravityBagEngine {
       this.pendingDrops.push({
         delay: idx * 0.14,
         def,
-        free: entry.free !== undefined ? Boolean(entry.free) : true
+        free: entry.free !== undefined ? Boolean(entry.free) : true,
+        shapeCells: entry.shapeCells || null
       });
     });
   }
 
-  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false) {
+  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null) {
     // Keep satchel tidy if over capacity by popping oldest non-rare body
     while (this.bodies.length >= this.maxCapacity) {
       const dropIdx = this.bodies.findIndex(b => b.def.rarity !== "rare" && !b.stashed);
       this.bodies.splice(dropIdx >= 0 ? dropIdx : 0, 1);
     }
-    const vol = def.volume || (def.cells ? def.cells.length : 1);
+    const resolvedCells = shapeCells
+      ? shapeCells.map(p => [...p])
+      : (def.isSlime && this.callbacks.rollShapeCells ? this.callbacks.rollShapeCells(def) : (def.cells || [[0, 0]]).map(p => [...p]));
+    const vol = def.volume || resolvedCells.length || 1;
     const r = def.isSlime ? (vol >= 4 ? 23 : vol === 3 ? 20 : vol === 2 ? 18 : 15) : 16;
     const pad = r + 14;
     const maxW = Math.max(pad + 20, this.width - 66); // keep clear of bottom-right sell chute
@@ -71,6 +75,7 @@ class GravityBagEngine {
     const body = {
       uid: this.nextUid++,
       def,
+      shapeCells: resolvedCells,
       x,
       y,
       vx: (Math.random() - 0.5) * 95,
@@ -193,7 +198,7 @@ class GravityBagEngine {
       this.pendingDrops[i].delay -= clampedDt;
       if (this.pendingDrops[i].delay <= 0) {
         const drop = this.pendingDrops.splice(i, 1)[0];
-        this.spawnBody(drop.def, drop.free);
+        this.spawnBody(drop.def, drop.free, null, null, false, drop.shapeCells || null);
         if (typeof SFX !== "undefined" && SFX.playPickup) SFX.playPickup();
       }
     }
@@ -439,14 +444,22 @@ class GravityBagEngine {
         ctx.ellipse(b.r * 0.45, 3, 2.6, 1.5, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Volume pips along bottom
-        const vol = b.def.volume || 1;
-        ctx.fillStyle = "rgba(255, 250, 232, 0.9)";
-        for (let k = 0; k < vol; k++) {
-          const px = (k - (vol - 1) / 2) * 5;
-          ctx.beginPath();
-          ctx.arc(px, b.r * 0.52, 1.7, 0, Math.PI * 2);
-          ctx.fill();
+        // Mini polyomino silhouette showing this slime's exact looted shape!
+        const cells = b.shapeCells || b.def.cells || [[0, 0]];
+        const minX = Math.min(...cells.map(p => p[0])), maxX = Math.max(...cells.map(p => p[0]));
+        const minY = Math.min(...cells.map(p => p[1])), maxY = Math.max(...cells.map(p => p[1]));
+        const cols = maxX - minX + 1, rows = maxY - minY + 1;
+        const sq = Math.min(4.8, 15 / Math.max(cols, rows));
+        const ox = -(cols * sq) / 2;
+        const oy = b.r * 0.28;
+        ctx.fillStyle = "rgba(255, 250, 232, 0.94)";
+        ctx.strokeStyle = "rgba(68, 49, 35, 0.55)";
+        ctx.lineWidth = 0.8;
+        for (const [cx, cy] of cells) {
+          const px = ox + (cx - minX) * sq;
+          const py = oy + (cy - minY) * sq;
+          ctx.fillRect(px, py, sq - 0.6, sq - 0.6);
+          ctx.strokeRect(px, py, sq - 0.6, sq - 0.6);
         }
       } else {
         // Token badge for weapons, food, morph gems, wind chime, surgery tools

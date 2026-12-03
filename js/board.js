@@ -82,7 +82,45 @@ class BoardEngine {
     };
   }
 
-  // Idea A: Physical-Intuition Squish (Stretch = Piercing Long-Range, Round Block = Big AoE/HP, Small = Rapid Fire)
+  rotateCells90(cells) {
+    const rot = cells.map(([x, y]) => [-y, x]);
+    const mx = Math.min(...rot.map(p => p[0]));
+    const my = Math.min(...rot.map(p => p[1]));
+    return rot.map(([x, y]) => [x - mx, y - my]);
+  }
+
+  // Roll a specific lootable shape variant for a slime based on its volume!
+  getRandomShapeVariant(def) {
+    if (!def || !def.isSlime) return (def?.cells || [[0, 0]]).map(([x, y]) => [x, y]);
+    const v = def.volume || (def.cells ? def.cells.length : 1);
+    if (v <= 1) return [[0, 0]];
+    if (v === 2) return Math.random() < 0.5 ? [[0, 0], [1, 0]] : [[0, 0], [0, 1]];
+    if (v === 3) {
+      const pool3 = [
+        [[0, 0], [1, 0], [2, 0]],         // 1x3 beam
+        [[0, 0], [0, 1], [1, 1]],         // L3 bent
+        [[0, 0], [1, 0], [1, 1]]          // L3 bent alt
+      ];
+      let c = pool3[Math.floor(Math.random() * pool3.length)].map(([x, y]) => [x, y]);
+      const rots = Math.floor(Math.random() * 4);
+      for (let i = 0; i < rots; i++) c = this.rotateCells90(c);
+      return c;
+    }
+    // Volume 4: lootable Block (2x2), Beam (1x4), L4, T4, Z4!
+    const r = Math.random();
+    let base;
+    if (r < 0.30) base = [[0, 0], [1, 0], [0, 1], [1, 1]];           // 2x2 block
+    else if (r < 0.54) base = [[0, 0], [1, 0], [2, 0], [3, 0]];      // 1x4 beam
+    else if (r < 0.72) base = [[0, 0], [0, 1], [0, 2], [1, 2]];      // L4 bent
+    else if (r < 0.87) base = [[0, 0], [1, 0], [2, 0], [1, 1]];      // T4 bent
+    else base = [[0, 0], [1, 0], [1, 1], [2, 1]];                    // Z4 bent
+    let c = base.map(([x, y]) => [x, y]);
+    const rots = Math.floor(Math.random() * 4);
+    for (let i = 0; i < rots; i++) c = this.rotateCells90(c);
+    return c;
+  }
+
+  // Idea A: Physical-Intuition Shape Classification (shapes are now looted & fixed; R only rotates 90°!)
   classifyShape(cells) {
     const v = cells.length;
     if (v <= 1) return { type: "orb", glyph: "•••", label: "細粒快打", shapePressure: 0 };
@@ -231,6 +269,24 @@ class BoardEngine {
       if (this.getItemAtCell(cx, cy, ignoreUid)) return false;
     }
     return true;
+  }
+
+  // Find valid placements for a fixed looted slime shape (only 90° rotations, no morphing!)
+  findFixedShapePlacements(fixedCells, anchorX, anchorY, ignoreUid = null) {
+    const valid = [];
+    const seen = new Set();
+    let cur = fixedCells.map(p => [...p]);
+    for (let rot = 0; rot < 4; rot++) {
+      const sig = cur.map(([x, y]) => `${x},${y}`).sort().join(";");
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        if (this.canPlaceCells(anchorX, anchorY, cur, ignoreUid)) {
+          valid.push({ gx: anchorX, gy: anchorY, relCells: cur.map(p => [...p]) });
+        }
+      }
+      cur = this.rotateCells90(cur);
+    }
+    return valid;
   }
 
   findValidSquishPlacements(volume, anchorX, anchorY, ignoreUid = null) {
@@ -829,9 +885,10 @@ class BoardEngine {
     const mx = clientX - rect.left, my = clientY - rect.top + yOff;
     const isBag = shopItem.category === "bag";
     const isTool = shopItem.category === "tool";
+    const fixedCells = bagBody && bagBody.shapeCells ? bagBody.shapeCells : null;
     const tempItem = (isBag || isTool)
       ? { uid: -1, def: shopItem, relCells: shopItem.cells.map(p => [...p]), rot: 0, sx: 1, sy: 1, tilt: 0, swallowed: [] }
-      : this.createItemInstance(shopItem.id, 0, 0);
+      : this.createItemInstance(shopItem.id, 0, 0, fixedCells);
 
     this.dragging = {
       item: tempItem, isFromShop: true, shopIndex, bagBody, isBag, isTool, isTouch, squishVariant: 0,
@@ -842,24 +899,26 @@ class BoardEngine {
     SFX.playPickup();
   }
 
-  // Cycle a placed slime's shape in place (used by double-tap and mobile mini-sheet morph button!)
+  // Rotate a placed slime 90° clockwise in place (does NOT change its looted shape family!)
   morphSelectedInPlace() {
     if (this.selectedUid == null || (this.callbacks.isLocked && this.callbacks.isLocked())) return false;
     const idx = this.items.findIndex(i => i.uid === this.selectedUid);
     if (idx === -1) return false;
     const item = this.items[idx];
     if (!item.def.isSlime || (item.volume || item.relCells.length) < 2) return false;
+    const nextCells = this.rotateCells90(item.relCells);
     this.items.splice(idx, 1);
-    const fits = this.findValidSquishPlacements(item.volume || item.relCells.length, item.gx, item.gy);
     let applied = false;
-    if (fits.length > 1) {
-      const curSig = item.relCells.map(([x, y]) => `${x},${y}`).sort().join(";");
-      const curIdx = fits.findIndex(f => f.gx === item.gx && f.gy === item.gy && f.relCells.map(([x, y]) => `${x},${y}`).sort().join(";") === curSig);
-      const nextFit = fits[(curIdx + 1) % fits.length];
-      item.gx = nextFit.gx;
-      item.gy = nextFit.gy;
-      item.relCells = nextFit.relCells;
-      applied = true;
+    // Try anchor and tiny 1-cell nudge so rotation near edges still feels smooth
+    const offsets = [[0, 0], [-1, 0], [0, -1], [1, 0], [0, 1], [-1, -1]];
+    for (const [ox, oy] of offsets) {
+      if (this.canPlaceCells(item.gx + ox, item.gy + oy, nextCells)) {
+        item.gx += ox;
+        item.gy += oy;
+        item.relCells = nextCells;
+        applied = true;
+        break;
+      }
     }
     this.items.push(item);
     this.squishItem(item, 0.8, 1.26);
@@ -874,19 +933,16 @@ class BoardEngine {
   rotateActive() {
     if (this.dragging) {
       const d = this.dragging;
-      if (d.item.def.isSlime) {
-        d.squishVariant = (d.squishVariant || 0) + 1;
-      } else if (d.item.relCells) {
-        const rotPts = d.item.relCells.map(([x, y]) => [-y, x]);
-        const mx = Math.min(...rotPts.map(p => p[0])), my = Math.min(...rotPts.map(p => p[1]));
-        d.item.relCells = rotPts.map(([x, y]) => [x - mx, y - my]);
+      if (d.item.relCells) {
+        d.item.relCells = this.rotateCells90(d.item.relCells);
+        d.item.shapeInfo = this.classifyShape(d.item.relCells);
       }
       d.item.sx = 0.82; d.item.sy = 1.2;
       SFX.playRotate();
       if (this.callbacks.onTutorialAction) this.callbacks.onTutorialAction("rotate");
       return true;
     }
-    return false;
+    return this.morphSelectedInPlace();
   }
 
   sellSelected() {
@@ -1033,10 +1089,17 @@ class BoardEngine {
     }
 
     if (d.item.def.isSlime) {
-      const fits = this.findValidSquishPlacements(d.item.volume, cx, cy);
-      if (fits.length > 0) {
-        const chosen = fits[(d.squishVariant || 0) % fits.length];
-        return { mode: "place", gx: chosen.gx, gy: chosen.gy, relCells: chosen.relCells };
+      // Fixed-Shape Lootable Slime: keeps its exact looted shape (R / ⟳ only rotates 90°!)
+      const cells = d.item.relCells;
+      const maxX = Math.max(...cells.map(p => p[0]));
+      const maxY = Math.max(...cells.map(p => p[1]));
+      const baseGx = Math.round((d.mouseX - this.originX) / this.cellSize - (maxX + 1) / 2);
+      const baseGy = Math.round((d.mouseY - this.originY) / this.cellSize - (maxY + 1) / 2);
+      const tries = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (const [ox, oy] of tries) {
+        if (this.canPlaceCells(baseGx + ox, baseGy + oy, cells)) {
+          return { mode: "place", gx: baseGx + ox, gy: baseGy + oy, relCells: cells.map(p => [...p]) };
+        }
       }
       return null;
     }

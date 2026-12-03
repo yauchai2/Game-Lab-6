@@ -17,6 +17,7 @@
     ownedEquipment: {},
     equipped: { weapon: null, armor: null, trinket: null },
     discoveredRecipes: [],
+    discoveredShapes: [],
     codexSpoilerMode: false,
     tutorialDone: false,
     onboardingReshapeDone: false,
@@ -37,6 +38,7 @@
         ownedEquipment: parsed.ownedEquipment && typeof parsed.ownedEquipment === "object" ? parsed.ownedEquipment : {},
         equipped: { ...defaultSave.equipped, ...(parsed.equipped || {}) },
         discoveredRecipes: Array.isArray(parsed.discoveredRecipes) ? parsed.discoveredRecipes : [],
+        discoveredShapes: Array.isArray(parsed.discoveredShapes) ? parsed.discoveredShapes : [],
         codexSpoilerMode: Boolean(parsed.codexSpoilerMode),
         tutorialDone: Boolean(parsed.tutorialDone),
         onboardingReshapeDone: parsed.onboardingReshapeDone !== undefined ? Boolean(parsed.onboardingReshapeDone) : Boolean(parsed.tutorialDone),
@@ -211,6 +213,9 @@
       if (bagBody && !bagBody.stashed && bagBody.free && state.freeBagPicksLeft > 0) {
         state.freeBagPicksLeft--;
       }
+      if (bagBody && bagBody.def?.isSlime) {
+        recordDiscoveredShape(bagBody.def, bagBody.shapeCells);
+      }
       if (!bagBody && state.shopSlots[shopIndex]) {
         state.shopSlots[shopIndex].sold = true;
         state.shopSlots[shopIndex].locked = false;
@@ -222,12 +227,12 @@
     },
     onCancelGravityDrag: (bagBody) => {
       if (typeof gravityBag !== "undefined" && bagBody && bagBody.def) {
-        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed));
+        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null);
       }
     },
     onDropToGravityBag: (boardItem) => {
       if (typeof gravityBag !== "undefined" && boardItem && boardItem.def) {
-        gravityBag.spawnBody(boardItem.def, true, null, null, true);
+        gravityBag.spawnBody(boardItem.def, true, null, null, true, boardItem.relCells || null);
         SFX.playDrop(false, false);
       }
     },
@@ -296,12 +301,27 @@
     }
   });
 
+  function recordDiscoveredShape(def, shapeCells) {
+    if (!def || !def.isSlime || !shapeCells) return;
+    const shape = board.classifyShape(shapeCells);
+    const key = `${def.id}::${shape.type}`;
+    if (!state.save.discoveredShapes.includes(key)) {
+      state.save.discoveredShapes.push(key);
+      writeSave(state.save);
+      showWaveBanner(`✨ 新形狀收錄！${def.name}（${shape.glyph} ${shape.label}）`, "trial");
+    }
+  }
+
   const elGravityBagWrap = document.getElementById("gravity-bag-wrap");
   const gravityBag = new GravityBagEngine(document.getElementById("gravity-bag-canvas"), {
     getFreePicksLeft: () => state.freeBagPicksLeft,
+    rollShapeCells: (def) => board.getRandomShapeVariant(def),
     onHover: (body, cx, cy) => {
       if (!body) { elTooltip.classList.add("hidden"); return; }
-      showTooltip(body.def, null, cx, cy);
+      const previewInst = body.def.isSlime && body.shapeCells
+        ? { def: body.def, shapeInfo: board.classifyShape(body.shapeCells), pressure: 0, swallowed: [], computed: null }
+        : null;
+      showTooltip(body.def, previewInst, cx, cy);
     },
     onSellBody: (body) => {
       if (battle.inBattle || !body) return;
@@ -332,6 +352,11 @@
   const battle = new BattleEngine(document.getElementById("battle-canvas"), board, {
     getHero: getActiveHero,
     onFieldGold: (amt) => { state.gold += amt; refreshUI(); },
+    onFieldSlimeDrop: (def, shapeCells) => {
+      gravityBag.dropItems([{ def, free: true, shapeCells }]);
+      recordDiscoveredShape(def, shapeCells);
+      SFX.playSynthesize();
+    },
     onWaveCleared: handleWaveCleared,
     onDefeat: (reason) => handleRunEnd(false, reason)
   });
@@ -1336,7 +1361,7 @@
     spendGold: (amt) => { state.gold = Math.max(0, state.gold - amt); },
     getFreeRerolls: () => state.freeRerollsLeft,
     getWaveIndex: () => state.waveIndex,
-    getShopSlots: () => gravityBag.bodies.map(b => ({ def: { ...b.def, price: gravityBag.getEffectivePrice(b) }, sold: false, bagUid: b.uid })),
+    getShopSlots: () => gravityBag.bodies.map(b => ({ def: { ...b.def, price: gravityBag.getEffectivePrice(b) }, sold: false, bagUid: b.uid, shapeCells: b.shapeCells })),
     getSpeedMult: () => battle.speedMult,
     isModalOpen: (w) => w === "start" ? !modalStart.classList.contains("hidden") : w === "gameover" ? !modalGameOver.classList.contains("hidden") : false,
     selectHero: (id) => { state.selectedHeroId = id; renderHeroChoices(); },

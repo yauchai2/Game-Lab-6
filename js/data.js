@@ -5,11 +5,11 @@ window.GAME_DATA = {
   GRID_COLS: 7,
   GRID_ROWS: 6,
 
-  // 3 階難度選擇（預設「困難」經 40 場 AI 壓測校準，勝率嚴格壓在 50% 以下）
+  // 3 階難度選擇（預設「困難」經壓測校準，勝率嚴格壓在 50% 以下）
   DIFFICULTIES: [
-    { id: "normal", name: "普通", icon: "🌿", hpMult: 0.78, dmgMult: 0.72, spdMult: 0.96, spawnRateMult: 0.95, atkSpeedMult: 0.95, crystalMult: 1.0, desc: "標準繪本體驗，適合熟悉拼圖、混色與物理撞擊" },
-    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.05, dmgMult: 0.95, spdMult: 1.06, spawnRateMult: 1.08, atkSpeedMult: 1.06, crystalMult: 1.5, desc: "高壓戰術挑戰：啟用精英詞綴、重傷與超時狂潮，結晶 ×1.5" },
-    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.32, dmgMult: 1.18, spdMult: 1.14, spawnRateMult: 1.16, atkSpeedMult: 1.14, crystalMult: 2.2, desc: "極限硬核煉獄：高頻詞綴精英與狂暴雙龍，結晶 ×2.2" }
+    { id: "normal", name: "普通", icon: "🌿", hpMult: 0.80, dmgMult: 0.74, spdMult: 0.96, spawnRateMult: 0.95, atkSpeedMult: 0.95, crystalMult: 1.0, desc: "標準繪本體驗，適合熟悉拼圖、形狀收集與混色" },
+    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.24, dmgMult: 1.12, spdMult: 1.08, spawnRateMult: 1.10, atkSpeedMult: 1.08, crystalMult: 1.5, desc: "高壓戰術挑戰：啟用精英詞綴、重傷與三階段長波次，結晶 ×1.5" },
+    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.56, dmgMult: 1.38, spdMult: 1.16, spawnRateMult: 1.18, atkSpeedMult: 1.16, crystalMult: 2.2, desc: "極限硬核煉獄：高頻詞綴精英與狂暴雙龍，結晶 ×2.2" }
   ],
 
   // 4 種隨進度開放的遊戲模式（不同勝負規則）
@@ -1021,10 +1021,10 @@ window.GAME_DATA = {
   MECHANICS_GUIDE: [
     {
       id: "mech_squish",
-      icon: "🫧",
-      title: "物理直覺變形（Physical-Intuition Squish）",
-      tag: "核心物理",
-      summary: "史萊姆只受體積格數限制，硬塞進不同形狀會符合直覺地改變彈道與體質，按 R 或右鍵可切換形狀。",
+      icon: "🥚",
+      title: "史萊姆形狀掉落與收集（Lootable Shapes）",
+      tag: "形狀收集",
+      summary: "每隻多格史萊姆都擁有固定掉落形狀，按 R／雙擊僅能旋轉 90° 方向；需透過戰鬥打怪撿蛋（🥚）與過波戰利品收集各種稀有形狀！",
       details: [
         "拉長（1×3 / 1×4 ⟿）：轉為高壓穿透長距光柱（傷害 +35%）。",
         "圓胖（2×2 ◎）：大範圍 AoE 爆破且最大生命 +25%。",
