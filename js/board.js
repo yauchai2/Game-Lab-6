@@ -194,6 +194,10 @@ class BoardEngine {
     const relCells = customCells
       ? customCells.map(([x, y]) => [x, y])
       : (this.POLY_TEMPLATES[volume]?.[0] || def.cells).map(([x, y]) => [x, y]);
+    const defaultTier = options.evolvedRecipeId
+      ? ((GAME_DATA.RECIPES || []).find(r => r.id === options.evolvedRecipeId)?.resultTier || 2)
+      : 1;
+    const tier = Math.max(1, Math.min(3, Number(options.tier || defaultTier) || 1));
 
     return {
       uid: this.nextUid++,
@@ -202,6 +206,7 @@ class BoardEngine {
       gy,
       relCells,
       volume,
+      tier,
       secondColor: options.secondColor || null,
       secondElement: options.secondElement || null,
       isHybrid: Boolean(options.isHybrid),
@@ -221,7 +226,7 @@ class BoardEngine {
       charge: 0,
       castCount: 0,
       bubbleCharge: 0,
-      deflateTimer: 0, // Pop & Deflate 2.0s side-effect animation after 100% high-pressure burst!
+      deflateTimer: 0, // Pop & Deflate side-effect animation after 100% high-pressure burst!
       isFallen: false,
       shapeInfo: this.classifyShape(relCells),
       pressure: 0,
@@ -246,7 +251,8 @@ class BoardEngine {
     if (!item.def.isSlime) return 0;
     const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
     const base = item.volume >= 4 ? 2 : 1;
-    return base + (hero?.id === "hero_dango" ? 1 : 0);
+    const tierBonus = Math.max(0, (item.tier || 1) - 1);
+    return base + tierBonus + (hero?.id === "hero_dango" ? 1 : 0);
   }
 
   canSwallow(slime, hardDef) {
@@ -403,7 +409,7 @@ class BoardEngine {
       const my = Math.min(...pts.map(p => p[1]));
       const rel = pts.map(([x, y]) => [x - mx, y - my]);
       return this.createItemInstance(target.defId, mx, my, rel, {
-        volume: pts.length, secondColor: target.secondColor, secondElement: target.secondElement,
+        volume: pts.length, tier: target.tier || 1, secondColor: target.secondColor, secondElement: target.secondElement,
         isHybrid: target.isHybrid, isShiny: Boolean(target.isShiny), evolvedRecipeId: target.evolvedRecipeId,
         evolvedName: target.evolvedName, evolvedIcon: target.evolvedIcon, swallowed
       });
@@ -430,9 +436,99 @@ class BoardEngine {
     ) || null;
   }
 
+  // v5.4 Tier 3 Royal Evolution matcher (matches evolved recipe IDs OR Tier >= 2 base slime IDs)
+  matchRoyalRecipe(itemA, itemB) {
+    if (!itemA || !itemB || !itemA.def?.isSlime || !itemB.def?.isSlime) return null;
+    const matchesIng = (it, ing) => it.evolvedRecipeId === ing || (it.defId === ing && (it.tier || 1) >= 2);
+    const recipes = GAME_DATA.RECIPES || [];
+    return recipes.find(r =>
+      r.method === "royal_fuse" &&
+      ((matchesIng(itemA, r.ingredients[0]) && matchesIng(itemB, r.ingredients[1])) ||
+       (matchesIng(itemA, r.ingredients[1]) && matchesIng(itemB, r.ingredients[0])))
+    ) || null;
+  }
+
+  // v5.4 Check if dragging `src` onto `target` triggers a free merge (Royal T3 / Named T2 / Same-kind Tier-Up)
+  canMergeItems(src, target) {
+    if (!src || !target || !src.def || !target.def || src.uid === target.uid) return null;
+    // 1. Tier 3 Royal Cross-Evolution
+    const royal = this.matchRoyalRecipe(src, target);
+    if (royal) return { kind: "royal", recipe: royal, nextTier: 3 };
+    // 2. Tier 2 Named Cross-Recipe (unevolved slimes)
+    if (src.def.isSlime && target.def.isSlime && !src.evolvedRecipeId && !target.evolvedRecipeId) {
+      const rec = this.matchRecipe("fuse", src.defId, target.defId);
+      if (rec) return { kind: "recipe", recipe: rec, nextTier: rec.resultTier || 2 };
+    }
+    // 3. Same-Kind Same-Tier Free Upgrade (1->2, 2->3) for Slimes AND Support Gems!
+    const srcTier = src.tier || 1;
+    const tgtTier = target.tier || 1;
+    if (
+      (target.def.isSlime || target.def.isMorphGem) &&
+      src.defId === target.defId &&
+      srcTier === tgtTier &&
+      tgtTier < 3 &&
+      (src.evolvedRecipeId || null) === (target.evolvedRecipeId || null)
+    ) {
+      return { kind: "tier_up", nextTier: tgtTier + 1 };
+    }
+    return null;
+  }
+
+  // v5.4 Execute merge: target stays in place with its shape, upgrades tier, inherits shiny & swallowed items
+  mergeItems(src, target, mergeInfo) {
+    if (!src || !target || !mergeInfo) return null;
+    const newTier = Math.max(1, Math.min(3, mergeInfo.nextTier || 2));
+    target.tier = newTier;
+    target.isShiny = Boolean(target.isShiny || src.isShiny);
+
+    if (mergeInfo.recipe) {
+      const recipe = mergeInfo.recipe;
+      target.isHybrid = true;
+      target.evolvedRecipeId = recipe.id;
+      target.evolvedName = recipe.name;
+      target.evolvedIcon = recipe.icon;
+      target.secondColor = recipe.secondColor;
+      if (src.def?.element && src.def.element !== target.def?.element) {
+        target.secondElement = src.def.element;
+      }
+    }
+
+    if (target.def.isSlime) {
+      const maxS = this.getMaxStomach(target);
+      const combined = [...(target.swallowed || []), ...(src.swallowed || [])];
+      target.swallowed = combined.slice(0, maxS);
+      const overflow = combined.slice(maxS);
+      for (const swId of overflow) {
+        const swDef = GAME_DATA.ITEMS[swId];
+        if (swDef && this.callbacks.onDropToGravityBag) {
+          this.callbacks.onDropToGravityBag({ def: swDef, relCells: swDef.cells, isShiny: false, tier: 1 });
+        }
+      }
+    }
+
+    this.items = this.items.filter(i => i.uid !== src.uid);
+    this.squishItem(target, 1.42, 0.64);
+    const center = this.getItemCenterPx(target);
+    this.spawnSparkles(center.x, center.y, newTier >= 3 ? "#ffd95a" : "#fff0a8", newTier >= 3 ? 38 : 26);
+    SFX.playSynthesize(newTier);
+    if (mergeInfo.recipe && this.callbacks.onRecipeDiscovered) {
+      this.callbacks.onRecipeDiscovered(mergeInfo.recipe);
+    }
+    this.selectedUid = target.uid;
+    this.evaluateBoard();
+    if (this.callbacks.onSelect) this.callbacks.onSelect(target);
+    if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+    return target;
+  }
+
   tryFuseSlime(target) {
     if (!target || !target.def.isSlime) return false;
     const adjAll = this.getAdjacentItems(target).filter(nb => nb.def.isSlime);
+    const royalPartner = adjAll.find(nb => this.matchRoyalRecipe(target, nb));
+    if (royalPartner) {
+      const royal = this.matchRoyalRecipe(target, royalPartner);
+      return Boolean(this.mergeItems(royalPartner, target, { kind: "royal", recipe: royal, nextTier: 3 }));
+    }
     let partner = adjAll.find(nb => this.matchRecipe("fuse", target.defId, nb.defId));
     let recipe = partner ? this.matchRecipe("fuse", target.defId, partner.defId) : null;
     if (!partner) partner = adjAll.find(nb => target.volume + nb.volume <= 4);
@@ -457,10 +553,12 @@ class BoardEngine {
     const baseDefId = target.def.category === "active" ? target.defId : partner.defId;
     const other = baseDefId === target.defId ? partner : target;
     const center = this.getItemCenterPx(target);
+    const newTier = recipe ? (recipe.resultTier || 2) : Math.max(target.tier || 1, partner.tier || 1);
 
     this.items = this.items.filter(i => i.uid !== target.uid && i.uid !== partner.uid);
     const hybrid = this.createItemInstance(baseDefId, mx, my, rel, {
       volume: vol,
+      tier: newTier,
       secondColor: recipe ? recipe.secondColor : other.def.color,
       secondElement: other.def.element,
       isHybrid: true,
@@ -468,12 +566,12 @@ class BoardEngine {
       evolvedRecipeId: recipe ? recipe.id : null,
       evolvedName: recipe ? recipe.name : null,
       evolvedIcon: recipe ? recipe.icon : null,
-      swallowed: [...target.swallowed, ...partner.swallowed].slice(0, Math.floor(vol / 2) + 1)
+      swallowed: [...target.swallowed, ...partner.swallowed].slice(0, Math.floor(vol / 2) + 1 + Math.max(0, newTier - 1))
     });
     this.items.push(hybrid);
     this.selectedUid = hybrid.uid;
     this.spawnSparkles(center.x, center.y, "#ffd95a", recipe ? 32 : 24);
-    SFX.playSynthesize();
+    SFX.playSynthesize(newTier);
     if (recipe && this.callbacks.onRecipeDiscovered) this.callbacks.onRecipeDiscovered(recipe);
     this.evaluateBoard();
     if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
@@ -519,11 +617,18 @@ class BoardEngine {
     const found = [];
     const seenPairs = new Set();
     for (const item of this.items) {
-      if (!item.def.isSlime || item.evolvedRecipeId) continue;
+      if (!item.def.isSlime) continue;
       for (const nb of this.getAdjacentItems(item)) {
-        if (!nb.def.isSlime || nb.evolvedRecipeId) continue;
+        if (!nb.def.isSlime) continue;
         const key = [Math.min(item.uid, nb.uid), Math.max(item.uid, nb.uid)].join("-");
         if (seenPairs.has(key)) continue;
+        const royal = this.matchRoyalRecipe(item, nb);
+        if (royal) {
+          seenPairs.add(key);
+          found.unshift({ itemA: item, itemB: nb, recipe: royal });
+          continue;
+        }
+        if (item.evolvedRecipeId || nb.evolvedRecipeId) continue;
         const recipe = this.matchRecipe("fuse", item.defId, nb.defId);
         if (recipe) {
           seenPairs.add(key);
@@ -536,6 +641,9 @@ class BoardEngine {
 
   synthesizePair(pair) {
     if (!pair || !pair.itemA) return false;
+    if (pair.recipe?.method === "royal_fuse" && pair.itemB) {
+      return Boolean(this.mergeItems(pair.itemB, pair.itemA, { kind: "royal", recipe: pair.recipe, nextTier: 3 }));
+    }
     return this.tryFuseSlime(pair.itemA);
   }
 
@@ -824,10 +932,15 @@ class BoardEngine {
 
       if (item.def.category === "active") {
         const morphs = new Set();
-        for (const nb of adj) if (nb.def.isMorphGem && nb.def.morphType) morphs.add(nb.def.morphType);
+        const morphTiers = new Map();
+        const recordMorph = (mType, tierVal) => {
+          morphs.add(mType);
+          morphTiers.set(mType, Math.max(morphTiers.get(mType) || 1, tierVal || 1));
+        };
+        for (const nb of adj) if (nb.def.isMorphGem && nb.def.morphType) recordMorph(nb.def.morphType, nb.tier || 1);
         for (const swId of item.swallowed) {
           const swDef = GAME_DATA.ITEMS[swId];
-          if (swDef?.isMorphGem && swDef.morphType) morphs.add(swDef.morphType);
+          if (swDef?.isMorphGem && swDef.morphType) recordMorph(swDef.morphType, 1);
         }
 
         let chimeEmpty = 0;
@@ -841,7 +954,7 @@ class BoardEngine {
         const chimeHaste = Math.min(0.45, chimeEmpty * 0.08);
 
         let cloudDmgBonus = 0, cloudAoeBonus = 0;
-        if (item.def.emptySpaceScaling || item.evolvedRecipeId === "recipe_storm_cloud") {
+        if (item.def.emptySpaceScaling || item.evolvedRecipeId === "recipe_storm_cloud" || item.evolvedRecipeId === "recipe_typhoon_king") {
           const cappedEmpty = Math.min(12, emptyUnlockedCount);
           cloudDmgBonus = cappedEmpty * 0.10;
           cloudAoeBonus = cappedEmpty * 4;
@@ -880,16 +993,25 @@ class BoardEngine {
         else if (item.evolvedRecipeId === "recipe_thunder_pinball") { evoDmg = 0.25; evoChains = 2; }
         else if (item.evolvedRecipeId === "recipe_swamp_singularity") { evoDmg = 0.25; evoAoeMult = 1.2; }
         else if (item.evolvedRecipeId === "recipe_storm_cloud") { evoDmg = 0.30; evoChains = 3; }
+        else if (item.evolvedRecipeId === "recipe_typhoon_king") { evoDmg = 0.50; evoSlow = 0.55; evoChains = 4; evoAoeMult = 1.25; }
+        else if (item.evolvedRecipeId === "recipe_forge_titan") { evoDmg = 0.55; evoAoeMult = 1.2; }
+        else if (item.evolvedRecipeId === "recipe_abundance_queen") { evoDmg = 0.25; evoHeal = 18; evoAoeMult = 1.25; }
+        else if (item.evolvedRecipeId === "recipe_void_prism") { evoDmg = 0.45; evoAoeMult = 1.2; }
+        else if (item.evolvedRecipeId === "recipe_perpetual_pinball") { evoDmg = 0.40; evoChains = 3; }
 
-        // PoE2 Support Gem Modifiers & Trade-offs
+        // Support Gem Modifiers & Trade-offs (v5.4 scaled by Support Gem Tier 1/2/3!)
+        const getGemCfg = (mType) => (GAME_DATA.TIER_CONFIG && GAME_DATA.TIER_CONFIG[morphTiers.get(mType) || 1]) || { gemPowerMult: 1.0, gemPenaltyMult: 1.0 };
         let gemDmgMult = 1.0, gemCdMult = 1.0, gemAoeMult = 1.0;
-        if (morphs.has("conc_aoe")) { gemDmgMult *= 1.45; gemAoeMult *= 0.65; }
-        if (morphs.has("inc_aoe")) { gemAoeMult *= 1.55; gemCdMult *= 1.12; }
-        if (morphs.has("chain")) { gemDmgMult *= 0.88; }
-        if (morphs.has("echo")) { gemCdMult *= 1.18; }
-        if (morphs.has("leech")) { gemCdMult *= 1.10; }
-        if (morphs.has("homing")) { gemDmgMult *= 0.90; }
-        if (morphs.has("haste")) { gemCdMult *= 0.72; gemDmgMult *= 0.85; }
+        if (morphs.has("conc_aoe")) { const g = getGemCfg("conc_aoe"); gemDmgMult *= (1 + 0.45 * g.gemPowerMult); gemAoeMult *= (1 - 0.35 * g.gemPenaltyMult); }
+        if (morphs.has("inc_aoe")) { const g = getGemCfg("inc_aoe"); gemAoeMult *= (1 + 0.55 * g.gemPowerMult); gemCdMult *= (1 + 0.12 * g.gemPenaltyMult); }
+        if (morphs.has("chain")) { const g = getGemCfg("chain"); gemDmgMult *= (1 - 0.12 * g.gemPenaltyMult); }
+        if (morphs.has("echo")) { const g = getGemCfg("echo"); gemCdMult *= (1 + 0.18 * g.gemPenaltyMult); }
+        if (morphs.has("leech")) { const g = getGemCfg("leech"); gemCdMult *= (1 + 0.10 * g.gemPenaltyMult); }
+        if (morphs.has("homing")) { const g = getGemCfg("homing"); gemDmgMult *= (1 - 0.10 * g.gemPenaltyMult); }
+        if (morphs.has("haste")) { const g = getGemCfg("haste"); gemCdMult *= Math.max(0.55, 1 - 0.28 * g.gemPowerMult); gemDmgMult *= (1 - 0.15 * g.gemPenaltyMult); }
+
+        // v5.4 Tier Multiplier (1階 1.0x / 2階 1.65x / 3階王族 2.55x)
+        const tierCfg = (GAME_DATA.TIER_CONFIG && GAME_DATA.TIER_CONFIG[item.tier || 1]) || { dmgMult: 1.0, hpMult: 1.0, extraProj: 0 };
 
         // A3: Full-Belly Overgrowth (吞滿 ≥ 2 件) & B5: Shiny Slime Mutation (閃光變異)
         item.isFullBelly = item.swallowed && item.swallowed.length >= 2;
@@ -897,24 +1019,25 @@ class BoardEngine {
         const shinyDmg = item.isShiny ? 0.25 : 0;
         const shinyHp = item.isShiny ? 0.20 : 0;
 
-        const totalMult = (1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus + fullBellyDmg + shinyDmg) * gemDmgMult;
+        const totalMult = (1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus + fullBellyDmg + shinyDmg) * gemDmgMult * (tierCfg.dmgMult || 1.0);
         const cd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.78 : item.volume === 2 ? 0.9 : 1.0) * gemCdMult;
-        const slimeHpMult = 1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + blockHpBonus + cardLvBonus * 0.5 + shinyHp;
+        const slimeHpMult = (1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + blockHpBonus + cardLvBonus * 0.5 + shinyHp) * (tierCfg.hpMult || 1.0);
         const maxHp = Math.round(((item.def.baseHp || 75) * (0.72 + item.volume * 0.14) + (onStamina ? 20 : 0)) * slimeHpMult);
 
         item.computed = {
           finalDamage: Math.max(5, Math.round((item.def.damage || 15) * volScale * totalMult)),
           maxHp,
           cardLv,
+          tier: item.tier || 1,
           cooldown: Math.max(0.45, cd),
           shapeType: item.shapeInfo.type,
           pressure: item.pressure,
-          projectiles: (item.def.projectiles || 1) + (morphs.has("split") ? 2 : 0) + bleedProj,
+          projectiles: (item.def.projectiles || 1) + (tierCfg.extraProj || 0) + (morphs.has("split") ? 2 + ((morphTiers.get("split") || 1) - 1) : 0) + bleedProj,
           aoe: Math.round(((item.def.aoe || 40) + cloudAoeBonus) * (item.shapeInfo.type === "block" ? 1.25 : 0.8 + item.volume * 0.1) * evoAoeMult * gemAoeMult),
           slow: Math.max(evoSlow, bleedSlow, (item.def.slow || 0) + (core?.frostSlowBonus && item.def.element === "frost" ? core.frostSlowBonus : 0)),
-          chains: (item.def.chains || 0) + evoChains + bleedChains + (morphs.has("chain") ? 2 : 0),
-          bounces: (item.def.bounces || 0) + (morphs.has("bounce") ? 4 : 0) + (morphs.has("chain") ? 2 : 0),
-          kbMult: (morphs.has("heavy_kb") ? 2.2 : 1.0) * (item.isFullBelly ? 1.45 : 1.0),
+          chains: (item.def.chains || 0) + evoChains + bleedChains + (morphs.has("chain") ? 2 + ((morphTiers.get("chain") || 1) - 1) : 0),
+          bounces: (item.def.bounces || 0) + (morphs.has("bounce") ? 4 + ((morphTiers.get("bounce") || 1) - 1) * 2 : 0) + (morphs.has("chain") ? 2 : 0),
+          kbMult: (morphs.has("heavy_kb") ? 2.2 * getGemCfg("heavy_kb").gemPowerMult : 1.0) * (item.isFullBelly ? 1.45 : 1.0),
           heal: (item.def.heal || 0) + swHeal + evoHeal + bleedHeal,
           crit: 0.08 + cloverCrit + swCrit,
           hasSword,
@@ -947,7 +1070,7 @@ class BoardEngine {
     const fixedCells = bagBody && bagBody.shapeCells ? bagBody.shapeCells : null;
     const tempItem = (isBag || isTool)
       ? { uid: -1, def: shopItem, relCells: shopItem.cells.map(p => [...p]), rot: 0, sx: 1, sy: 1, tilt: 0, swallowed: [] }
-      : this.createItemInstance(shopItem.id, 0, 0, fixedCells, { isShiny: Boolean(bagBody && bagBody.isShiny) });
+      : this.createItemInstance(shopItem.id, 0, 0, fixedCells, { isShiny: Boolean(bagBody && bagBody.isShiny), tier: bagBody ? (bagBody.tier || 1) : 1 });
 
     this.dragging = {
       item: tempItem, isFromShop: true, shopIndex, bagBody, isBag, isTool, isTouch, squishVariant: 0,
@@ -1138,6 +1261,12 @@ class BoardEngine {
       return null;
     }
 
+    if (!d.isBag && !d.isTool) {
+      const hoverTarget = this.getItemAtCell(cx, cy);
+      const mergeInfo = hoverTarget ? this.canMergeItems(d.item, hoverTarget) : null;
+      if (mergeInfo) return { mode: "merge", target: hoverTarget, mergeInfo };
+    }
+
     if (!d.isBag && d.item.def.swallowable) {
       const targetSlime = this.getItemAtCell(cx, cy);
       if (targetSlime && this.canSwallow(targetSlime, d.item.def)) return { mode: "swallow", target: targetSlime };
@@ -1198,7 +1327,9 @@ class BoardEngine {
         }
       }
 
-      if (plan.mode === "cut") {
+      if (plan.mode === "merge") {
+        this.mergeItems(d.item, plan.target, plan.mergeInfo);
+      } else if (plan.mode === "cut") {
         this.tryCutSlime(plan.target);
       } else if (plan.mode === "mold") {
         this.tryMoldSlime(plan.target);
@@ -1210,12 +1341,13 @@ class BoardEngine {
         const pos = this.getItemCenterPx(plan.target);
         const recipe = this.matchRecipe("swallow", plan.target.defId, d.item.defId);
         if (recipe) {
+          plan.target.tier = Math.max(plan.target.tier || 1, recipe.resultTier || 2);
           plan.target.evolvedRecipeId = recipe.id;
           plan.target.evolvedName = recipe.name;
           plan.target.evolvedIcon = recipe.icon;
           plan.target.secondColor = recipe.secondColor;
           this.spawnSparkles(pos.x, pos.y, "#ffd95a", 26);
-          SFX.playSynthesize();
+          SFX.playSynthesize(plan.target.tier);
           if (this.callbacks.onRecipeDiscovered) this.callbacks.onRecipeDiscovered(recipe);
         } else {
           this.spawnSparkles(pos.x, pos.y, "#9ee8ff", 12);
@@ -1466,8 +1598,37 @@ class BoardEngine {
       }
     }
 
-    // 2. Zero-Text Diegetic Drag Preview (Shape Glyph + Flame Pips only!)
+    // 2. Zero-Text Diegetic Drag Preview (Magnetic Merge Halos + Shape Glyph + Flame Pips!)
     if (this.dragging) {
+      // v5.4 Highlight ALL valid merge targets on the board while dragging!
+      if (!this.dragging.isBag && !this.dragging.isTool) {
+        const pulse = 0.55 + 0.45 * Math.sin(this.time * 7);
+        for (const cand of this.items) {
+          const mInfo = this.canMergeItems(this.dragging.item, cand);
+          if (!mInfo) continue;
+          const pos = this.getItemCenterPx(cand);
+          ctx.save();
+          ctx.strokeStyle = mInfo.nextTier >= 3
+            ? `rgba(255, 206, 64, ${0.65 + pulse * 0.35})`
+            : `rgba(255, 224, 112, ${0.55 + pulse * 0.35})`;
+          ctx.lineWidth = mInfo.nextTier >= 3 ? 4 : 3;
+          ctx.setLineDash([6, 4]);
+          ctx.lineDashOffset = -this.time * 26;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, this.cellSize * (0.58 + pulse * 0.08), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const tagText = mInfo.recipe ? mInfo.recipe.icon : (mInfo.nextTier >= 3 ? "👑3" : "★2");
+          ctx.fillStyle = "rgba(68, 42, 14, 0.88)";
+          this.roundRect(ctx, pos.x - 16, pos.y - this.cellSize * 0.64 - 10, 32, 18, 8);
+          ctx.fill();
+          ctx.fillStyle = "#ffe680";
+          ctx.font = "900 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(tagText, pos.x, pos.y - this.cellSize * 0.64 - 0.5);
+          ctx.restore();
+        }
+      }
+
       const plan = this.getDragTargetPlacement(this.dragging);
       if (plan) {
         if (plan.mode === "place" || plan.mode === "bag") {
@@ -1487,6 +1648,18 @@ class BoardEngine {
             ctx.font = "bold 18px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
             ctx.fillText(`${shapeInfo.glyph}${press >= 75 ? "🔥" : ""}`, px, py);
           }
+        } else if (plan.mode === "merge") {
+          const pos = this.getItemCenterPx(plan.target);
+          const m = plan.mergeInfo;
+          ctx.save();
+          ctx.fillStyle = m.nextTier >= 3 ? "rgba(255, 206, 64, 0.28)" : "rgba(255, 224, 112, 0.24)";
+          ctx.strokeStyle = "#ffd95a";
+          ctx.lineWidth = 4.5;
+          ctx.beginPath(); ctx.arc(pos.x, pos.y, this.cellSize * 0.66, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.font = "900 18px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = "#5c3b16";
+          ctx.fillText(m.recipe ? m.recipe.icon : (m.nextTier >= 3 ? "👑3" : "★2"), pos.x, pos.y - this.cellSize * 0.58);
+          ctx.restore();
         } else if (plan.mode === "swallow" || plan.mode === "cut" || plan.mode === "fuse" || plan.mode === "mold") {
           const pos = this.getItemCenterPx(plan.target);
           ctx.save();
@@ -1841,8 +2014,11 @@ class BoardEngine {
 
     if (!isFloating) {
       let strokeCol = null, lw = 2.5;
+      const tier = item.tier || 1;
       if (item.castFlash > 0) { strokeCol = `rgba(255, 248, 195, ${item.castFlash})`; lw = 4; }
       else if (item.uid === this.selectedUid) { strokeCol = "#443123"; lw = 2.6; }
+      else if (tier >= 3) { strokeCol = `rgba(255, 206, 64, ${0.82 + 0.18 * Math.sin(this.time * 5.5)})`; lw = 3.8; }
+      else if (tier === 2) { strokeCol = "rgba(245, 208, 97, 0.92)"; lw = 3.2; }
       else if (isSlime && item.isShiny) { strokeCol = `rgba(255, 215, 72, ${0.72 + 0.25 * Math.sin(this.time * 6)})`; lw = 3.2; }
       else if (isSlime && item.isFullBelly) { strokeCol = `rgba(255, 184, 77, ${0.65 + 0.25 * Math.sin(this.time * 4.5)})`; lw = 2.8; }
       else if (isSlime && item.effectiveRigidity === "rigid") { strokeCol = "rgba(185, 232, 255, 0.9)"; lw = 3; }
@@ -1888,11 +2064,6 @@ class BoardEngine {
         ctx.textBaseline = "middle";
         ctx.fillText("👑", faceX, hry + 4 + crownBob);
       }
-
-      if (item.evolvedRecipeId) {
-        ctx.font = "12px sans-serif"; ctx.textAlign = "center";
-        ctx.fillText("👑", faceX, hry + 10);
-      }
     } else {
       const iconMap = {
         item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️",
@@ -1906,6 +2077,24 @@ class BoardEngine {
       ctx.font = `${Math.round(cs * 0.46)}px sans-serif`;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(item.def.category === "bag" ? "🎒" : (iconMap[item.def.id] || "✨"), 0, 1);
+    }
+
+    // v5.4 Tier Badge (★2 / 👑3) on both Slimes AND Support Gems!
+    if ((item.tier || 1) >= 2) {
+      const isT3 = item.tier >= 3;
+      const bx = hrx + 4;
+      const by = hry + 4;
+      ctx.fillStyle = isT3 ? "rgba(128, 60, 6, 0.92)" : "rgba(68, 49, 35, 0.88)";
+      ctx.strokeStyle = isT3 ? "#ffd95a" : "#f5d061";
+      ctx.lineWidth = 1.2;
+      this.roundRect(ctx, bx, by, 22, 13, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isT3 ? "#ffe680" : "#fff4cc";
+      ctx.font = "800 9px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(isT3 ? "👑3" : "★2", bx + 11, by + 6.8);
     }
 
     ctx.restore();

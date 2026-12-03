@@ -606,7 +606,7 @@ window.GAME_DATA = {
       desc: "【質變輔助寶石·卡池解鎖】改寫相鄰（或吞噬它的）主動史萊姆：所有投射物獲得 +4 次敵人與邊界高速彈射能力！"
     },
 
-    // === v4.8 PoE2 風格擴充輔助寶石（10 顆全新機制改寫＋代價取捨） ===
+    // === v4.8 擴充輔助寶石（10 顆全新機制改寫＋代價取捨） ===
     gem_chain: {
       id: "gem_chain",
       name: "連鎖彈跳輔助",
@@ -622,7 +622,7 @@ window.GAME_DATA = {
       color: "#52d1ff",
       accent: "#dcf7ff",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】投射物命中後額外彈跳 +2 次且閃電連鎖 +2；代價：單次傷害 -12%。"
+      desc: "【輔助寶石·可吞噬】投射物命中後額外彈跳 +2 次且閃電連鎖 +2；代價：單次傷害 -12%。"
     },
     gem_fork: {
       id: "gem_fork",
@@ -639,7 +639,7 @@ window.GAME_DATA = {
       color: "#c77dff",
       accent: "#f2e0ff",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】投射物首次命中魔物時，向左右 ±35° 分岔射出 2 顆子彈（各 70% 傷害）！"
+      desc: "【輔助寶石·可吞噬】投射物首次命中魔物時，向左右 ±35° 分岔射出 2 顆子彈（各 70% 傷害）！"
     },
     gem_echo: {
       id: "gem_echo",
@@ -656,7 +656,7 @@ window.GAME_DATA = {
       color: "#7c6cf0",
       accent: "#e5e0ff",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】每次施法 0.24 秒後自動重放一次技能（75% 威力）；代價：冷卻時間 +18%。"
+      desc: "【輔助寶石·可吞噬】每次施法 0.24 秒後自動重放一次技能（75% 威力）；代價：冷卻時間 +18%。"
     },
     gem_conc_aoe: {
       id: "gem_conc_aoe",
@@ -673,7 +673,7 @@ window.GAME_DATA = {
       color: "#e85d3c",
       accent: "#ffd2c2",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】最終傷害大幅 +45%（對 Boss 極強）；代價：技能範圍半徑縮小 35%。"
+      desc: "【輔助寶石·可吞噬】最終傷害大幅 +45%（對 Boss 極強）；代價：技能範圍半徑縮小 35%。"
     },
     gem_inc_aoe: {
       id: "gem_inc_aoe",
@@ -690,7 +690,7 @@ window.GAME_DATA = {
       color: "#5ec9a8",
       accent: "#d6fff2",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】技能範圍半徑擴大 +55%，清場覆蓋率大增；代價：冷卻時間 +12%。"
+      desc: "【輔助寶石·可吞噬】技能範圍半徑擴大 +55%，清場覆蓋率大增；代價：冷卻時間 +12%。"
     },
     gem_heavy_kb: {
       id: "gem_heavy_kb",
@@ -707,7 +707,7 @@ window.GAME_DATA = {
       color: "#d49b38",
       accent: "#fff0c4",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】物理擊退衝量 ×2.2，極易將敵群轟飛觸發「💥撞牆」與保齡球連鎖！"
+      desc: "【輔助寶石·可吞噬】物理擊退衝量 ×2.2，極易將敵群轟飛觸發「💥撞牆」與保齡球連鎖！"
     },
     gem_execute: {
       id: "gem_execute",
@@ -724,7 +724,7 @@ window.GAME_DATA = {
       color: "#b83b5e",
       accent: "#ffc2d4",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】對生命 ≤ 35% 的魔物造成 +65% 處決傷害，對非 Boss 生命 ≤ 12% 直接斬殺！"
+      desc: "【輔助寶石·可吞噬】對生命 ≤ 35% 的魔物造成 +65% 處決傷害，對非 Boss 生命 ≤ 12% 直接斬殺！"
     },
     gem_leech: {
       id: "gem_leech",
@@ -741,7 +741,7 @@ window.GAME_DATA = {
       color: "#d94e67",
       accent: "#ffd6de",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】造成傷害的 8% 轉化為英雄與同伴回復（1.2s 冷卻）；代價：冷卻時間 +10%。"
+      desc: "【輔助寶石·可吞噬】造成傷害的 8% 轉化為英雄與同伴回復（1.2s 冷卻）；代價：冷卻時間 +10%。"
     },
     gem_homing: {
       id: "gem_homing",
@@ -758,7 +758,7 @@ window.GAME_DATA = {
       color: "#69b8f5",
       accent: "#dff2ff",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】所有投射物獲得自動追蹤導引與 +40% 飛行時間；代價：單次傷害 -10%。"
+      desc: "【輔助寶石·可吞噬】所有投射物獲得自動追蹤導引與 +40% 飛行時間；代價：單次傷害 -10%。"
     },
     gem_multistrike: {
       id: "gem_multistrike",
@@ -775,7 +775,7 @@ window.GAME_DATA = {
       color: "#ffd147",
       accent: "#fff8cc",
       cells: [[0, 0]],
-      desc: "【PoE2 輔助寶石·可吞噬】施法冷卻大幅縮短 -28%（極速連發）；代價：單次傷害 -15%。"
+      desc: "【輔助寶石·可吞噬】施法冷卻大幅縮短 -28%（極速連發）；代價：單次傷害 -15%。"
     },
 
     // === v4.9 真正的「質變型」輔助寶石（徹底改寫技能形態！） ===
@@ -1211,12 +1211,20 @@ window.GAME_DATA = {
     { id: "synth_mastery", name: "煉金融合學", icon: "👑", branch: "arcane", x: 76, y: 14, requires: ["shop_luck"], desc: "混種融合史萊姆與高壓爆漿傷害 +18%。", maxLevel: 3, baseCost: 30, stepCost: 35 }
   ],
 
-  // 7 組命名合成與吞噬進化配方
+  // v5.4 階級合成設定（1階 → 2階 → 3階 史萊姆與輔助寶石）
+  TIER_CONFIG: {
+    1: { tier: 1, label: "1 階", badge: "", dmgMult: 1.0, hpMult: 1.0, stomachBonus: 0, deflateDur: 2.0, extraProj: 0, gemPowerMult: 1.0, gemPenaltyMult: 1.0 },
+    2: { tier: 2, label: "2 階", badge: "★", dmgMult: 1.65, hpMult: 1.55, stomachBonus: 1, deflateDur: 1.6, extraProj: 0, gemPowerMult: 1.35, gemPenaltyMult: 0.65 },
+    3: { tier: 3, label: "3 階王族", badge: "👑", dmgMult: 2.55, hpMult: 2.30, stomachBonus: 2, deflateDur: 1.0, extraProj: 1, gemPowerMult: 1.75, gemPenaltyMult: 0.25 }
+  },
+
+  // 14 組命名合成與吞噬進化配方（9 組 2 階進化 + 5 組 3 階王族合成）
   RECIPES: [
     {
       id: "recipe_flame_blade",
       name: "烈焰魔劍史萊姆",
       icon: "🔥🗡️",
+      resultTier: 2,
       method: "swallow",
       methodLabel: "🫧 透明吞噬",
       ingredients: ["slime_fire_4", "item_sword"],
@@ -1229,6 +1237,7 @@ window.GAME_DATA = {
       id: "recipe_feast_jelly",
       name: "盛宴史萊姆",
       icon: "🌿🍙",
+      resultTier: 2,
       method: "swallow",
       methodLabel: "🫧 透明吞噬",
       ingredients: ["slime_leaf_2", "item_onigiri"],
@@ -1241,6 +1250,7 @@ window.GAME_DATA = {
       id: "recipe_prism_frost",
       name: "萬花筒寒晶史萊姆",
       icon: "❄️💎",
+      resultTier: 2,
       method: "swallow",
       methodLabel: "🫧 透明吞噬",
       ingredients: ["slime_frost_4", "gem_split"],
@@ -1253,78 +1263,163 @@ window.GAME_DATA = {
       id: "recipe_steam_burst",
       name: "蒸氣爆裂史萊姆",
       icon: "🔥❄️",
+      resultTier: 2,
       method: "fuse",
-      methodLabel: "💊 融合膠囊／合成條",
+      methodLabel: "✨ 直接拖曳／合成條",
       ingredients: ["slime_fire_4", "slime_frost_4"],
       color: "#ee6b47",
       secondColor: "#52b4e3",
       bonusDesc: "冰火交融！傷害 +40%，施法同時釋放高溫蒸氣爆破與 50% 極寒減速。",
-      hint: "將「赤焰史萊姆」與「寒晶史萊姆」相鄰擺放，用「融合膠囊」或點擊棋盤合成條搓合。"
+      hint: "將「赤焰史萊姆」與「寒晶史萊姆」互相拖曳重疊，或相鄰後點擊棋盤合成條搓合。"
     },
     {
       id: "recipe_thunder_pinball",
       name: "雷霆彈珠機",
       icon: "🟠⚡",
+      resultTier: 2,
       method: "fuse",
-      methodLabel: "💊 融合膠囊／合成條",
+      methodLabel: "✨ 直接拖曳／合成條",
       ingredients: ["slime_pinball_2", "slime_volt_1"],
       color: "#f59d38",
       secondColor: "#f2e041",
       bonusDesc: "傷害 +25%；射出高速彈射果凍球時，同步釋放 2 段連鎖閃電！",
-      hint: "將「彈珠衝鋒史萊姆」與「電火花史萊姆」相鄰擺放並合成。"
+      hint: "將「彈珠衝鋒史萊姆」與「電火花史萊姆」互相拖曳重疊或相鄰合成。"
     },
     {
       id: "recipe_swamp_singularity",
       name: "黑洞沼澤領主",
       icon: "🧪🌀",
+      resultTier: 2,
       method: "fuse",
-      methodLabel: "💊 融合膠囊／合成條",
+      methodLabel: "✨ 直接拖曳／合成條",
       ingredients: ["slime_acid_4", "slime_vortex_4"],
       color: "#805ed6",
       secondColor: "#92c938",
       bonusDesc: "傷害 +25%、範圍擴大；施放聚怪黑洞時，同步於中心生成 4 秒易傷酸液毒池！",
-      hint: "將「酸液沼澤史萊姆」與「重力漩渦史萊姆」相鄰擺放並合成。"
+      hint: "將「酸液沼澤史萊姆」與「重力漩渦史萊姆」互相拖曳重疊或相鄰合成。"
     },
     {
       id: "recipe_storm_cloud",
       name: "雷雲留白史萊姆",
       icon: "☁️⚡",
+      resultTier: 2,
       method: "fuse",
-      methodLabel: "💊 融合膠囊／合成條",
+      methodLabel: "✨ 直接拖曳／合成條",
       ingredients: ["slime_cloud_2", "slime_volt_1"],
       color: "#9fd4f5",
       secondColor: "#f2c641",
       bonusDesc: "繼承留白空格加成且傷害 +30%，每次施法同時召喚 3 段高壓落雷！",
-      hint: "將「雲朵留白史萊姆」與「電火花史萊姆」相鄰擺放並合成。"
+      hint: "將「雲朵留白史萊姆」與「電火花史萊姆」互相拖曳重疊或相鄰合成。"
     },
     {
       id: "recipe_plasma_cannon",
       name: "電漿磁軌史萊姆",
       icon: "💥⚡",
+      resultTier: 2,
       method: "fuse",
-      methodLabel: "💊 融合膠囊／合成條",
+      methodLabel: "✨ 直接拖曳／合成條",
       ingredients: ["slime_magma_3", "slime_volt_1"],
       color: "#ff6a33",
       secondColor: "#ffe45e",
       bonusDesc: "傷害 +35%；每次施法發射高衝量穿透電漿彈並於命中點引爆強擊退電漿波！",
-      hint: "將「熔岩重錘史萊姆」與「電火花史萊姆」相鄰擺放並合成。"
+      hint: "將「熔岩重錘史萊姆」與「電火花史萊姆」互相拖曳重疊或相鄰合成。"
     },
     {
       id: "recipe_royal_honey",
       name: "蜂王蜜露史萊姆",
       icon: "🍯👑",
+      resultTier: 2,
       method: "swallow",
       methodLabel: "🫧 透明吞噬",
       ingredients: ["slime_honey_2", "item_onigiri"],
       color: "#f5b841",
       secondColor: "#fff2a8",
       bonusDesc: "治療量翻倍；施法在戰場生成大型黃金蜜露黏滯領域，持續治療英雄並牢牢黏住魔物！",
-      hint: "將「海苔飯糰」直接拖進「蜂蜜史萊姆 (2格)」肚內吞噬。"
+      hint: "將「草莓飯糰」直接拖進「蜂蜜史萊姆 (2格)」肚內吞噬。"
+    },
+    // === v5.4 五大 3 階王族終極進化 ===
+    {
+      id: "recipe_typhoon_king",
+      name: "颱風元素王",
+      icon: "⛈️👑",
+      resultTier: 3,
+      method: "royal_fuse",
+      methodLabel: "👑 3階王族合成",
+      ingredients: ["recipe_steam_burst", "recipe_storm_cloud"],
+      color: "#3f9be6",
+      secondColor: "#ffd859",
+      bonusDesc: "冰、火、雷三元合一！傷害 +50%；每次施法捲起超大蒸氣冰霜氣旋，並同步降下 4 段高壓連鎖天雷！",
+      hint: "將 2 階「蒸氣爆裂史萊姆」與「雷雲留白史萊姆」互相拖曳合成。"
+    },
+    {
+      id: "recipe_forge_titan",
+      name: "鍛爐巨神史萊姆",
+      icon: "🌋👑",
+      resultTier: 3,
+      method: "royal_fuse",
+      methodLabel: "👑 3階王族合成",
+      ingredients: ["recipe_flame_blade", "slime_magma_3"],
+      color: "#d93b1c",
+      secondColor: "#ffc845",
+      bonusDesc: "傷害 +55%；斬出巨型烈焰劍波並於目標處引爆震地熔岩重擊，造成巨量點燃與撞牆擊飛！",
+      hint: "將 2 階「烈焰魔劍史萊姆」與 2 階（★）以上的「熔岩重錘史萊姆」互相拖曳合成。"
+    },
+    {
+      id: "recipe_abundance_queen",
+      name: "黃金豐饒女皇",
+      icon: "🍯👑",
+      resultTier: 3,
+      method: "royal_fuse",
+      methodLabel: "👑 3階王族合成",
+      ingredients: ["recipe_royal_honey", "recipe_feast_jelly"],
+      color: "#f2b830",
+      secondColor: "#6cd96c",
+      bonusDesc: "全隊永續核心！施法綻放大型黃金蜜露聖域，同時大量治療英雄與全體史萊姆同伴並施加強力減速。",
+      hint: "將 2 階「蜂王蜜露史萊姆」與「盛宴史萊姆」互相拖曳合成。"
+    },
+    {
+      id: "recipe_void_prism",
+      name: "虛空星鏡霸主",
+      icon: "🌌👑",
+      resultTier: 3,
+      method: "royal_fuse",
+      methodLabel: "👑 3階王族合成",
+      ingredients: ["recipe_swamp_singularity", "slime_crystal_2"],
+      color: "#6b47c9",
+      secondColor: "#e6b8ff",
+      bonusDesc: "傷害 +45%；張開酸液黑洞聚怪同時，向四面八方射出 6 道多段彈射虛空星鏡光球橫掃全場！",
+      hint: "將 2 階「黑洞沼澤領主」與 2 階（★）以上的「晶鏡稜鏡史萊姆」互相拖曳合成。"
+    },
+    {
+      id: "recipe_perpetual_pinball",
+      name: "永動彈幕機神",
+      icon: "⚡👑",
+      resultTier: 3,
+      method: "royal_fuse",
+      methodLabel: "👑 3階王族合成",
+      ingredients: ["recipe_thunder_pinball", "slime_orbit_2"],
+      color: "#f5a623",
+      secondColor: "#4de3c8",
+      bonusDesc: "彈幕永動機！射出 3 顆超高速多段彈射雷霆彈珠，並同步召喚 3 枚繞行護體光刃與連鎖閃電！",
+      hint: "將 2 階「雷霆彈珠機」與 2 階（★）以上的「迴旋果凍史萊姆」互相拖曳合成。"
     }
   ],
 
   // 編年史：核心物理機制百科資料 (v4.0 去UI極簡繪本版)
   MECHANICS_GUIDE: [
+    {
+      id: "mech_tiered_synthesis",
+      icon: "👑",
+      title: "階級進化合成系統（1 階 → 2 階 → 3 階王族）",
+      tag: "核心合成",
+      summary: "將兩隻同款同階的史萊姆或同款輔助寶石直接互相拖曳重疊，即可零費用免費升階！亦可用兩隻 2 階進化體搓合出終極 3 階王族！",
+      details: [
+        "1 階 ＋ 1 階 ➔ ★ 2 階：傷害 ×1.65、生命 ×1.55、吞噬胃容量 +1 格、爆漿漏氣縮短至 1.6 秒。",
+        "★ 2 階 ＋ ★ 2 階 ➔ 👑 3 階王族：傷害 ×2.55、生命 ×2.30、吞噬胃容量 +2 格、額外投射物 +1、漏氣僅 1.0 秒！",
+        "輔助寶石升階（1 階 → 2 階 → 3 階）：同款寶石重疊升級，正面加成大幅增強且負面代價大幅減輕！",
+        "3 階王族跨系進化：以指定 2 階進化體彼此重疊合成，解鎖「颱風元素王」、「鍛爐巨神」、「黃金豐饒女皇」、「虛空星鏡霸主」、「永動彈幕機神」五大王族！"
+      ]
+    },
     {
       id: "mech_squish",
       icon: "🥚",
@@ -1413,9 +1508,9 @@ window.GAME_DATA = {
       ]
     },
     {
-      id: "mech_poe2_gems",
+      id: "mech_support_gems",
       icon: "💎",
-      title: "PoE2 風格質變＆輔助寶石系統（20 顆自由插槽）",
+      title: "質變＆輔助寶石系統（20 顆自由插槽）",
       tag: "形態質變",
       summary: "所有寶石皆可貼鄰擺放或直接「拖進史萊姆肚內吞噬（零佔格插槽）」！其中 10 顆「質變型寶石」將直接重寫技能形態！",
       details: [
@@ -1427,7 +1522,7 @@ window.GAME_DATA = {
     {
       id: "mech_ailments",
       icon: "🔥",
-      title: "PoE2 風格五大異常狀態（Ailments）",
+      title: "五大元素異常狀態（Ailments）",
       tag: "異常狀態",
       summary: "各元素與物理撞擊會在魔物身上施加去 UI 視覺化的異常狀態，可疊加聯動大幅拉高輸出！",
       details: [

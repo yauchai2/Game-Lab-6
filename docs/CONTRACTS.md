@@ -33,8 +33,9 @@ interface BoardItem {
   relCells: [number, number][];
   volume: number;            // 1..4
   isHybrid: boolean;
-  isShiny: boolean;          // v5.1: +25% 傷害, +20% 血量, 融合/切刀繼承
+  isShiny: boolean;          // v5.1: +25% 傷害, +20% 血量, 融合/切刀/升階繼承
   isFullBelly: boolean;      // v5.1: swallowed.length >= 2 -> +20% 傷害, ×1.45 擊退
+  tier: 1 | 2 | 3;           // v5.4: 階級合成 (1階基礎 / 2階進階★ / 3階大師王族👑)
   swallowed: string[];       // 已吞噬的 defId 陣列
   deflateTimer: number;      // > 0 時暫停充能，battle.js startWave 必須歸零
   charge: number;            // 0..1 充能進度（果汁水位）
@@ -61,8 +62,8 @@ interface Projectile {
   bouncesLeft: number;       // 剩餘彈射次數
   homing: boolean;
   knockback?: number;        // 選填：物理擊退衝量
-  forkLeft?: number;         // 選填：PoE2 分叉寶石剩餘次數
-  element?: string;          // 選填：觸發 PoE2 異常狀態用
+  forkLeft?: number;         // 選填：分叉寶石剩餘次數
+  element?: string;          // 選填：觸發元素異常狀態用
   color: string;
   accent: string;
   radius: number;            // 必填：碰撞半徑

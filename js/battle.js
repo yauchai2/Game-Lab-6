@@ -520,7 +520,7 @@ class BattleEngine {
     }
 
     this.updateGroundZones(dt);
-    // PoE2 Spell Echo delayed repeat casts
+    // Spell Echo delayed repeat casts
     for (let i = this.pendingEchoes.length - 1; i >= 0; i--) {
       this.pendingEchoes[i].delay -= dt;
       if (this.pendingEchoes[i].delay <= 0) {
@@ -722,6 +722,83 @@ class BattleEngine {
       this.groundZones.push({
         x: target.x, y: target.y, radius: Math.max(76, c.aoe || 72), dmg: Math.round(dmgVal * 0.4), tickTimer: 0.15, life: 4.5, maxLife: 4.5, physKind: "caramel", color: "#f5b841"
       });
+    } else if (c.evolvedRecipeId === "recipe_typhoon_king") {
+      // v5.4 Tier 3 Royal: Typhoon Elemental King (giant steam-frost vortex + 4-hop chain thunder)
+      this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 138, color: "#8ce0ff", life: 0.44, maxLife: 0.44 });
+      if (this.physics) this.physics.applyRadialImpulse(this.enemies, target.x, target.y, 145, 290);
+      for (const e of [...this.enemies]) {
+        if (Math.hypot(e.x - target.x, e.y - target.y) <= 140) {
+          e.slowTimer = 3.0; e.slowFactor = 0.55;
+          this.damageEnemy(e, Math.round(dmgVal * 0.85), false, "#d4f5ff", true);
+        }
+      }
+      const chainTargets = [target];
+      let cur = target;
+      for (let j = 0; j < 4; j++) {
+        let best = null, bestD = 220;
+        for (const cand of this.enemies) {
+          if (chainTargets.includes(cand)) continue;
+          const d = Math.hypot(cand.x - cur.x, cand.y - cur.y);
+          if (d < bestD) { bestD = d; best = cand; }
+        }
+        if (best) { chainTargets.push(best); cur = best; }
+      }
+      let lx = sx, ly = sy;
+      for (const t of chainTargets) {
+        this.damageEnemy(t, Math.round(dmgVal * 0.62), false, "#ffe869");
+        this.effects.push({ type: "lightning", x1: lx, y1: ly, x2: t.x, y2: t.y, color: "#ffe869", life: 0.22, maxLife: 0.22 });
+        lx = t.x; ly = t.y;
+      }
+    } else if (c.evolvedRecipeId === "recipe_forge_titan") {
+      // v5.4 Tier 3 Royal: Forge Titan (twin giant flame waves + earthshattering magma slam)
+      const baseAng = Math.atan2(target.y - sy, target.x - sx);
+      for (const off of [-0.2, 0.2]) {
+        const ang = baseAng + off;
+        this.projectiles.push({
+          sourceUid: item.uid, sourceItem: item,
+          x: sx, y: sy, vx: Math.cos(ang) * 340, vy: Math.sin(ang) * 340,
+          dmg: Math.round(dmgVal * 0.85), crit: c.crit + 0.1, aoe: 58, slow: 0,
+          pierceLeft: 3, bouncesLeft: 0, homing: false, knockback: 360,
+          color: "#d93b1c", accent: "#ffd166", radius: 13.5, life: 1.5, hitSet: new Set()
+        });
+      }
+      this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 118, color: "#ff6a2e", life: 0.38, maxLife: 0.38 });
+      if (this.physics) this.physics.applyRadialImpulse(this.enemies, target.x, target.y, 128, 380);
+    } else if (c.evolvedRecipeId === "recipe_abundance_queen") {
+      // v5.4 Tier 3 Royal: Golden Abundance Queen (massive healing sanctuary + radial shockwave)
+      this.healHero(Math.max(16, Math.round(dmgVal * 0.45)));
+      this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 128, color: "#f2c94c", life: 0.42, maxLife: 0.42 });
+      this.groundZones.push({
+        x: target.x, y: target.y, radius: Math.max(96, (c.aoe || 72) * 1.2), dmg: Math.round(dmgVal * 0.55), tickTimer: 0.14, life: 5.0, maxLife: 5.0, physKind: "caramel", color: "#f2b830"
+      });
+    } else if (c.evolvedRecipeId === "recipe_void_prism") {
+      // v5.4 Tier 3 Royal: Void Prism Overlord (acid vortex + 6 bouncing prism orbs)
+      this.groundZones.push({
+        x: target.x, y: target.y, radius: Math.max(82, c.aoe || 76), dmg: Math.round(dmgVal * 0.6), tickTimer: 0.14, life: 4.5, maxLife: 4.5, physKind: "vortex", color: "#6b47c9"
+      });
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI * 2 * i) / 6 + this.time;
+        this.projectiles.push({
+          sourceUid: item.uid, sourceItem: item,
+          x: sx, y: sy, vx: Math.cos(ang) * 295, vy: Math.sin(ang) * 295,
+          dmg: Math.round(dmgVal * 0.52), crit: c.crit, aoe: 24, slow: 0,
+          pierceLeft: 0, bouncesLeft: 4, homing: false,
+          color: "#a874f2", accent: "#f3d9ff", radius: 9, life: 2.4, hitSet: new Set()
+        });
+      }
+    } else if (c.evolvedRecipeId === "recipe_perpetual_pinball") {
+      // v5.4 Tier 3 Royal: Perpetual Pinball Automaton (3 high-speed bouncing thunder orbs + chain)
+      const baseAng = Math.atan2(target.y - sy, target.x - sx);
+      for (const off of [-0.26, 0, 0.26]) {
+        const ang = baseAng + off;
+        this.projectiles.push({
+          sourceUid: item.uid, sourceItem: item,
+          x: sx, y: sy, vx: Math.cos(ang) * 355, vy: Math.sin(ang) * 355,
+          dmg: Math.round(dmgVal * 0.68), crit: c.crit, aoe: 26, slow: 0,
+          pierceLeft: 0, bouncesLeft: 6, homing: false, knockback: 185,
+          color: "#f5a623", accent: "#78ffe0", radius: 9.5, life: 3.0, hitSet: new Set()
+        });
+      }
     }
 
     // Idea B: Watercolor Color-Bleed Adjacency Reactions (Dedicated Battlefield VFX + Micro-SFX)
@@ -870,11 +947,12 @@ class BattleEngine {
       }
     }
 
-    // High-Pressure Pop & Deflate (200% Giant Burst -> 2.0s flat nap on board!)
+    // High-Pressure Pop & Deflate (200% Giant Burst -> shorter nap for higher tiers!)
     if (isPressureBurst) {
       this.screenShake = 6;
       if (window.PhaserFX) window.PhaserFX.emitMegaBurst(sx, sy, item.def.color);
-      if (this.board.triggerDeflate) this.board.triggerDeflate(item, 2.0);
+      const tierCfg = (GAME_DATA.TIER_CONFIG && GAME_DATA.TIER_CONFIG[item.tier || 1]) || { deflateDur: 2.0 };
+      if (this.board.triggerDeflate) this.board.triggerDeflate(item, tierCfg.deflateDur || 2.0);
       this.effects.push({ type: "ring", x: sx, y: sy, radius: 118, color: item.def.color, life: 0.42, maxLife: 0.42 });
       this.effects.push({ type: "ring", x: sx, y: sy, radius: 74, color: "#fff3c4", life: 0.3, maxLife: 0.3 });
       if (canSpawnFx) {
@@ -1541,7 +1619,7 @@ class BattleEngine {
           if (e.poisonStacks[ps].life <= 0) e.poisonStacks.splice(ps, 1);
         }
       }
-      // PoE2 Ailment DoT Tick (every 0.5s)
+      // Ailment DoT Tick (every 0.5s)
       e.ailmentTick = (e.ailmentTick ?? 0.5) - dt;
       if (e.ailmentTick <= 0) {
         e.ailmentTick = 0.5;
@@ -1869,7 +1947,7 @@ class BattleEngine {
     const dmg = Math.round(p.dmg * (isCrit ? 1.65 : 1));
     this.damageEnemy(enemy, dmg, isCrit, p.accent);
     SFX.playHit();
-    // PoE2 Fork Support Gem: split into 2 angled child projectiles on first hit!
+    // Fork Support Gem: split into 2 angled child projectiles on first hit!
     if ((p.forkLeft || 0) > 0 && this.projectiles.length < 90) {
       p.forkLeft--;
       const baseAng = Math.atan2(p.vy, p.vx);
@@ -1933,7 +2011,7 @@ class BattleEngine {
     if (!isDot && caster && caster.def?.element) {
       this.applyAilment(enemy, caster.def.element, rawDmg, false);
     }
-    // PoE2 Execute Support Gem: +65% dmg below 35% HP, instant cull non-Boss <= 12% HP!
+    // Execute Support Gem: +65% dmg below 35% HP, instant cull non-Boss <= 12% HP!
     let executed = false;
     if (casterMorphs.includes("execute") && enemy.hp > 0) {
       const hpRatio = enemy.hp / (enemy.maxHp || 1);
@@ -1950,7 +2028,7 @@ class BattleEngine {
         this.runStats.totalDmgByUid.set(this._activeCastUid, (this.runStats.totalDmgByUid.get(this._activeCastUid) || 0) + dmg);
       }
     }
-    // PoE2 Life Leech Support Gem (throttled 1.2s per slime)
+    // Life Leech Support Gem (throttled 1.2s per slime)
     if (caster && casterMorphs.includes("leech") && (!caster.lastLeechAt || this.time - caster.lastLeechAt >= 1.2)) {
       caster.lastLeechAt = this.time;
       this.healHero(Math.max(2, Math.round(dmg * 0.08)));
@@ -2454,6 +2532,15 @@ class BattleEngine {
     ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-2.5, 0, 1.8, 0, Math.PI * 2); ctx.arc(6.5, 0, 1.8, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
 
+    // v5.4 Tier indicator (★ for Tier 2, 👑 for Tier 3 Royal) floating above battle slime
+    if ((c.item.tier || 1) >= 2) {
+      ctx.font = c.item.tier >= 3 ? "13px sans-serif" : "11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#ffe46b";
+      ctx.fillText(c.item.tier >= 3 ? "👑" : "★", 0, -25 * sz);
+    }
+
     // Subtle mini HP bar only when injured
     if (this.inBattle && c.hp < c.maxHp) {
       const bw = 26;
@@ -2485,7 +2572,7 @@ class BattleEngine {
     ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-r * 0.14, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.arc(r * 0.32, -r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-r * 0.1, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.arc(r * 0.36, -r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.fill();
     if (1 - e.hp / e.maxHp > 0.45) { ctx.fillStyle = "#8ce0ff"; ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.4 + ((this.time * 14) % 6), 3.2, 0, Math.PI * 2); ctx.fill(); }
-    // Boss Dragon-Scale Shield Aura & Diegetic PoE2 Ailment Visuals (no ugly text buff bars!)
+    // Boss Dragon-Scale Shield Aura & Diegetic Ailment Visuals (no ugly text buff bars!)
     if ((e.shield || 0) > 0) {
       ctx.strokeStyle = "#ffe580"; ctx.lineWidth = 3.2;
       ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.stroke();

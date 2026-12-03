@@ -33,7 +33,7 @@ res://
 │   │   └── BossIntroUI.tscn  # AnimationPlayer 繪本橫幅特寫過場
 │   └── ui/
 │       ├── AltarModal.tscn   # 難度選擇＋進度分層開局祭壇（模式、主角、3 裝備槽＋結晶鍛造、核心）
-│       ├── CodexModal.tscn   # PoE2DB 風格《史萊姆編年史》（4 分頁、搜尋篩選、防雷開關）
+│       ├── CodexModal.tscn   # 遊戲內《史萊姆編年史》（4 分頁、搜尋篩選、防雷開關）
 │       ├── DeckModal.tscn    # 卡池抽包與 Lv.1~5 卡牌強化
 │       ├── TalentTree.tscn   # SVG/Line2D 星象天賦樹
 │       └── TrialEvent.tscn   # 審判祭壇「風險與回報」二選一與波次 3 選 1 寶箱

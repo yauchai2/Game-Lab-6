@@ -227,12 +227,12 @@
     },
     onCancelGravityDrag: (bagBody) => {
       if (typeof gravityBag !== "undefined" && bagBody && bagBody.def) {
-        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null, Boolean(bagBody.isShiny));
+        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null, Boolean(bagBody.isShiny), bagBody.tier || 1);
       }
     },
     onDropToGravityBag: (boardItem) => {
       if (typeof gravityBag !== "undefined" && boardItem && boardItem.def) {
-        gravityBag.spawnBody(boardItem.def, true, null, null, true, boardItem.relCells || null, Boolean(boardItem.isShiny));
+        gravityBag.spawnBody(boardItem.def, true, null, null, true, boardItem.relCells || null, Boolean(boardItem.isShiny), boardItem.tier || 1);
         SFX.playDrop(false, false);
       }
     },
@@ -323,8 +323,8 @@
     rollShapeCells: (def) => board.getRandomShapeVariant(def),
     onHover: (body, cx, cy) => {
       if (!body) { elTooltip.classList.add("hidden"); return; }
-      const previewInst = body.def.isSlime && body.shapeCells
-        ? { def: body.def, shapeInfo: board.classifyShape(body.shapeCells), pressure: 0, swallowed: [], computed: null, isShiny: Boolean(body.isShiny) }
+      const previewInst = (body.def.isSlime || (body.tier || 1) >= 2)
+        ? { def: body.def, shapeInfo: body.shapeCells ? board.classifyShape(body.shapeCells) : null, pressure: 0, swallowed: [], computed: null, isShiny: Boolean(body.isShiny), tier: body.tier || 1 }
         : null;
       showTooltip(body.def, previewInst, cx, cy);
     },
@@ -550,8 +550,11 @@
 
   function showTooltip(def, instance, cx, cy) {
     const chips = [];
+    const tier = instance?.tier || 1;
+    if (tier >= 3) chips.push("👑 3階王族");
+    else if (tier === 2) chips.push("★ 2階");
     if (instance && instance.def.isSlime) {
-      chips.push(`${instance.shapeInfo?.glyph || "◎"} ${instance.shapeInfo?.label || ""}`);
+      if (instance.shapeInfo) chips.push(`${instance.shapeInfo.glyph || "◎"} ${instance.shapeInfo.label || ""}`);
       if (instance.pressure > 0) chips.push(`${instance.pressure >= 75 ? "🔥" : "🫧"} ${instance.pressure}%`);
       if (instance.swallowed?.length) chips.push(`🍽 ${instance.swallowed.length}/${board.getMaxStomach(instance)}`);
     }
@@ -566,7 +569,8 @@
     if (instance?.isShiny) chips.push("✨ 閃光 (+25%傷/+20%血)");
     if (instance?.isFullBelly) chips.push("🍖 飽食巨化 (+20%傷/+45%擊退)");
     const chipHtml = chips.length ? `<div class="tt-chips">${chips.map(x => `<span>${x}</span>`).join("")}</div>` : "";
-    const displayTitle = instance?.evolvedName ? `👑 ${instance.evolvedName}` : `${instance?.isShiny ? "✨ " : ""}${def.name}${instance?.isHybrid ? " ✨" : ""}`;
+    const tierPrefix = tier >= 3 ? "👑 " : tier === 2 ? "★ " : "";
+    const displayTitle = instance?.evolvedName ? `${tierPrefix}${instance.evolvedName}` : `${tierPrefix}${instance?.isShiny ? "✨ " : ""}${def.name}${instance?.isHybrid ? " ✨" : ""}`;
     elTooltip.innerHTML = `<h4>${displayTitle}</h4>${chipHtml}<div class="tt-desc">${def.desc}</div>`;
     elTooltip.classList.remove("hidden");
     elTooltip.style.left = `${Math.min(window.innerWidth - 265, cx + 14)}px`;
@@ -671,8 +675,10 @@
     // Compact Tap Mini-Sheet for Mobile / Touch Viewports (replaces hover tooltip!)
     if (elMiniSheet && window.innerWidth <= 768) {
       const c = item.computed;
-      elMiniName.textContent = item.evolvedName ? `${item.evolvedIcon || "👑"} ${item.evolvedName}` : item.def.name;
+      const tierPrefix = (item.tier || 1) >= 3 ? "👑 " : (item.tier || 1) === 2 ? "★ " : "";
+      elMiniName.textContent = item.evolvedName ? `${tierPrefix}${item.evolvedIcon || ""} ${item.evolvedName}` : `${tierPrefix}${item.def.name}`;
       const chips = [];
+      if ((item.tier || 1) >= 2) chips.push(item.tier >= 3 ? "👑3階" : "★2階");
       if (c && item.def.isSlime) {
         chips.push(`${c.shapeGlyph || "●"} ${c.shapeLabel || ""}`);
         if (item.def.category === "active") chips.push(`⚔ ${c.finalDamage}`);
@@ -1009,9 +1015,10 @@
     const avail = stats.availableRecipes || [];
     if (!battle.inBattle && avail.length > 0 && elSynthBar) {
       const pair = avail[0];
+      const isRoyal = pair.recipe?.method === "royal_fuse";
       elSynthText.textContent = `${pair.recipe.icon} ${pair.recipe.name}`;
-      btnSynthesize.disabled = state.gold < 4;
-      btnSynthesize.textContent = "合成 (4💰) ✨";
+      btnSynthesize.disabled = !isRoyal && state.gold < 4;
+      btnSynthesize.textContent = isRoyal ? "👑 免費王族合成 ✨" : "合成 (4💰) ✨";
       elSynthBar.classList.remove("hidden");
     } else if (elSynthBar) {
       elSynthBar.classList.add("hidden");
@@ -1415,8 +1422,10 @@
     btnSynthesize.addEventListener("click", () => {
       if (battle.inBattle) return;
       const avail = board.availableRecipes || [];
-      if (avail.length === 0 || state.gold < 4) { SFX.playShiver(); return; }
-      state.gold -= 4;
+      if (avail.length === 0) { SFX.playShiver(); return; }
+      const isRoyal = avail[0].recipe?.method === "royal_fuse";
+      if (!isRoyal && state.gold < 4) { SFX.playShiver(); return; }
+      if (!isRoyal) state.gold -= 4;
       board.synthesizePair(avail[0]);
       refreshUI();
     });

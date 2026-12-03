@@ -33,6 +33,8 @@
    - Whenever mechanics, items, recipes, or waves change, update `GAME_DATA.MECHANICS_GUIDE` in `js/data.js` (which drives `📖` Codex) and `README.md`.
 5. **Do NOT Re-Introduce Deprecated v3.x Patterns**:
    - Do **not** add back directional recoil arrows (`recoilIdx`), shape-to-homing/overload lookup tables, or live-play text bars (`#inspector-bar`, `#synergy-summary`, `#tutorial-bubble`).
+6. **Zero Reference Game Names**:
+   - Never mention any external reference game names (e.g., PoE2, PoE2DB, Path of Exile, etc.) anywhere in the game UI, item descriptions, codex, tooltips, or source code.
 
 ## 3. Codebase Architecture & Module Contracts
 
@@ -44,7 +46,7 @@
 | `js/data.js` | Pure data registry: `DIFFICULTIES`, `MODES`, `HEROES`, `CORES`, `HERO_EQUIPMENT`, `CONTAINERS`, `ITEMS`, `WAVES`, `TRIAL_EVENTS`, `ENEMIES`, `META_UPGRADES`, `RECIPES`, `MECHANICS_GUIDE` | `window.GAME_DATA` |
 | `js/board.js` | 7×6 soft-body backpack solver (Squish-to-Fit), Idea A `classifyShape`, Idea B `colorBleedSeams`, Idea C omnidirectional `fireRecoil`/`processImpulse`, `triggerDeflate`, swallowing, surgery tools, Canvas 2D rendering | `window.BoardEngine` |
 | `js/battle.js` | 360° auto-battler arena, Hero & Slime Companion AI, independent slime HP/revive, Idea A/B/C & Pop/Deflate combat execution, Defense Base, Time Attack, Twin Dragon Bosses, Rally Flag First-Aid | `window.BattleEngine` |
-| `js/codex.js` | PoE2DB-style `《史萊姆編年史》` 4-tab searchable wiki & recipe book with spoiler toggle | `window.CodexController` |
+| `js/codex.js` | In-game `《史萊姆編年史》` 4-tab searchable wiki & recipe book with spoiler toggle | `window.CodexController` |
 | `js/debug_ai.js` | Autonomous AI Auto-Test bot + stats/log drawer for balance testing | `window.AutoTestBot` |
 | `js/main.js` | Save/load (`slime_grid_proto_v4`), shop gacha + 3-reroll pity, altar/tree/deck/milestone/trial modals, main `requestAnimationFrame` loop | IIFE controller |
 

@@ -7,3 +7,4 @@
 5. **Mandatory Syntax Check**: After editing any file under `js/`, run:
    `for f in js/*.js; do /opt/homebrew/bin/node --check "$f" || exit 1; done`
 6. **Save Compatibility**: Preserve backward compatibility for `localStorage` key `slime_grid_proto_v4`.
+7. **Zero Reference Game Names**: Never include external reference game names anywhere in game UI, descriptions, codex, or code.

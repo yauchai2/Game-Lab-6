@@ -654,7 +654,7 @@ function generateMarkdownReport(records, bugs, elapsedSec) {
     ``,
     `## 6. 機制觸發與效能尖峰`,
     `- 場均撞牆（Wall-Slam）：**${avgWallSlams.toFixed(1)}** 次`,
-    `- 場均 PoE2 異常狀態觸發：**${avgAilments.toFixed(1)}** 次`,
+    `- 場均元素異常狀態觸發：**${avgAilments.toFixed(1)}** 次`,
     `- 場均黃金寶箱怪擊殺：**${avgMimics.toFixed(2)}** 隻`,
     `- 實體尖峰：投射物 **${maxProj}** ｜ 粒子 **${maxPart}** ｜ 同場敵人 **${maxEnem}**`,
     ``,

@@ -1,4 +1,4 @@
-// PoE2DB-Style In-Game Chronicle Wiki & Synthesis Compendium v3.0 (《史萊姆編年史》)
+// In-Game Chronicle Wiki & Synthesis Compendium (《史萊姆編年史》)
 // Dynamically reads GAME_DATA: Items, Morph Gems, Empty-Space, Hero Equipment, Card Pool Levels,
 // 7 Synthesis Recipes, Mechanics Encyclopedia, 4 Progressive Modes & 12 Waves + Monsters!
 
@@ -292,24 +292,40 @@ class CodexController {
         ${recipes.map(r => {
           const isFound = discovered.has(r.id);
           const reveal = isFound || spoilerOn;
-          const ingA = GAME_DATA.ITEMS[r.ingredients[0]];
-          const ingB = GAME_DATA.ITEMS[r.ingredients[1]];
+          const resolveIng = (id) => {
+            if (GAME_DATA.ITEMS[id]) return { type: "item", def: GAME_DATA.ITEMS[id], name: GAME_DATA.ITEMS[id].name };
+            const rec = recipes.find(x => x.id === id);
+            if (rec) return { type: "recipe", rec, name: rec.name };
+            return { type: "raw", name: id };
+          };
+          const ingA = resolveIng(r.ingredients[0]);
+          const ingB = resolveIng(r.ingredients[1]);
+          const renderIngNode = (ing) => {
+            if (ing.type === "item") {
+              const needT2 = r.resultTier === 3 ? " (★2階+)" : "";
+              return `<div class="codex-svg-box small">${this.renderSvg(ing.def)}</div><span>${ing.name}${needT2}</span>`;
+            }
+            if (ing.type === "recipe") {
+              return `<div class="recipe-orb" style="width:36px;height:36px;font-size:16px;background:linear-gradient(135deg, ${ing.rec.color}, ${ing.rec.secondColor})">${ing.rec.icon}</div><span>${ing.name}</span>`;
+            }
+            return `<span>${ing.name}</span>`;
+          };
+          const tierTag = r.resultTier === 3
+            ? `<span class="codex-badge badge-boss">👑 3 階王族</span>`
+            : `<span class="codex-badge badge-core">★ 2 階進化</span>`;
           return `
             <div class="codex-recipe-card${isFound ? " discovered" : reveal ? " spoiled" : " locked"}">
               <div class="recipe-top-bar">
-                <span class="codex-badge ${r.method === "swallow" ? "badge-swallow" : "badge-fuse"}">${r.methodLabel}</span>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  ${tierTag}
+                  <span class="codex-badge ${r.method === "swallow" ? "badge-swallow" : "badge-fuse"}">${r.methodLabel}</span>
+                </div>
                 <span class="recipe-status-tag">${isFound ? "✓ 已發現收錄" : reveal ? "👁 編年史預覽" : "🔒 尚未發現"}</span>
               </div>
               <div class="recipe-formula">
-                <div class="recipe-node">
-                  <div class="codex-svg-box small">${ingA ? this.renderSvg(ingA) : ""}</div>
-                  <span>${ingA ? ingA.name : r.ingredients[0]}</span>
-                </div>
+                <div class="recipe-node">${renderIngNode(ingA)}</div>
                 <div class="recipe-op">+</div>
-                <div class="recipe-node">
-                  <div class="codex-svg-box small">${ingB ? this.renderSvg(ingB) : ""}</div>
-                  <span>${ingB ? ingB.name : r.ingredients[1]}</span>
-                </div>
+                <div class="recipe-node">${renderIngNode(ingB)}</div>
                 <div class="recipe-op">➔</div>
                 <div class="recipe-result">
                   <div class="recipe-orb" style="background:linear-gradient(135deg, ${r.color}, ${r.secondColor})">${reveal ? r.icon : "？"}</div>

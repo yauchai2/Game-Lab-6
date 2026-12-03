@@ -53,21 +53,23 @@ class GravityBagEngine {
         def,
         free: entry.free !== undefined ? Boolean(entry.free) : true,
         shapeCells: entry.shapeCells || null,
-        isShiny: entry.isShiny !== undefined ? entry.isShiny : null
+        isShiny: entry.isShiny !== undefined ? entry.isShiny : null,
+        tier: Math.max(1, Math.min(3, entry.tier || 1))
       });
     });
   }
 
-  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null, isShiny = null) {
+  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null, isShiny = null, tier = 1) {
     // Keep satchel tidy if over capacity by popping oldest non-rare body
     while (this.bodies.length >= this.maxCapacity) {
-      const dropIdx = this.bodies.findIndex(b => b.def.rarity !== "rare" && !b.stashed);
+      const dropIdx = this.bodies.findIndex(b => b.def.rarity !== "rare" && !b.stashed && (b.tier || 1) < 2);
       this.bodies.splice(dropIdx >= 0 ? dropIdx : 0, 1);
     }
     const resolvedCells = shapeCells
       ? shapeCells.map(p => [...p])
       : (def.isSlime && this.callbacks.rollShapeCells ? this.callbacks.rollShapeCells(def) : (def.cells || [[0, 0]]).map(p => [...p]));
     const resolvedShiny = isShiny !== null ? Boolean(isShiny) : (def.isSlime && !stashed && Math.random() < 0.08);
+    const resolvedTier = Math.max(1, Math.min(3, Number(tier) || 1));
     const vol = def.volume || resolvedCells.length || 1;
     const r = def.isSlime ? (vol >= 4 ? 23 : vol === 3 ? 20 : vol === 2 ? 18 : 15) : 16;
     const pad = r + 14;
@@ -79,6 +81,7 @@ class GravityBagEngine {
       def,
       shapeCells: resolvedCells,
       isShiny: resolvedShiny,
+      tier: resolvedTier,
       x,
       y,
       vx: (Math.random() - 0.5) * 95,
@@ -216,7 +219,7 @@ class GravityBagEngine {
       this.pendingDrops[i].delay -= clampedDt;
       if (this.pendingDrops[i].delay <= 0) {
         const drop = this.pendingDrops.splice(i, 1)[0];
-        this.spawnBody(drop.def, drop.free, null, null, false, drop.shapeCells || null, drop.isShiny);
+        this.spawnBody(drop.def, drop.free, null, null, false, drop.shapeCells || null, drop.isShiny, drop.tier || 1);
         if (typeof SFX !== "undefined" && SFX.playPickup) SFX.playPickup();
       }
     }
@@ -532,6 +535,25 @@ class GravityBagEngine {
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText("✨", b.x + b.r * 0.64, b.y + b.r * 0.56);
+        ctx.restore();
+      }
+
+      // v5.4 Tier badge (★2 / 👑3) inside the leather pouch
+      if ((b.tier || 1) >= 2) {
+        ctx.save();
+        const isT3 = b.tier >= 3;
+        ctx.fillStyle = isT3 ? "rgba(122, 62, 6, 0.92)" : "rgba(68, 49, 35, 0.88)";
+        ctx.strokeStyle = isT3 ? "#ffd95a" : "#f5d061";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(b.x - b.r - 3, b.y + b.r * 0.25, 22, 13, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isT3 ? "#ffe680" : "#fff4cc";
+        ctx.font = "800 9px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(isT3 ? "👑3" : "★2", b.x - b.r + 8, b.y + b.r * 0.25 + 6.8);
         ctx.restore();
       }
 

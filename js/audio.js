@@ -310,21 +310,26 @@ class SoundEngine {
     });
   }
 
-  playSynthesize() {
+  playSynthesize(tier = 2) {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+    const notes = tier >= 3
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      : [523.25, 659.25, 783.99, 1046.5];
+    const step = tier >= 3 ? 0.065 : 0.07;
+    notes.forEach((f, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(f, now + idx * 0.07);
-      gain.gain.setValueAtTime(0.1, now + idx * 0.07);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.25);
+      osc.type = tier >= 3 && idx >= 3 ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(f, now + idx * step);
+      gain.gain.setValueAtTime(tier >= 3 ? 0.115 : 0.1, now + idx * step);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * step + (tier >= 3 ? 0.34 : 0.25));
       osc.connect(gain).connect(ctx.destination);
-      osc.start(now + idx * 0.07);
-      osc.stop(now + idx * 0.07 + 0.26);
+      osc.start(now + idx * step);
+      osc.stop(now + idx * step + (tier >= 3 ? 0.35 : 0.26));
     });
+    if (tier >= 3) this.vibrate([18, 20, 26]);
   }
 
   playCast(element) {
