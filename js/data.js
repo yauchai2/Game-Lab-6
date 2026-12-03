@@ -777,6 +777,110 @@ window.GAME_DATA = {
       desc: "【PoE2 輔助寶石·可吞噬】施法冷卻大幅縮短 -28%（極速連發）；代價：單次傷害 -15%。"
     },
 
+    // === v4.9 真正的「質變型」輔助寶石（徹底改寫技能形態！） ===
+    gem_boomerang: {
+      id: "gem_boomerang",
+      name: "迴力鏢質變寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "boomerang",
+      volume: 1,
+      element: "wind",
+      rarity: "rare",
+      price: 5,
+      color: "#3ec9a7",
+      accent: "#d1fff3",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·改形態】將技能改寫為「迴旋穿透鏢」：飛出穿透敵群後折返飛回，去程與回程造成雙重傷害並拉回魔物！"
+    },
+    gem_meteor: {
+      id: "gem_meteor",
+      name: "隕石天降質變寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "meteor",
+      volume: 1,
+      element: "fire",
+      rarity: "rare",
+      price: 6,
+      color: "#ff5733",
+      accent: "#ffe0a3",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·改形態】放棄平射彈道，改為在敵群上空召喚延遲落下的「巨型元素隕石」：轟然砸落大範圍爆破＋強力物理擊飛！"
+    },
+    gem_turret: {
+      id: "gem_turret",
+      name: "果凍砲台質變寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "turret",
+      volume: 1,
+      element: "rock",
+      rarity: "rare",
+      price: 6,
+      color: "#e6a832",
+      accent: "#fff3c4",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·改形態】施法改為在戰場部署「自動元素果凍砲台」（持續 6.5 秒、上限 3 座），獨立連射自動索敵！"
+    },
+    gem_trap_mine: {
+      id: "gem_trap_mine",
+      name: "連環地雷質變寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "mine",
+      volume: 1,
+      element: "fire",
+      rarity: "common",
+      price: 5,
+      color: "#d97736",
+      accent: "#ffe4b5",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·改形態】改為向戰場拋灑 3 顆「元素感應地雷」，魔物靠近即引爆範圍衝擊波並將敵人炸飛！"
+    },
+    gem_spiral: {
+      id: "gem_spiral",
+      name: "螺旋風暴質變寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "spiral",
+      volume: 1,
+      element: "arcane",
+      rarity: "rare",
+      price: 5,
+      color: "#a864f5",
+      accent: "#edd6ff",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·改形態】改為釋放 6 發「螺旋弧線彈幕」，彈道以漩渦軌跡向外旋轉擴張橫掃整個戰場！"
+    },
+    gem_beam_prism: {
+      id: "gem_beam_prism",
+      name: "雷射轉化質變寶石",
+      category: "support",
+      isHard: true,
+      swallowable: true,
+      isMorphGem: true,
+      morphType: "beam_conv",
+      volume: 1,
+      element: "volt",
+      rarity: "rare",
+      price: 6,
+      color: "#4fd8ff",
+      accent: "#e0f9ff",
+      cells: [[0, 0]],
+      desc: "【質變輔助寶石·改形態】不論史萊姆原本體型與形狀，強制將技能質變為「高壓穿透掃射光柱」（可與分裂／迴響疊加）！"
+    },
+
     // === 硬質可吞噬裝備 & 留白空格流 ===
     item_wind_chime: {
       id: "item_wind_chime",
@@ -1281,13 +1385,13 @@ window.GAME_DATA = {
     {
       id: "mech_poe2_gems",
       icon: "💎",
-      title: "PoE2 風格輔助寶石系統（14 顆自由插槽）",
-      tag: "構築核心",
-      summary: "所有輔助寶石皆可貼鄰擺放或直接「拖進史萊姆肚內吞噬（零佔格插槽）」，大幅改寫技能形態並附帶經典風險取捨！",
+      title: "PoE2 風格質變＆輔助寶石系統（20 顆自由插槽）",
+      tag: "形態質變",
+      summary: "所有寶石皆可貼鄰擺放或直接「拖進史萊姆肚內吞噬（零佔格插槽）」！其中 10 顆「質變型寶石」將直接重寫技能形態！",
       details: [
-        "彈幕改寫：💎 分裂（+2 彈）、🔱 分岔（命中裂成左右 2 彈）、⛓️ 連鎖（彈跳 +2 / 閃電 +2）、🟡 彈射（+4 彈跳）、🧭 追蹤導引、✴️ 十二向新星、🌀 護體星環。",
-        "施法與範圍：🔁 施法迴響（0.24s 後重放一次）、⚡ 狂熱速射（冷卻 -28%）、🎯 集中效應（範圍 -35% / 傷害 +45%）、🌐 範圍擴大（範圍 +55%）。",
-        "物理與終結：🥊 猛擊擊退（擊退衝量 ×2.2 專打撞牆）、💀 處決收割（≤35% 血 +65% 傷、≤12% 血直接斬殺）、🩸 生命虹吸（8% 傷害轉為治療）。"
+        "【核心形態質變（改寫攻擊形式）】：🪃 迴力鏢（穿透折返雙重打擊）、☄️ 隕石天降（天降巨型爆破＋擊飛）、🗼 果凍砲台（部署自動索敵圖騰）、💣 連環地雷（拋灑感應炸彈）、🌪️ 螺旋風暴（6 發漩渦彈幕）、🔦 雷射轉化（強制轉為穿透掃射光柱）、🌀 護體星環、✴️ 十二向新星。",
+        "【彈幕與施法輔助】：💎 分裂（+2 彈）、🔱 分岔（命中裂 2 彈）、⛓️ 連鎖、🟡 彈射（+4）、🧭 追蹤導引、🔁 施法迴響（重放一次）、⚡ 狂熱速射。",
+        "【範圍與物理終結】：🎯 集中效應、🌐 範圍擴大、🥊 猛擊擊退（衝量 ×2.2）、💀 處決收割（≤12% 斬殺）、🩸 生命虹吸。"
       ]
     },
     {

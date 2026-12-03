@@ -249,7 +249,7 @@
         } else {
           const def = dragging.item.def;
           const elIcon = { fire: "🔥", frost: "❄️", volt: "⚡", leaf: "🌿", arcane: "🔮", wind: "💨", rock: "🪨" }[def.element];
-          const itemIcon = { item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️", gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡", gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐", gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡", relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊" }[def.id];
+          const itemIcon = { item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️", gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡", gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐", gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡", gem_boomerang: "🪃", gem_meteor: "☄️", gem_turret: "🗼", gem_trap_mine: "💣", gem_spiral: "🌪️", gem_beam_prism: "🔦", relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊" }[def.id];
           ghost.style.background = def.color || "#fff4d9";
           ghost.textContent = itemIcon || elIcon || "🫧";
         }
@@ -520,7 +520,8 @@
       const mIcon = {
         split: "💎", orbit: "🌀", nova: "✴️", bounce: "🟡",
         chain: "⛓️", fork: "🔱", echo: "🔁", conc_aoe: "🎯", inc_aoe: "🌐",
-        heavy_kb: "🥊", execute: "💀", leech: "🩸", homing: "🧭", haste: "⚡"
+        heavy_kb: "🥊", execute: "💀", leech: "🩸", homing: "🧭", haste: "⚡",
+        boomerang: "🪃", meteor: "☄️", turret: "🗼", mine: "💣", spiral: "🌪️", beam_conv: "🔦"
       }[def.morphType] || "💎";
       return `<div style="font-size:28px">${mIcon}</div>`;
     }

@@ -59,6 +59,8 @@ class BattleEngine {
     this.draggingBumper = null;
     this.waveDamageByUid = new Map();
     this.pendingEchoes = [];
+    this.meteors = [];
+    this.turrets = [];
     this.spawnQueue = [];
     this.waveTimer = 0;
     this.foodTimers = new Map();
@@ -250,6 +252,8 @@ class BattleEngine {
     this.effects = []; this.floatingNums = []; this.rallyFlag = null;
     this.physicsFields = [];
     this.pendingEchoes = [];
+    this.meteors = [];
+    this.turrets = [];
   }
 
   pickEdgeSpawn(kind, indexHint = 0) {
@@ -507,6 +511,7 @@ class BattleEngine {
     }
     this.updateVortices(dt);
     this.updateBeams(dt);
+    this.updateMeteorsAndTurrets(dt);
     this.updateMinesAndDecoys(dt);
     this.updateFieldDrops(dt);
     this.updateEnemies(dt);
@@ -868,15 +873,108 @@ class BattleEngine {
 
     const shape = c.shapeType;
 
-    // 1. Idea A Stretched (1x3 / 1x4): Piercing Long-Range Jet
-    if (shape === "beam") {
+    // === v4.9 TRUE SKILL-MORPHING GEMS (Rewrite attack form completely!) ===
+
+    // A. Meteor Fall Morph (☄️): Delayed giant sky-fall impact + shockwave + heavy knockback!
+    if (morphs.includes("meteor")) {
+      const mCount = morphs.includes("split") ? 2 : 1;
+      for (let i = 0; i < mCount; i++) {
+        const tx = target.x + (i > 0 ? (Math.random() - 0.5) * 90 : 0);
+        const ty = target.y + (i > 0 ? (Math.random() - 0.5) * 70 : 0);
+        this.meteors.push({
+          sourceUid: item.uid, sourceItem: item,
+          x: tx, y: ty, radius: Math.max(64, (c.aoe || 58) * 1.15),
+          dmg: Math.round(dmgVal * 1.45), crit: c.crit, kb: Math.round(310 * kbMult),
+          color: item.def.color, accent: item.def.accent || "#ffe699",
+          life: 0.55 + i * 0.16, maxLife: 0.55 + i * 0.16
+        });
+      }
+      return;
+    }
+
+    // B. Jelly Turret Morph (🗼): Deploy autonomous elemental totem on the battlefield!
+    if (morphs.includes("turret")) {
+      const b = this.getArenaBounds();
+      const tx = Math.max(b.minX + 26, Math.min(b.maxX - 26, sx + (Math.random() - 0.5) * 64));
+      const ty = Math.max(b.minY + 26, Math.min(b.maxY - 26, sy + (Math.random() - 0.5) * 54));
+      if (this.turrets.length >= 3) this.turrets.shift();
+      this.turrets.push({
+        sourceUid: item.uid, sourceItem: item,
+        x: tx, y: ty, dmg: Math.max(6, Math.round(dmgVal * 0.52)), crit: c.crit,
+        aoe: Math.round((c.aoe || 0) * 0.5), slow: c.slow, bounces: c.bounces,
+        homing: hasHoming, fork: hasFork, kb: Math.round(115 * kbMult),
+        color: item.def.color, accent: item.def.accent || "#ffffff",
+        fireTimer: 0.2, life: 6.5, maxLife: 6.5, squish: 1.0
+      });
+      this.effects.push({ type: "ring", x: tx, y: ty, radius: 34, color: item.def.color, life: 0.3, maxLife: 0.3 });
+      return;
+    }
+
+    // C. Boomerang Morph (🪃): Piercing outbound + returning crescent boomerang!
+    if (morphs.includes("boomerang")) {
+      const bCount = morphs.includes("split") ? 3 : 1;
+      const baseAng = Math.atan2(target.y - sy, target.x - sx);
+      for (let i = 0; i < bCount; i++) {
+        const ang = baseAng + (i - (bCount - 1) / 2) * 0.34;
+        this.projectiles.push({
+          sourceUid: item.uid, sourceItem: item,
+          x: sx, y: sy, vx: Math.cos(ang) * 320, vy: Math.sin(ang) * 320,
+          dmg: Math.round(dmgVal * 0.85), crit: c.crit, aoe: 0, slow: c.slow,
+          pierceLeft: 99, bouncesLeft: 0, homing: false, forkLeft: 0,
+          isBoomerang: true, age: 0, returnTime: 0.44, turned: false, ownerComp: comp || null,
+          knockback: Math.round(145 * kbMult),
+          color: item.def.color, accent: item.def.accent, radius: 11, life: 2.2, hitSet: new Set()
+        });
+      }
+      return;
+    }
+
+    // D. Blast Mine Morph (💣): Scatter 3 elemental proximity mines around the arena!
+    if (morphs.includes("mine")) {
+      const mCount = morphs.includes("split") ? 5 : 3;
+      const b = this.getArenaBounds();
+      for (let i = 0; i < mCount; i++) {
+        const ang = (Math.PI * 2 * i) / mCount + Math.random() * 0.4;
+        const dist = 34 + Math.random() * 58;
+        const mx = Math.max(b.minX + 18, Math.min(b.maxX - 18, (sx + target.x) * 0.5 + Math.cos(ang) * dist));
+        const my = Math.max(b.minY + 18, Math.min(b.maxY - 18, (sy + target.y) * 0.5 + Math.sin(ang) * dist));
+        if (this.mines.length < 14) {
+          this.mines.push({
+            x: mx, y: my, dmg: Math.round(dmgVal * 0.82), radius: Math.max(58, (c.aoe || 54)),
+            kb: Math.round(250 * kbMult), color: item.def.color, accent: item.def.accent, life: 10.0
+          });
+        }
+      }
+      return;
+    }
+
+    // E. Spiral Vortex Morph (🌪️): 6 sweeping spiral-curve galaxy projectiles!
+    if (morphs.includes("spiral")) {
+      const sCount = morphs.includes("split") ? 8 : 6;
+      const baseAng = this.time * 2.5;
+      for (let i = 0; i < sCount; i++) {
+        const ang = baseAng + (Math.PI * 2 * i) / sCount;
+        this.projectiles.push({
+          sourceUid: item.uid, sourceItem: item,
+          x: sx, y: sy, vx: Math.cos(ang) * 230, vy: Math.sin(ang) * 230,
+          dmg: Math.round(dmgVal * 0.62), crit: c.crit, aoe: 22, slow: c.slow,
+          pierceLeft: 2, bouncesLeft: c.bounces, homing: false, forkLeft: hasFork ? 1 : 0,
+          spiralRate: 2.6, knockback: Math.round(130 * kbMult),
+          color: item.def.color, accent: item.def.accent, radius: 8.5, life: 2.1, hitSet: new Set()
+        });
+      }
+      return;
+    }
+
+    // 1. Idea A Stretched (1x3 / 1x4) OR Beam Conversion Morph (🔦): Piercing Long-Range Jet
+    if (shape === "beam" || morphs.includes("beam_conv")) {
       const baseAng = Math.atan2(target.y - sy, target.x - sx);
       const offsets = morphs.includes("split") ? [-0.18, 0.18] : [0];
       for (const off of offsets) {
         this.beams.push({
           casterUid: comp ? comp.uid : -1,
           sx, sy, angle: baseAng + off, sweepRate: 0.26,
-          length: 300, width: 18,
+          length: 300, width: 18, kb: Math.round(145 * kbMult),
           color: item.def.color, accent: item.def.accent,
           dmg: Math.round(dmgVal * 0.65), crit: c.crit,
           tickTimer: 0.04, life: 0.85, maxLife: 0.85
@@ -1225,14 +1323,65 @@ class BattleEngine {
     }
   }
 
+  updateMeteorsAndTurrets(dt) {
+    // 1. Meteor Fall impacts
+    for (let i = this.meteors.length - 1; i >= 0; i--) {
+      const m = this.meteors[i];
+      m.life -= dt;
+      if (m.life <= 0) {
+        this._activeCastUid = m.sourceUid ?? null;
+        this._activeCastItem = m.sourceItem ?? null;
+        this.screenShake = Math.max(this.screenShake, 5);
+        this.effects.push({ type: "ring", x: m.x, y: m.y, radius: m.radius, color: m.color, life: 0.36, maxLife: 0.36 });
+        this.effects.push({ type: "ring", x: m.x, y: m.y, radius: m.radius * 0.55, color: m.accent, life: 0.26, maxLife: 0.26 });
+        if (this.physics) this.physics.applyRadialImpulse(this.enemies, m.x, m.y, m.radius + 18, m.kb || 300);
+        for (const e of [...this.enemies]) {
+          if (Math.hypot(e.x - m.x, e.y - m.y) <= m.radius + e.def.radius) {
+            const isCrit = Math.random() < m.crit;
+            this.damageEnemy(e, Math.round(m.dmg * (isCrit ? 1.6 : 1)), isCrit, m.accent, true);
+          }
+        }
+        SFX.playCast("fire");
+        SFX.playClang();
+        this.meteors.splice(i, 1);
+      }
+    }
+
+    // 2. Autonomous Jelly Turrets
+    for (let i = this.turrets.length - 1; i >= 0; i--) {
+      const t = this.turrets[i];
+      t.life -= dt;
+      if (t.squish > 0) t.squish = Math.max(0, t.squish - dt * 5);
+      t.fireTimer -= dt;
+      if (t.fireTimer <= 0 && this.enemies.length > 0) {
+        t.fireTimer = 0.78;
+        const target = this.findNearestEnemy(t.x, t.y);
+        if (target) {
+          t.squish = 0.85;
+          const ang = Math.atan2(target.y - t.y, target.x - t.x);
+          this.projectiles.push({
+            sourceUid: t.sourceUid, sourceItem: t.sourceItem,
+            x: t.x, y: t.y - 6, vx: Math.cos(ang) * 300, vy: Math.sin(ang) * 300,
+            dmg: t.dmg, crit: t.crit, aoe: t.aoe, slow: t.slow,
+            pierceLeft: 0, bouncesLeft: t.bounces, homing: t.homing, forkLeft: t.fork ? 1 : 0,
+            knockback: t.kb, color: t.color, accent: t.accent, radius: 7.5, life: 1.7, hitSet: new Set()
+          });
+        }
+      }
+      if (t.life <= 0) this.turrets.splice(i, 1);
+    }
+  }
+
   updateMinesAndDecoys(dt) {
     for (let i = this.mines.length - 1; i >= 0; i--) {
       const mn = this.mines[i];
       mn.life -= dt;
-      if (this.enemies.some(e => Math.hypot(e.x - mn.x, e.y - mn.y) <= e.def.radius + 20)) {
-        this.effects.push({ type: "ring", x: mn.x, y: mn.y, radius: 55, color: "#f5b841", life: 0.28, maxLife: 0.28 });
+      const rad = mn.radius || 55;
+      if (this.enemies.some(e => Math.hypot(e.x - mn.x, e.y - mn.y) <= e.def.radius + 22)) {
+        this.effects.push({ type: "ring", x: mn.x, y: mn.y, radius: rad, color: mn.color || "#f5b841", life: 0.28, maxLife: 0.28 });
+        if (this.physics) this.physics.applyRadialImpulse(this.enemies, mn.x, mn.y, rad + 12, mn.kb || 210);
         for (const e of [...this.enemies]) {
-          if (Math.hypot(e.x - mn.x, e.y - mn.y) <= 55 + e.def.radius) this.damageEnemy(e, mn.dmg, false, "#ffe680");
+          if (Math.hypot(e.x - mn.x, e.y - mn.y) <= rad + e.def.radius) this.damageEnemy(e, mn.dmg, false, mn.accent || "#ffe680", true);
         }
         SFX.playCast("fire");
         this.mines.splice(i, 1);
@@ -1398,6 +1547,31 @@ class BattleEngine {
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      // Spiral curve trajectory
+      if (p.spiralRate) {
+        const ang = Math.atan2(p.vy, p.vx) + p.spiralRate * dt;
+        const spd = Math.hypot(p.vx, p.vy) || 220;
+        p.vx = Math.cos(ang) * spd;
+        p.vy = Math.sin(ang) * spd;
+      }
+      // Boomerang outbound -> turnaround -> return to caster!
+      if (p.isBoomerang) {
+        p.age = (p.age || 0) + dt;
+        if (p.age >= (p.returnTime || 0.44)) {
+          if (!p.turned) {
+            p.turned = true;
+            p.hitSet.clear(); // Allow hitting enemies again on return!
+          }
+          const ox = (p.ownerComp && !p.ownerComp.dead) ? p.ownerComp.x : this.hero.x;
+          const oy = (p.ownerComp && !p.ownerComp.dead) ? p.ownerComp.y : this.hero.y;
+          const dx = ox - p.x, dy = oy - p.y, d = Math.hypot(dx, dy) || 1;
+          if (d < 22) { this.projectiles.splice(i, 1); continue; }
+          p.vx += (dx / d) * 980 * dt;
+          p.vy += (dy / d) * 980 * dt;
+          const spd = Math.hypot(p.vx, p.vy);
+          if (spd > 360) { p.vx = (p.vx / spd) * 360; p.vy = (p.vy / spd) * 360; }
+        }
+      }
       if (p.homing && this.enemies.length > 0) {
         const nearest = this.findNearestEnemy(p.x, p.y);
         if (nearest) {
@@ -1916,9 +2090,52 @@ class BattleEngine {
       ctx.fillText(`${boss.def.name} ${Math.max(0, Math.ceil(boss.hp))} / ${boss.maxHp}`, w / 2, by + 10.5);
     });
 
+    // Render Meteor Fall telegraph rings & sky-fall streaks
+    for (const m of this.meteors) {
+      const prog = 1 - Math.max(0, m.life / (m.maxLife || 0.55));
+      ctx.save();
+      ctx.strokeStyle = m.color; ctx.globalAlpha = 0.45 + prog * 0.45; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = m.color; ctx.globalAlpha = 0.14 + prog * 0.22;
+      ctx.beginPath(); ctx.arc(m.x, m.y, m.radius * prog, 0, Math.PI * 2); ctx.fill();
+      // Falling meteor orb descending from sky
+      const my = m.y - (1 - prog) * 190;
+      const mx = m.x + (1 - prog) * 45;
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = m.color; ctx.beginPath(); ctx.arc(mx, my, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = m.accent; ctx.beginPath(); ctx.arc(mx - 2, my - 2, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // Render Autonomous Jelly Turrets
+    for (const t of this.turrets) {
+      const sq = t.squish || 0;
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      ctx.scale(1 + sq * 0.2, 1 - sq * 0.18);
+      ctx.fillStyle = "#8a603c"; ctx.strokeStyle = "#443123"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 8, 13, 6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = t.color;
+      ctx.beginPath(); ctx.arc(0, -2, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = t.accent;
+      ctx.beginPath(); ctx.arc(-3, -5, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
     for (const p of this.projectiles) {
-      ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = p.accent || "#ffffff"; ctx.beginPath(); ctx.arc(p.x - 2, p.y - 2, p.radius * 0.45, 0, Math.PI * 2); ctx.fill();
+      if (p.isBoomerang) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(this.time * 16);
+        ctx.strokeStyle = p.color; ctx.lineWidth = 5; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.arc(0, 0, p.radius, -1.1, 1.1); ctx.stroke();
+        ctx.strokeStyle = p.accent || "#ffffff"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, p.radius - 1, -0.8, 0.8); ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = p.accent || "#ffffff"; ctx.beginPath(); ctx.arc(p.x - 2, p.y - 2, p.radius * 0.45, 0, Math.PI * 2); ctx.fill();
+      }
     }
     for (const p of this.enemyProjectiles) {
       ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill();
