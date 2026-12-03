@@ -636,8 +636,8 @@ body.portrait-storybook {
 .sb-battle-tactics {
   display: none;
   flex: 0 0 64px;
-  grid-template-columns: 1fr 1fr 104px;
-  gap: 6px;
+  grid-template-columns: 1fr 116px;
+  gap: 8px;
   align-items: stretch;
 }
 
@@ -649,17 +649,26 @@ body.portrait-storybook {
   background: var(--cream);
   border: 2.5px solid #e3d1ae;
   border-radius: 14px;
-  padding: 4px 8px;
+  padding: 6px 12px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   box-shadow: 0 3px 0 rgba(78, 53, 37, 0.22);
   min-width: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.sb-tactic-card.active {
+  background: #fff3c7;
+  border-color: #d99b26;
+  box-shadow: 0 3px 0 #c78b18;
 }
 .sb-tactic-icon { font-size: 20px; flex-shrink: 0; }
-.sb-tactic-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
-.sb-tactic-text strong { font-size: 11.5px; font-weight: 900; color: #543519; white-space: nowrap; }
-.sb-tactic-text small { font-size: 9.5px; font-weight: 700; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-tactic-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.sb-tactic-text strong { font-size: 12.5px; font-weight: 900; color: #543519; white-space: nowrap; }
+.sb-tactic-text small { font-size: 10.5px; font-weight: 700; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .sb-speed-cta {
   width: 100%;
@@ -1277,8 +1286,8 @@ body.in-camp .camp-dockable .camp-hide-close {
   .sb-sq-btn { height: 54px; }
   .sb-place-cta { font-size: 18px; }
   .sb-battle-tactics {
-    flex: 0 0 82px;
-    grid-template-columns: 1fr 1fr 148px;
+    flex: 0 0 76px;
+    grid-template-columns: 1fr 156px;
     gap: 10px;
   }
   .sb-speed-cta { font-size: 15px; }
