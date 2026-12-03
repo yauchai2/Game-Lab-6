@@ -474,6 +474,8 @@ class GravityBagEngine {
         const iconMap = {
           item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️",
           gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡",
+          gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
+          gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡",
           relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊"
         };
         ctx.font = `${Math.round(b.r * 1.15)}px sans-serif`;
