@@ -249,7 +249,7 @@
         } else {
           const def = dragging.item.def;
           const elIcon = { fire: "🔥", frost: "❄️", volt: "⚡", leaf: "🌿", arcane: "🔮", wind: "💨", rock: "🪨" }[def.element];
-          const itemIcon = { item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️", gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡", relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊" }[def.id];
+          const itemIcon = { item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️", gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡", gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐", gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡", relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊" }[def.id];
           ghost.style.background = def.color || "#fff4d9";
           ghost.textContent = itemIcon || elIcon || "🫧";
         }
@@ -517,7 +517,11 @@
   function renderMiniPolyominoSVG(def) {
     if (def.category === "tool") return `<div style="font-size:30px">${def.toolType === "cut" ? "🔪" : "💊"}</div>`;
     if (def.isMorphGem) {
-      const mIcon = { split: "💎", orbit: "🌀", nova: "✴️", bounce: "🟡" }[def.morphType] || "💎";
+      const mIcon = {
+        split: "💎", orbit: "🌀", nova: "✴️", bounce: "🟡",
+        chain: "⛓️", fork: "🔱", echo: "🔁", conc_aoe: "🎯", inc_aoe: "🌐",
+        heavy_kb: "🥊", execute: "💀", leech: "🩸", homing: "🧭", haste: "⚡"
+      }[def.morphType] || "💎";
       return `<div style="font-size:28px">${mIcon}</div>`;
     }
     if (def.isEmptyRelic) return `<div style="font-size:28px">🎐</div>`;

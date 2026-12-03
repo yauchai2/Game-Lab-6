@@ -58,6 +58,7 @@ class BattleEngine {
     this.bumpers = [];
     this.draggingBumper = null;
     this.waveDamageByUid = new Map();
+    this.pendingEchoes = [];
     this.spawnQueue = [];
     this.waveTimer = 0;
     this.foodTimers = new Map();
@@ -248,6 +249,7 @@ class BattleEngine {
     this.mines = []; this.decoys = []; this.fieldDrops = [];
     this.effects = []; this.floatingNums = []; this.rallyFlag = null;
     this.physicsFields = [];
+    this.pendingEchoes = [];
   }
 
   pickEdgeSpawn(kind, indexHint = 0) {
@@ -493,6 +495,16 @@ class BattleEngine {
     }
 
     this.updateGroundZones(dt);
+    // PoE2 Spell Echo delayed repeat casts
+    for (let i = this.pendingEchoes.length - 1; i >= 0; i--) {
+      this.pendingEchoes[i].delay -= dt;
+      if (this.pendingEchoes[i].delay <= 0) {
+        const ec = this.pendingEchoes.splice(i, 1)[0];
+        if (ec.item && !ec.item.isFallen && this.enemies.length > 0) {
+          this.castShapeMorphedSkill(ec.item, true);
+        }
+      }
+    }
     this.updateVortices(dt);
     this.updateBeams(dt);
     this.updateMinesAndDecoys(dt);
@@ -542,8 +554,9 @@ class BattleEngine {
     }
   }
 
-  castShapeMorphedSkill(item) {
+  castShapeMorphedSkill(item, isEcho = false) {
     this._activeCastUid = item.uid;
+    this._activeCastItem = item;
     const c = item.computed;
     const comp = this.companions.find(x => x.uid === item.uid);
     if (comp && comp.dead) return;
@@ -552,8 +565,14 @@ class BattleEngine {
     if (comp) comp.castPop = 1.0;
 
     const evDmgMult = 1 + (this.activeEventMod?.slimeDmgBonus || 0);
-    const dmgVal = Math.round(c.finalDamage * evDmgMult);
+    const dmgVal = Math.max(4, Math.round(c.finalDamage * evDmgMult * (isEcho ? 0.75 : 1.0)));
     const morphs = c.morphs || [];
+    const kbMult = c.kbMult || 1.0;
+    const hasHoming = morphs.includes("homing");
+    const hasFork = morphs.includes("fork");
+    if (!isEcho && morphs.includes("echo") && this.pendingEchoes.length < 10) {
+      this.pendingEchoes.push({ delay: 0.24, item });
+    }
 
     item.castCount = (item.castCount || 0) + 1;
     const isPressureBurst = c.pressure >= 75 && item.castCount % 3 === 0;
@@ -937,11 +956,12 @@ class BattleEngine {
       const blockAoe = shape === "block" ? Math.max(c.aoe || 0, 56) : ((item.defId === "slime_fire_4" || item.defId === "slime_cloud_2") ? c.aoe : 0);
       this.projectiles.push({
         sourceUid: item.uid,
+        sourceItem: item,
         x: sx, y: sy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
         dmg: dmgVal, crit: c.crit, aoe: blockAoe, slow: c.slow,
-        pierceLeft: 0, bouncesLeft: c.bounces, homing: false,
-        knockback: shape === "block" ? 250 : (isPinball ? 165 : 70),
-        color: item.def.color, accent: item.def.accent, radius: shape === "block" ? 12 : 9.5, life: isPinball ? 3.2 : 2.1, hitSet: new Set()
+        pierceLeft: 0, bouncesLeft: c.bounces, homing: hasHoming, forkLeft: hasFork ? 1 : 0,
+        knockback: Math.round((shape === "block" ? 250 : (isPinball ? 165 : 70)) * kbMult),
+        color: item.def.color, accent: item.def.accent, radius: shape === "block" ? 12 : 9.5, life: (isPinball ? 3.2 : 2.1) * (hasHoming ? 1.4 : 1.0), hitSet: new Set()
       });
     }
   }
@@ -1532,10 +1552,28 @@ class BattleEngine {
 
   onProjectileHit(p, enemy) {
     this._activeCastUid = p.sourceUid ?? null;
+    this._activeCastItem = p.sourceItem ?? null;
     const isCrit = Math.random() < p.crit;
     const dmg = Math.round(p.dmg * (isCrit ? 1.65 : 1));
     this.damageEnemy(enemy, dmg, isCrit, p.accent);
     SFX.playHit();
+    // PoE2 Fork Support Gem: split into 2 angled child projectiles on first hit!
+    if ((p.forkLeft || 0) > 0 && this.projectiles.length < 90) {
+      p.forkLeft--;
+      const baseAng = Math.atan2(p.vy, p.vx);
+      const spd = Math.hypot(p.vx, p.vy) || 260;
+      for (const off of [-0.61, 0.61]) {
+        const hitSet = new Set([enemy]);
+        this.projectiles.push({
+          sourceUid: p.sourceUid, sourceItem: p.sourceItem,
+          x: enemy.x, y: enemy.y, vx: Math.cos(baseAng + off) * spd, vy: Math.sin(baseAng + off) * spd,
+          dmg: Math.max(4, Math.round(p.dmg * 0.7)), crit: p.crit, aoe: Math.round((p.aoe || 0) * 0.65), slow: p.slow,
+          pierceLeft: 0, bouncesLeft: Math.max(0, (p.bouncesLeft || 0) - 1), homing: p.homing, forkLeft: 0,
+          knockback: Math.round((p.knockback || 0) * 0.7),
+          color: p.color, accent: p.accent, radius: Math.max(6, p.radius * 0.8), life: 1.4, hitSet
+        });
+      }
+    }
     if (this.physics && (p.knockback || 0) > 0) {
       const pSpd = Math.hypot(p.vx, p.vy) || 1;
       this.physics.applyImpulse(enemy, (p.vx / pSpd) * p.knockback, (p.vy / pSpd) * p.knockback);
@@ -1577,9 +1615,26 @@ class BattleEngine {
   damageEnemy(enemy, rawDmg, isCrit, color, isAoeOrWall = false) {
     let mult = enemy.vulnTimer > 0 ? 1.25 : 1;
     if (isAoeOrWall && enemy.affix === "armored") mult *= 0.6;
-    const dmg = Math.max(1, Math.round(rawDmg * mult));
+    const caster = this._activeCastItem;
+    const casterMorphs = caster?.computed?.morphs || [];
+    // PoE2 Execute Support Gem: +65% dmg below 35% HP, instant cull non-Boss <= 12% HP!
+    let executed = false;
+    if (casterMorphs.includes("execute") && enemy.hp > 0) {
+      const hpRatio = enemy.hp / (enemy.maxHp || 1);
+      if (!enemy.def?.isBoss && hpRatio <= 0.12) {
+        executed = true;
+      } else if (hpRatio <= 0.35) {
+        mult *= 1.65;
+      }
+    }
+    const dmg = executed ? enemy.hp + (enemy.shield || 0) : Math.max(1, Math.round(rawDmg * mult));
     if (this._activeCastUid != null) {
       this.waveDamageByUid.set(this._activeCastUid, (this.waveDamageByUid.get(this._activeCastUid) || 0) + dmg);
+    }
+    // PoE2 Life Leech Support Gem (throttled 1.2s per slime)
+    if (caster && casterMorphs.includes("leech") && (!caster.lastLeechAt || this.time - caster.lastLeechAt >= 1.2)) {
+      caster.lastLeechAt = this.time;
+      this.healHero(Math.max(2, Math.round(dmg * 0.08)));
     }
     let rem = dmg;
     if ((enemy.shield || 0) > 0) {
@@ -1588,6 +1643,9 @@ class BattleEngine {
       rem -= abs;
     }
     enemy.hp -= rem; enemy.hitFlash = 1.0; enemy.wobble = 1.0;
+    if (executed) {
+      this.floatingNums.push({ x: enemy.x, y: enemy.y - enemy.def.radius - 16, text: "💀處決!", color: "#ff85a2", scale: 1.15, life: 0.85 });
+    }
     this.floatingNums.push({
       x: enemy.x + (Math.random() - 0.5) * 14, y: enemy.y - enemy.def.radius - 4,
       text: isCrit ? `${dmg}!` : `${dmg}`, color: isCrit ? "#ffe156" : (color || "#ffffff"),

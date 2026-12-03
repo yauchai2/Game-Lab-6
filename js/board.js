@@ -839,8 +839,18 @@ class BoardEngine {
         else if (item.evolvedRecipeId === "recipe_swamp_singularity") { evoDmg = 0.25; evoAoeMult = 1.2; }
         else if (item.evolvedRecipeId === "recipe_storm_cloud") { evoDmg = 0.30; evoChains = 3; }
 
-        const totalMult = 1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus;
-        const cd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.78 : item.volume === 2 ? 0.9 : 1.0);
+        // PoE2 Support Gem Modifiers & Trade-offs
+        let gemDmgMult = 1.0, gemCdMult = 1.0, gemAoeMult = 1.0;
+        if (morphs.has("conc_aoe")) { gemDmgMult *= 1.45; gemAoeMult *= 0.65; }
+        if (morphs.has("inc_aoe")) { gemAoeMult *= 1.55; gemCdMult *= 1.12; }
+        if (morphs.has("chain")) { gemDmgMult *= 0.88; }
+        if (morphs.has("echo")) { gemCdMult *= 1.18; }
+        if (morphs.has("leech")) { gemCdMult *= 1.10; }
+        if (morphs.has("homing")) { gemDmgMult *= 0.90; }
+        if (morphs.has("haste")) { gemCdMult *= 0.72; gemDmgMult *= 0.85; }
+
+        const totalMult = (1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus) * gemDmgMult;
+        const cd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.78 : item.volume === 2 ? 0.9 : 1.0) * gemCdMult;
         const slimeHpMult = 1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + blockHpBonus + cardLvBonus * 0.5;
         const maxHp = Math.round(((item.def.baseHp || 75) * (0.72 + item.volume * 0.14) + (onStamina ? 20 : 0)) * slimeHpMult);
 
@@ -848,14 +858,15 @@ class BoardEngine {
           finalDamage: Math.max(5, Math.round((item.def.damage || 15) * volScale * totalMult)),
           maxHp,
           cardLv,
-          cooldown: Math.max(0.55, cd),
+          cooldown: Math.max(0.45, cd),
           shapeType: item.shapeInfo.type,
           pressure: item.pressure,
           projectiles: (item.def.projectiles || 1) + (morphs.has("split") ? 2 : 0) + bleedProj,
-          aoe: Math.round(((item.def.aoe || 40) + cloudAoeBonus) * (item.shapeInfo.type === "block" ? 1.25 : 0.8 + item.volume * 0.1) * evoAoeMult),
+          aoe: Math.round(((item.def.aoe || 40) + cloudAoeBonus) * (item.shapeInfo.type === "block" ? 1.25 : 0.8 + item.volume * 0.1) * evoAoeMult * gemAoeMult),
           slow: Math.max(evoSlow, bleedSlow, (item.def.slow || 0) + (core?.frostSlowBonus && item.def.element === "frost" ? core.frostSlowBonus : 0)),
-          chains: (item.def.chains || 0) + evoChains + bleedChains,
-          bounces: (item.def.bounces || 0) + (morphs.has("bounce") ? 4 : 0),
+          chains: (item.def.chains || 0) + evoChains + bleedChains + (morphs.has("chain") ? 2 : 0),
+          bounces: (item.def.bounces || 0) + (morphs.has("bounce") ? 4 : 0) + (morphs.has("chain") ? 2 : 0),
+          kbMult: morphs.has("heavy_kb") ? 2.2 : 1.0,
           heal: (item.def.heal || 0) + swHeal + evoHeal + bleedHeal,
           crit: 0.08 + cloverCrit + swCrit,
           hasSword,
@@ -1767,7 +1778,11 @@ class BoardEngine {
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         const iconMap = {
           item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀",
-          gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡"
+          gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡",
+        gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
+        gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡",
+          gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
+          gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡"
         };
         ctx.fillText(iconMap[swId] || "✨", srx, sry);
         ctx.restore();
@@ -1822,6 +1837,8 @@ class BoardEngine {
         item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️",
         item_clover: "🍀", item_shield: "🛡️", item_wind_chime: "🎐",
         gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡",
+        gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
+        gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡",
         tool_knife: "🔪", tool_fuse: "💊"
       };
       ctx.font = `${Math.round(cs * 0.46)}px sans-serif`;
