@@ -250,7 +250,7 @@
         const a = enemies[i];
         if (!a || a.hp <= 0) continue;
         const ra = a.def?.radius || 16;
-        const nearby = this.hash.query(a.x, a.y, ra + 44);
+        const nearby = this.hash.query(a.x, a.y, ra + 68);
         for (let j = 0; j < nearby.length; j++) {
           const b = nearby[j];
           if (!b || b.hp <= 0 || b === a || b._physIdx <= a._physIdx) continue;

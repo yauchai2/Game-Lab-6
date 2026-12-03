@@ -1105,20 +1105,20 @@ window.GAME_DATA = {
     }
   },
 
-  // 12 波次設計（v5.0 資源極度緊縮：過波金幣下調 ~40%，每枚金幣皆須精算！）
+  // 12 波次設計（v7.2 四級體型層次：W1 即見中型頭目、W2 見大型精英、W4 巨型史萊姆大王中繼 Boss！）
   WAVES: [
-    { wave: 1, title: "第 1 波 · 草原初遇", type: "normal", reward: 4, enemies: [{ kind: "goblin", count: 6, interval: 1.3 }] },
-    { wave: 2, title: "第 2 波 · 丘陵巡邏隊", type: "normal", reward: 5, milestone: true, enemies: [{ kind: "goblin", count: 7, interval: 1.1 }, { kind: "bat", count: 5, interval: 1.35 }] },
-    { wave: 3, title: "審判波次 · 疾風突襲", type: "trial", reward: 6, trialEvent: true, enemies: [{ kind: "bat", count: 14, interval: 0.48 }, { kind: "goblin", count: 8, interval: 0.8 }] },
-    { wave: 4, title: "第 4 波 · 鐵甲先鋒", type: "normal", reward: 6, milestone: true, enemies: [{ kind: "knight", count: 7, interval: 1.25 }, { kind: "mage", count: 4, interval: 1.55 }, { kind: "goblin", count: 8, interval: 0.85 }] },
-    { wave: 5, title: "第 5 波 · 幽暗法陣", type: "normal", reward: 7, enemies: [{ kind: "golem", count: 1, interval: 4.0 }, { kind: "mage", count: 8, interval: 1.15 }, { kind: "knight", count: 7, interval: 1.2 }] },
-    { wave: 6, title: "審判波次 · 雙子巨像", type: "trial", reward: 8, milestone: true, trialEvent: true, enemies: [{ kind: "golem", count: 3, interval: 2.8 }, { kind: "mage", count: 8, interval: 0.95 }, { kind: "bat", count: 12, interval: 0.55 }] },
-    { wave: 7, title: "第 7 波 · 龍衛前哨", type: "normal", reward: 8, enemies: [{ kind: "knight", count: 9, interval: 0.95 }, { kind: "mage", count: 8, interval: 0.95 }, { kind: "golem", count: 3, interval: 3.1 }] },
-    { wave: 8, title: "BOSS 戰 · 熔岩魔龍「赤鱗」", type: "boss", reward: 15, trialEvent: true, enemies: [{ kind: "boss_dragon", count: 1, interval: 1.0 }, { kind: "knight", count: 6, interval: 1.6 }, { kind: "mage", count: 6, interval: 1.5 }, { kind: "bat", count: 10, interval: 1.3 }] },
-    { wave: 9, title: "深淵第 9 波 · 寒霜先遣", type: "normal", reward: 10, milestone: true, enemies: [{ kind: "knight", count: 8, interval: 0.95 }, { kind: "mage", count: 8, interval: 1.0 }, { kind: "golem", count: 3, interval: 2.9 }] },
-    { wave: 10, title: "深淵 BOSS · 極寒冰龍「霜牙」", type: "boss", reward: 18, trialEvent: true, enemies: [{ kind: "boss_frost_dragon", count: 1, interval: 1.0 }, { kind: "mage", count: 8, interval: 1.4 }, { kind: "knight", count: 6, interval: 1.6 }] },
-    { wave: 11, title: "深淵第 11 波 · 巨像軍團", type: "trial", reward: 13, milestone: true, enemies: [{ kind: "golem", count: 5, interval: 2.2 }, { kind: "bat", count: 16, interval: 0.45 }, { kind: "mage", count: 8, interval: 1.1 }] },
-    { wave: 12, title: "終極 BOSS · 冰火雙龍審判", type: "boss", reward: 28, trialEvent: true, enemies: [{ kind: "boss_dragon", count: 1, interval: 0.8 }, { kind: "boss_frost_dragon", count: 1, interval: 4.5 }, { kind: "knight", count: 8, interval: 1.5 }] }
+    { wave: 1, title: "第 1 波 · 草原初遇", type: "normal", reward: 4, enemies: [{ kind: "goblin", count: 5, interval: 1.3 }, { kind: "shroom_brute", count: 1, interval: 4.0 }] },
+    { wave: 2, title: "第 2 波 · 丘陵巡邏隊", type: "normal", reward: 5, milestone: true, enemies: [{ kind: "goblin", count: 5, interval: 1.15 }, { kind: "bat", count: 4, interval: 1.35 }, { kind: "shroom_brute", count: 2, interval: 3.0 }, { kind: "elite_slime_guard", count: 1, interval: 5.0 }] },
+    { wave: 3, title: "審判波次 · 疾風突襲", type: "trial", reward: 6, trialEvent: true, enemies: [{ kind: "bat", count: 11, interval: 0.52 }, { kind: "goblin", count: 6, interval: 0.9 }, { kind: "knight", count: 3, interval: 2.2 }, { kind: "elite_slime_guard", count: 1, interval: 5.5 }] },
+    { wave: 4, title: "BOSS 戰 · 史萊姆大王駕臨", type: "boss", reward: 8, milestone: true, enemies: [{ kind: "boss_king_slime", count: 1, interval: 1.0 }, { kind: "shroom_brute", count: 2, interval: 3.5 }, { kind: "goblin", count: 5, interval: 1.4 }, { kind: "mage", count: 2, interval: 2.8 }] },
+    { wave: 5, title: "第 5 波 · 幽暗法陣", type: "normal", reward: 7, enemies: [{ kind: "golem", count: 1, interval: 4.5 }, { kind: "elite_slime_guard", count: 1, interval: 4.0 }, { kind: "mage", count: 6, interval: 1.2 }, { kind: "knight", count: 6, interval: 1.25 }] },
+    { wave: 6, title: "審判波次 · 雙子巨像", type: "trial", reward: 8, milestone: true, trialEvent: true, enemies: [{ kind: "golem", count: 2, interval: 3.4 }, { kind: "elite_slime_guard", count: 2, interval: 3.0 }, { kind: "mage", count: 7, interval: 1.0 }, { kind: "bat", count: 10, interval: 0.6 }] },
+    { wave: 7, title: "第 7 波 · 龍衛前哨", type: "normal", reward: 8, enemies: [{ kind: "knight", count: 7, interval: 1.0 }, { kind: "mage", count: 7, interval: 1.0 }, { kind: "golem", count: 3, interval: 3.2 }] },
+    { wave: 8, title: "BOSS 戰 · 熔岩魔龍「赤鱗」", type: "boss", reward: 15, trialEvent: true, enemies: [{ kind: "boss_dragon", count: 1, interval: 1.0 }, { kind: "knight", count: 5, interval: 1.7 }, { kind: "mage", count: 5, interval: 1.6 }, { kind: "bat", count: 8, interval: 1.4 }] },
+    { wave: 9, title: "深淵第 9 波 · 寒霜先遣", type: "normal", reward: 10, milestone: true, enemies: [{ kind: "knight", count: 7, interval: 1.0 }, { kind: "mage", count: 7, interval: 1.05 }, { kind: "golem", count: 3, interval: 2.9 }, { kind: "elite_slime_guard", count: 2, interval: 3.2 }] },
+    { wave: 10, title: "深淵 BOSS · 極寒冰龍「霜牙」", type: "boss", reward: 18, trialEvent: true, enemies: [{ kind: "boss_frost_dragon", count: 1, interval: 1.0 }, { kind: "mage", count: 7, interval: 1.45 }, { kind: "knight", count: 5, interval: 1.65 }] },
+    { wave: 11, title: "深淵第 11 波 · 巨像軍團", type: "trial", reward: 13, milestone: true, enemies: [{ kind: "golem", count: 4, interval: 2.4 }, { kind: "elite_slime_guard", count: 3, interval: 2.6 }, { kind: "bat", count: 14, interval: 0.5 }, { kind: "mage", count: 7, interval: 1.15 }] },
+    { wave: 12, title: "終極 BOSS · 冰火雙龍審判", type: "boss", reward: 28, trialEvent: true, enemies: [{ kind: "boss_dragon", count: 1, interval: 0.8 }, { kind: "boss_frost_dragon", count: 1, interval: 4.5 }, { kind: "knight", count: 7, interval: 1.6 }] }
   ],
 
   // 審判波前「風險與回報」二選一詞綴事件
@@ -1171,14 +1171,21 @@ window.GAME_DATA = {
   ],
 
   ENEMIES: {
-    goblin: { name: "草叢哥布林", hp: 96, speed: 58, dmg: 10, radius: 15, mass: 1.15, restitution: 0.62, drag: 4.6, color: "#589e52", accent: "#c9e67c", ranged: false },
-    bat: { name: "夜羽小蝠", hp: 68, speed: 98, dmg: 9, radius: 13, mass: 0.9, restitution: 0.72, drag: 4.2, color: "#4d4559", accent: "#f2d679", ranged: false },
-    knight: { name: "圓盔騎士", hp: 245, speed: 44, dmg: 18, radius: 18, mass: 3.6, restitution: 0.40, drag: 5.5, color: "#6889b0", accent: "#e4edf5", ranged: false },
-    mage: { name: "紫帽術士", hp: 140, speed: 48, dmg: 16, radius: 15, mass: 1.35, restitution: 0.56, drag: 4.7, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 215 },
-    golem: { name: "遺跡巨像", hp: 660, speed: 31, dmg: 30, radius: 26, mass: 9.5, restitution: 0.24, drag: 6.5, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
-    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 4200, speed: 29, dmg: 30, radius: 42, mass: 18.0, restitution: 0.18, drag: 6.6, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 240, isBoss: true, elite: true },
-    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 5800, speed: 31, dmg: 32, radius: 44, mass: 20.0, restitution: 0.18, drag: 6.6, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 255, isBoss: true, elite: true, isFrostBoss: true },
-    mimic: { name: "黃金寶箱怪", hp: 260, speed: 62, dmg: 0, radius: 19, mass: 2.2, restitution: 0.7, drag: 4.5, color: "#e6a82e", accent: "#fff3b0", ranged: false, isMimic: true }
+    // 小型魔物 (13-15px)
+    goblin: { name: "草叢哥布林", hp: 92, speed: 58, dmg: 10, radius: 15, sizeTier: "small", mass: 1.15, restitution: 0.62, drag: 4.6, color: "#589e52", accent: "#c9e67c", ranged: false },
+    bat: { name: "夜羽小蝠", hp: 66, speed: 96, dmg: 9, radius: 13, sizeTier: "small", mass: 0.9, restitution: 0.72, drag: 4.2, color: "#4d4559", accent: "#f2d679", ranged: false },
+    // 中型魔物 (21-26px)
+    mage: { name: "紫帽術士", hp: 148, speed: 46, dmg: 16, radius: 21, sizeTier: "medium", mass: 1.8, restitution: 0.54, drag: 4.9, color: "#8c61bd", accent: "#f7d469", ranged: true, range: 215 },
+    knight: { name: "圓盔騎士", hp: 245, speed: 43, dmg: 18, radius: 25, sizeTier: "medium", mass: 4.2, restitution: 0.38, drag: 5.6, color: "#6889b0", accent: "#e4edf5", ranged: false },
+    shroom_brute: { name: "胖墩紅菇怪", hp: 190, speed: 44, dmg: 15, radius: 26, sizeTier: "medium", mass: 4.4, restitution: 0.50, drag: 5.4, color: "#de564b", accent: "#fff3d6", ranged: false },
+    // 大型精英怪 (34-38px)
+    elite_slime_guard: { name: "重甲史萊姆衛士", hp: 360, speed: 37, dmg: 21, radius: 34, sizeTier: "large", mass: 7.8, restitution: 0.34, drag: 6.1, color: "#4d89c4", accent: "#ffe17d", ranged: false, elite: true },
+    golem: { name: "遺跡巨像", hp: 660, speed: 30, dmg: 29, radius: 38, sizeTier: "large", mass: 10.5, restitution: 0.22, drag: 6.6, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
+    // 超巨型頭目與 Boss (54-62px)
+    boss_king_slime: { name: "史萊姆大王", hp: 1120, speed: 27, dmg: 21, radius: 54, sizeTier: "boss", mass: 16.0, restitution: 0.26, drag: 6.4, color: "#4ca6f0", accent: "#ffd447", ranged: true, range: 215, isBoss: true, isKingSlime: true, elite: true },
+    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 4200, speed: 28, dmg: 30, radius: 60, sizeTier: "boss", mass: 20.0, restitution: 0.16, drag: 6.8, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 240, isBoss: true, elite: true },
+    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 5800, speed: 30, dmg: 32, radius: 62, sizeTier: "boss", mass: 22.0, restitution: 0.16, drag: 6.8, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 255, isBoss: true, elite: true, isFrostBoss: true },
+    mimic: { name: "黃金寶箱怪", hp: 260, speed: 62, dmg: 0, radius: 22, sizeTier: "medium", mass: 2.4, restitution: 0.7, drag: 4.5, color: "#e6a82e", accent: "#fff3b0", ranged: false, isMimic: true }
   },
 
   // 5 大繪本地圖生態（依波次推進自動切換視覺與環境特性）
