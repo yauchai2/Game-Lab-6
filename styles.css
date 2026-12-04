@@ -1785,3 +1785,163 @@ body.in-camp .camp-dockable .camp-hide-close {
   line-height: 1.4;
 }
 .bag-empty-notice strong { font-size: 12.5px; color: #4a2a14; }
+
+
+/* ================================================================
+   v10.0 Greybox Gacha Reveal Animations, Drop Flash & 7-Color Rarity
+   ================================================================ */
+.gacha-reveal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  background: rgba(34, 22, 14, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.gacha-reveal-overlay.hidden { display: none; }
+.gacha-stage {
+  position: relative;
+  width: 360px;
+  max-width: 92vw;
+  height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gacha-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.gacha-closed-box {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 30px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #fff9ec, #f2e0be);
+  border: 3px solid #8a5a2c;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  text-align: center;
+}
+.gacha-closed-emoji { font-size: 58px; line-height: 1.05; }
+.gacha-closed-label { font-size: 16px; font-weight: 900; color: #52331b; }
+.gacha-skip-hint { font-size: 11px; color: #8c6a4a; }
+.gacha-card-reveal {
+  position: relative;
+  z-index: 3;
+  width: 280px;
+  max-width: 86vw;
+  background: linear-gradient(180deg, #fffdf6, #f5e6c8);
+  border: 3.5px solid #d49b38;
+  border-radius: 22px;
+  padding: 20px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  box-shadow: 0 18px 42px rgba(24, 14, 6, 0.55);
+}
+.gacha-stage.rarity-epic .gacha-card-reveal { border-color: #a564e8; box-shadow: 0 0 36px rgba(176, 104, 245, 0.65); }
+.gacha-stage.rarity-mythic .gacha-card-reveal {
+  border-color: #ff66b2;
+  background: linear-gradient(145deg, #fff6fb, #fff9db, #e8faff, #f4ebff);
+  box-shadow: 0 0 46px rgba(255, 118, 200, 0.85);
+}
+.gacha-card-reveal.pop-in { animation: gachaPopIn 0.34s cubic-bezier(0.22, 1.4, 0.36, 1) forwards; }
+@keyframes gachaPopIn {
+  0% { transform: scale(0.45) rotate(-8deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+.gacha-rarity-ribbon {
+  padding: 4px 14px;
+  border-radius: 99px;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+.gacha-card-art {
+  width: 84px;
+  height: 84px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 2px solid rgba(110, 74, 42, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gacha-big-emoji { font-size: 46px; }
+.gacha-card-title { margin: 0; font-size: 17px; font-weight: 900; color: #462b16; }
+.gacha-card-sub { margin: 0; font-size: 12.5px; line-height: 1.45; color: #6e4e32; }
+.gacha-confirm-btn { width: 100%; margin-top: 4px; }
+
+.gacha-drop-flash {
+  position: fixed;
+  top: 62px;
+  left: 50%;
+  transform: translate(-50%, -18px) scale(0.92);
+  opacity: 0;
+  z-index: 9400;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 99px;
+  background: rgba(48, 30, 18, 0.94);
+  border: 2.5px solid #ffd166;
+  color: #fff8e6;
+  font-size: 12.5px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  transition: transform 0.26s cubic-bezier(0.22, 1.3, 0.36, 1), opacity 0.22s ease;
+}
+.gacha-drop-flash.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.gacha-drop-flash .gdf-ico { font-size: 16px; }
+.gacha-drop-flash .gdf-tag {
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.rarity-uncommon { border-color: #6bbf68 !important; }
+.rarity-epic { border-color: #a564e8 !important; box-shadow: 0 0 10px rgba(165, 100, 232, 0.25); }
+.rarity-mythic {
+  border-color: #ff66b2 !important;
+  background: linear-gradient(135deg, #fff5fa, #fffbe0, #ebfbff, #f6edff) !important;
+  box-shadow: 0 0 14px rgba(255, 102, 178, 0.35);
+}
+
+.codex-color-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.codex-color-pill {
+  border: 1.5px solid rgba(110, 74, 42, 0.28);
+  background: #fff9ee;
+  color: #4f3520;
+  border-radius: 99px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.codex-color-pill.active {
+  background: #593d28;
+  color: #fff8e6;
+  border-color: #593d28;
+}

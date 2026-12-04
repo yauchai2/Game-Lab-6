@@ -1,4 +1,4 @@
-# 📜 Game-Lab-6 全域介面與資料契約手冊（`docs/CONTRACTS.md` · v8.9）
+# 📜 Game-Lab-6 全域介面與資料契約手冊（`docs/CONTRACTS.md` · v10.0）
 
 > **所有協作 Agent 必讀**：跨模組溝通一律以此文件為準。修改任何公開欄位、Callback 簽名或存檔結構前，必須由 Coordinator 先更新本文件再平行開工。
 
@@ -17,9 +17,10 @@
 7. `js/codex.js` → `window.CodexController`
 8. `js/gravity_bag.js` → `window.GravityBagEngine`
 9. `js/chest_stage.js` → `window.ChestStageController`
-10. `js/tooltip_demo.js` → `window.TooltipDemoEngine`
-11. `js/debug_ai.js` → `window.AutoTestBot`
-12. `js/main.js` → IIFE 主控層（無全域匯出）
+10. `js/gacha_anim.js` → `window.GachaAnimator`（v10.0 灰盒開抽揭曉動畫與局內稀有掉落閃光）
+11. `js/tooltip_demo.js` → `window.TooltipDemoEngine`
+12. `js/debug_ai.js` → `window.AutoTestBot`
+13. `js/main.js` → IIFE 主控層（無全域匯出）
 
 ---
 

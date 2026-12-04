@@ -14,7 +14,7 @@
       hero_hp: 0, start_shield: 0, hero_agility: 0,
       synergy_power: 0, shop_luck: 0, synth_mastery: 0
     },
-    progress: { runsCompleted: 0, bestWave: 0, victories: 0 },
+    progress: { runsCompleted: 0, bestWave: 0, victories: 0, nightmareVictories: 0 },
     unlockedCards: [],
     cardLevels: {},
     ownedEquipment: {},
@@ -83,6 +83,8 @@
     freeBagPicksLeft: 0,
     rerollCountThisWave: 0,
     bagsBoughtThisRun: 0,
+    bagsDroppedThisRun: 0,
+    rainbowDroppedThisRun: false,
     bagOfferThisWave: null,
     shopMode: "items",
     shopSlots: [],
@@ -187,7 +189,7 @@
   function isDeckUnlocked() { return getUnlockedStage() >= 3 || (state.save.progress.runsCompleted || 0) >= 1 || (state.save.progress.bestWave || 0) >= 3; }
 
   function getEquipmentBonuses() {
-    const out = { atk: 0, crit: 0, maxHp: 0, startShield: 0, pressureBonus: 0, slimeDmgPct: 0, slimeHpPct: 0, agilityBonus: 0, startGold: 0, rerollDiscount: 0, impulseBoost: 0, reflectBonus: false };
+    const out = { atk: 0, crit: 0, maxHp: 0, startShield: 0, pressureBonus: 0, slimeDmgPct: 0, slimeHpPct: 0, agilityBonus: 0, startGold: 0, rerollDiscount: 0, impulseBoost: 0, auraBoost: 0, reflectBonus: false };
     for (const slot of ["weapon", "armor", "trinket"]) {
       const eqId = state.save.equipped[slot];
       const eq = eqId ? GAME_DATA.HERO_EQUIPMENT[eqId] : null;
@@ -205,6 +207,7 @@
       out.startGold += (eq.startGold || 0);
       out.rerollDiscount += (eq.rerollDiscount || eq.freeReroll || 0);
       out.impulseBoost += (eq.impulseBoost || 0);
+      out.auraBoost += (eq.auraBoost || 0);
       if (eq.reflectBonus) out.reflectBonus = true;
     }
     return out;
@@ -228,9 +231,11 @@
       extraSlots: (u.extra_slots || 0),
       maxUnlockedSlots: Math.min(42, 12 + (u.extra_slots || 0) * 6),
       maxBagsPerRun: 1 + (u.extra_slots || 0),
-      maxActiveSlimes: Math.min(4, 2 + (u.slime_cap || 0))
+      maxActiveSlimes: Math.min(6, 2 + (u.slime_cap || 0))
     };
   }
+
+  const gachaAnim = typeof GachaAnimator !== "undefined" ? new GachaAnimator() : null;
 
   function isNodeUnlocked(node) {
     if (!node.requires || node.requires.length === 0) return true;
@@ -307,7 +312,7 @@
       if (reason === "slime_cap") {
         const cur = board.getActiveSlimeCount();
         const max = board.getMaxActiveSlimes();
-        showWaveBanner(`🫧 場上史萊姆已達上限（${cur}/${max} 隻）！可拖曳同種合成升階，或至天賦樹升級席位（最高 4 隻）！`, "trial");
+        showWaveBanner(`🫧 場上史萊姆已達上限（${cur}/${max} 隻）！可拖曳同種合成升階，或至天賦樹升級席位（最高 6 隻）！`, "trial");
       } else if (reason === "slot_cap") {
         const cur = board.getUnlockedCount();
         const max = board.getMaxUnlockedSlots();
@@ -316,12 +321,20 @@
     },
     onCancelGravityDrag: (bagBody) => {
       if (typeof gravityBag !== "undefined" && bagBody && bagBody.def) {
-        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null, Boolean(bagBody.isShiny), bagBody.tier || 1, Boolean(bagBody.earned));
+        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null, Boolean(bagBody.isShiny), bagBody.tier || 1, Boolean(bagBody.earned), {
+          swallowed: bagBody.swallowed, isHybrid: bagBody.isHybrid,
+          evolvedRecipeId: bagBody.evolvedRecipeId, evolvedName: bagBody.evolvedName, evolvedIcon: bagBody.evolvedIcon,
+          secondColor: bagBody.secondColor, secondElement: bagBody.secondElement
+        });
       }
     },
     onDropToGravityBag: (boardItem) => {
       if (typeof gravityBag !== "undefined" && boardItem && boardItem.def) {
-        gravityBag.spawnBody(boardItem.def, true, null, null, true, boardItem.relCells || null, Boolean(boardItem.isShiny), boardItem.tier || 1);
+        gravityBag.spawnBody(boardItem.def, true, null, null, true, boardItem.relCells || null, Boolean(boardItem.isShiny), boardItem.tier || 1, true, {
+          swallowed: boardItem.swallowed, isHybrid: boardItem.isHybrid,
+          evolvedRecipeId: boardItem.evolvedRecipeId, evolvedName: boardItem.evolvedName, evolvedIcon: boardItem.evolvedIcon,
+          secondColor: boardItem.secondColor, secondElement: boardItem.secondElement
+        });
         SFX.playDrop(false, false);
       }
     },
@@ -349,6 +362,7 @@
       }
       if (!dragging && typeof gravityBag !== "undefined") {
         gravityBag.sellChuteHighlight = false;
+        if (gravityBag.updateDragHover) gravityBag.updateDragHover(null, 0, 0);
       }
     },
     onDragMove: (clientX, clientY, dragging) => {
@@ -374,6 +388,86 @@
       const py = clientY - rect.top;
       const inBounds = px >= 0 && px <= rect.width && py >= 0 && py <= rect.height;
       gravityBag.sellChuteHighlight = inBounds && gravityBag.isInSellChute(px, py);
+      if (gravityBag.updateDragHover) {
+        gravityBag.updateDragHover(dragging?.item || null, clientX, clientY);
+      }
+    },
+    onDropToGravityBagTarget: (dragObj, clientX, clientY) => {
+      if (typeof gravityBag === "undefined" || !gravityBag.findInteractionAtClient) return false;
+      const inter = gravityBag.findInteractionAtClient(dragObj.item, clientX, clientY);
+      if (!inter) return false;
+      const tgt = inter.targetBody;
+      const srcCost = (dragObj.isFromShop && dragObj.bagBody) ? gravityBag.getEffectivePrice(dragObj.bagBody) : 0;
+      const tgtCost = gravityBag.getEffectivePrice(tgt);
+      const totalCost = srcCost + tgtCost;
+      if (state.gold < totalCost) {
+        SFX.playShiver();
+        showWaveBanner(`金幣不足以在行囊內合成（共需 ${totalCost}💰）！`, "normal");
+        return false;
+      }
+      if (totalCost > 0) {
+        state.gold -= totalCost;
+        SFX.playCoin();
+      }
+      tgt.stashed = true;
+      tgt.earned = true;
+      tgt.free = true;
+      tgt.price = 0;
+
+      if (inter.mode === "bag_merge" && inter.mergeInfo) {
+        const m = inter.mergeInfo;
+        const newTier = Math.max(1, Math.min(3, m.nextTier || 2));
+        tgt.tier = newTier;
+        tgt.isShiny = Boolean(tgt.isShiny || dragObj.item.isShiny);
+        if (m.recipe) {
+          tgt.isHybrid = true;
+          tgt.evolvedRecipeId = m.recipe.id;
+          tgt.evolvedName = m.recipe.name;
+          tgt.evolvedIcon = m.recipe.icon;
+          tgt.secondColor = m.recipe.secondColor;
+          if (dragObj.item.def?.element && dragObj.item.def.element !== tgt.def?.element) {
+            tgt.secondElement = dragObj.item.def.element;
+          }
+          const isNew = !state.save.discoveredRecipes.includes(m.recipe.id);
+          if (isNew) {
+            state.save.discoveredRecipes.push(m.recipe.id);
+            writeSave(state.save);
+          }
+        }
+        if (tgt.def.isSlime) {
+          const maxS = board.getMaxStomach({ def: tgt.def, volume: tgt.def.volume || 1, tier: tgt.tier || 1 });
+          tgt.swallowed = [...(tgt.swallowed || []), ...(dragObj.item.swallowed || [])].slice(0, maxS);
+        }
+        tgt.sx = 1.38; tgt.sy = 0.68; tgt.vy = -120;
+        SFX.playSynthesize(newTier);
+        const label = m.recipe ? `${m.recipe.icon} ${m.recipe.name}` : `${newTier >= 3 ? "👑3階" : "★2階"} ${tgt.def.name}`;
+        showWaveBanner(`✨ 行囊內合成成功：${label}！`, newTier >= 3 ? "boss" : "trial");
+      } else if (inter.mode === "bag_swallow") {
+        if (!tgt.swallowed) tgt.swallowed = [];
+        tgt.swallowed.push(dragObj.item.defId || dragObj.item.def.id);
+        tgt.sx = 1.35; tgt.sy = 0.72; tgt.vy = -95;
+        const rec = board.matchRecipe("swallow", tgt.def.id, dragObj.item.defId || dragObj.item.def.id);
+        if (rec) {
+          tgt.tier = Math.max(tgt.tier || 1, rec.resultTier || 2);
+          tgt.isHybrid = true;
+          tgt.evolvedRecipeId = rec.id;
+          tgt.evolvedName = rec.name;
+          tgt.evolvedIcon = rec.icon;
+          tgt.secondColor = rec.secondColor;
+          if (!state.save.discoveredRecipes.includes(rec.id)) {
+            state.save.discoveredRecipes.push(rec.id);
+            writeSave(state.save);
+          }
+          SFX.playSynthesize(tgt.tier);
+          showWaveBanner(`👑 行囊內吞噬進化：${rec.icon} ${rec.name}！`, "boss");
+        } else {
+          SFX.playSwallow();
+          showWaveBanner(`🫧 行囊內吞噬成功：「${tgt.def.name}」已吞下「${dragObj.item.def.name}」！`, "normal");
+        }
+      }
+      if (gravityBag.updateDragHover) gravityBag.updateDragHover(null, 0, 0);
+      refreshUI();
+      return true;
     },
     onDropToSellChute: (dragObj, clientX, clientY) => {
       if (typeof gravityBag === "undefined" || !gravityBag.canvas) return false;
@@ -419,14 +513,32 @@
     onHover: (body, cx, cy) => {
       if (!body) { hideTooltip(); return; }
       const previewInst = (body.def.isSlime || (body.tier || 1) >= 2)
-        ? { def: body.def, shapeInfo: body.shapeCells ? board.classifyShape(body.shapeCells) : null, pressure: 0, swallowed: [], computed: null, isShiny: Boolean(body.isShiny), tier: body.tier || 1 }
+        ? {
+            def: body.def, shapeInfo: body.shapeCells ? board.classifyShape(body.shapeCells) : null,
+            pressure: 0, swallowed: body.swallowed || [], computed: null, isShiny: Boolean(body.isShiny),
+            tier: body.tier || 1, evolvedName: body.evolvedName || null, evolvedIcon: body.evolvedIcon || null, isHybrid: Boolean(body.isHybrid)
+          }
         : null;
       showTooltip(body.def, previewInst, cx, cy);
     },
     onTapBody: (body) => openBagMiniSheet(body),
+    canMergeBodies: (dragItem, targetBody) => {
+      if (!dragItem || !targetBody || battle.inBattle) return null;
+      const fakeTgt = {
+        uid: -200 - targetBody.uid, defId: targetBody.def.id, def: targetBody.def,
+        tier: targetBody.tier || 1, evolvedRecipeId: targetBody.evolvedRecipeId || null
+      };
+      return board.canMergeItems ? board.canMergeItems(dragItem, fakeTgt) : null;
+    },
+    canSwallowInBag: (dragItem, targetBody) => {
+      if (!dragItem || !targetBody || battle.inBattle || getUnlockedStage() < 1) return false;
+      if (!targetBody.def?.isSlime || !dragItem.def?.swallowable) return false;
+      const maxS = board.getMaxStomach({ def: targetBody.def, volume: targetBody.def.volume || 1, tier: targetBody.tier || 1 });
+      return (targetBody.swallowed?.length || 0) + (dragItem.def.volume || 1) <= maxS;
+    },
     canMergeWithBoard: (body) => {
       if (!body || !body.def || battle.inBattle) return false;
-      const fakeSrc = { uid: -1, defId: body.def.id, def: body.def, tier: body.tier || 1 };
+      const fakeSrc = { uid: -1, defId: body.def.id, def: body.def, tier: body.tier || 1, evolvedRecipeId: body.evolvedRecipeId || null };
       return board.items.some(it => board.canMergeItems && board.canMergeItems(fakeSrc, it));
     },
     onSellBody: (body) => {
@@ -462,8 +574,10 @@
   });
 
   const ENEMY_HOVER_TIPS = {
-    goblin: "輕巧快速的雜兵前鋒，成群結隊湧向我方陣地。",
-    bat: "高速突襲的空中魔物，擅長繞過前排干擾後排。",
+    goblin: "輕巧快速的雜兵前鋒，成群結隊從左右兩側湧向我方陣地。",
+    bat: "高速突襲的空中魔物：會飄浮在半空並定期俯衝落地；藍／黃／紫遠程史萊姆可對空 +25% 增傷！",
+    hornet_sprite: "中型空中單位：盤旋射擊並施放『毒刺俯衝』紅圈！可用對空史萊姆或重力漩渦／冰凍擊墜！",
+    wind_griffin: "大型空中精英：輪流施放『雙翼風刃』與『高空俯衝重擊』！閃開俯衝後會露出 1.6 秒落地破綻！",
     shroom_brute: "中型重擊手：蓄力畫出紅圈施放『孢子重砸』，點擊草地插旗拉開即可完美閃避！",
     knight: "中型鐵盾前排：定期舉盾獲得『60% 減傷』姿態，可用元素異常或繞背集火！",
     mage: "後排法師：召喚紅色落雷法陣並為隊友施加護盾，務必插旗避開落雷紅圈！",
@@ -635,6 +749,7 @@
     const stage = getUnlockedStage();
     const waveNum = state.waveIndex + 1 + (allowNextWave ? 1 : 0);
     let pool = Object.values(GAME_DATA.ITEMS).filter(it => {
+      if (it.unbuyable) return false;
       if (excludeTools && it.category === "tool") return false;
       if (!isCardUnlocked(it)) return false;
       if ((it.unlockStage || 0) > stage) return false;
@@ -642,9 +757,9 @@
       return true;
     });
     if (pool.length < 3) {
-      pool = Object.values(GAME_DATA.ITEMS).filter(it => (!excludeTools || it.category !== "tool") && isCardUnlocked(it) && (it.unlockStage || 0) <= stage);
+      pool = Object.values(GAME_DATA.ITEMS).filter(it => !it.unbuyable && (!excludeTools || it.category !== "tool") && isCardUnlocked(it) && (it.unlockStage || 0) <= stage);
     }
-    return pool.length > 0 ? pool : Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool");
+    return pool.length > 0 ? pool : Object.values(GAME_DATA.ITEMS).filter(it => !it.unbuyable && it.category !== "tool");
   }
 
   function startNewRun() {
@@ -660,6 +775,8 @@
     state.freeBagPicksLeft = 0;
     state.rerollCountThisWave = 0;
     state.bagsBoughtThisRun = 0;
+    state.bagsDroppedThisRun = 0;
+    state.rainbowDroppedThisRun = false;
     state.bagOfferThisWave = null;
     state.pityCounter = 0;
     state.shopMode = "items";
@@ -720,30 +837,17 @@
 
   function rollShop(ignoreLocks = false, animate = true, guaranteeRare = false, dropCount = 2, isFreeDrop = false) {
     const core = getActiveCore();
+    const meta = getMetaBonuses();
     const rareChance = getRareChance();
 
-    if (state.shopMode === "bags") {
-      if (elGravityBagWrap) elGravityBagWrap.classList.add("hidden");
-      elShopTray.classList.remove("hidden");
-      const meta = getMetaBonuses();
-      const atSlotCap = board.getUnlockedCount() >= board.getMaxUnlockedSlots();
-      const atBagQuota = state.bagsBoughtThisRun >= meta.maxBagsPerRun;
-      if (!atSlotCap && !atBagQuota && state.bagOfferThisWave) {
-        state.shopSlots = [{ def: state.bagOfferThisWave, sold: false, locked: false }];
-      } else {
-        state.shopSlots = [];
-      }
-      renderShop(animate);
-      return;
-    }
-
+    state.shopMode = "items";
     if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
     elShopTray.classList.add("hidden");
     // v6.2 Scarcity: Clear old unbought shop offers so items never pile up in the bag!
     if (gravityBag.clearUnboughtOffers) gravityBag.clearUnboughtOffers();
 
     const pool = getEligibleLootPool(false, false);
-    const rarePool = pool.filter(it => it.rarity === "rare" || it.isMorphGem || it.category === "tool");
+    const rarePool = pool.filter(it => it.rarity === "rare" || it.rarity === "epic" || it.isMorphGem || it.category === "tool");
     const drops = [];
     let pityApplied = false;
     for (let i = 0; i < dropCount; i++) {
@@ -755,9 +859,10 @@
       }
       const wantRare = Math.random() < rareChance;
       const weighted = pool.map(it => {
-        let w = 1.0;
-        if (wantRare && it.rarity === "rare") w *= 2.6;
-        if (!wantRare && it.rarity === "common") w *= 1.8;
+        // v10.0 Smaller = Rarer natural weight hierarchy (4-tile common > 3-tile uncommon > 2-tile rare > 1-tile epic!)
+        let w = it.rarity === "epic" ? 0.22 : it.rarity === "rare" ? 0.58 : it.rarity === "uncommon" ? 1.0 : 1.55;
+        if (wantRare && (it.rarity === "rare" || it.rarity === "epic")) w *= (it.rarity === "epic" ? 2.4 : 2.2);
+        if (!wantRare && it.rarity === "common") w *= 1.5;
         if (getUnlockedStage() >= 2 && core.bias?.element && it.element === core.bias.element) w *= core.bias.weightBonus;
         if (getUnlockedStage() >= 2 && core.bias?.category && it.category === core.bias.category) w *= core.bias.weightBonus;
         return { it, w };
@@ -767,7 +872,39 @@
       for (const entry of weighted) { r -= entry.w; if (r <= 0) { chosen = entry.it; break; } }
       drops.push({ def: chosen, free: false });
     }
+
+    // v10.0 Unified Low-Chance Free Expansion Bag Drop (no manual bag shop!)
+    const canDropBag =
+      state.waveIndex >= 1 &&
+      getUnlockedStage() >= 2 &&
+      board.getUnlockedCount() < board.getMaxUnlockedSlots() &&
+      state.bagsDroppedThisRun < meta.maxBagsPerRun &&
+      !gravityBag.bodies.some(b => b.def?.category === "bag");
+    const bagChance = Math.min(0.18, 0.095 + (meta.shopLuck || 0) * 0.25);
+    let droppedBag = null;
+    if (canDropBag && Math.random() < bagChance) {
+      const bags = GAME_DATA.CONTAINERS || [];
+      if (bags.length > 0) {
+        const bRoll = Math.random();
+        droppedBag = bRoll < 0.44 ? bags[0] : bRoll < 0.84 ? (bags[1] || bags[0]) : (bags[2] || bags[0]);
+        state.bagsDroppedThisRun++;
+        drops.push({ def: droppedBag, free: true, earned: true });
+      }
+    }
+
     gravityBag.dropItems(drops);
+
+    // Subtle greybox drop flash for exciting Epic 1-tile slimes or rare Free Expansion Bags!
+    if (gachaAnim && !(typeof bot !== "undefined" && bot.enabled)) {
+      if (droppedBag) {
+        gachaAnim.playDropFlash({ icon: "🎒", label: `免費擴張背包掉入行囊：${droppedBag.name}！`, rarity: droppedBag.rarity || "rare" });
+      } else {
+        const epicHit = drops.find(d => d.def?.rarity === "epic");
+        if (epicHit) {
+          gachaAnim.playDropFlash({ icon: "⚡", label: `史詩單格現身：${epicHit.def.name}`, rarity: "epic" });
+        }
+      }
+    }
     renderShop(false);
   }
 
@@ -843,9 +980,9 @@
     if (rerollTag) rerollTag.textContent = maxedReroll ? "已上限" : `${cost}💰`;
     else btnReroll.textContent = `🎲 ${maxedReroll ? "已上限" : `${cost}💰`}`;
     btnReroll.disabled = battle.inBattle || maxedReroll;
-    btnBuyBag.textContent = state.shopMode === "bags" ? "🧺" : "🎒";
-    btnBuyBag.classList.toggle("hidden", getUnlockedStage() < 2);
-    btnBuyBag.removeAttribute("title");
+    if (btnBuyBag) {
+      btnBuyBag.classList.add("hidden");
+    }
     const mStart = document.getElementById("btn-mobile-start-wave");
     if (mStart) mStart.textContent = `▶ 第${state.waveIndex + 1}波`;
   }
@@ -918,6 +1055,11 @@
     if (!def || !elTooltip) { hideTooltip(); return; }
     const chips = Array.isArray(def.customChips) ? [...def.customChips] : [];
     const tier = instance?.tier || 1;
+    if (def.colorFamily && GAME_DATA.COLOR_FAMILIES?.[def.colorFamily]) {
+      const cf = GAME_DATA.COLOR_FAMILIES[def.colorFamily];
+      chips.push(`${cf.icon} ${cf.name}`);
+    }
+    if (def.canHitAir || instance?.computed?.canHitAir) chips.push("🪽 對空+25%");
     if (tier >= 3) chips.push("👑 3階王族");
     else if (tier === 2) chips.push("★ 2階");
     if (instance && instance.def?.isSlime) {
@@ -1231,14 +1373,42 @@
     showStageClearCelebration(`STAGE ${waveDef.wave} CLEAR!`, false);
 
     const clearedWaveDef = waveDef;
+    // v10.0 Strengthened Mythic Rainbow Slime Miracle Trigger (ALL 4 strict requirements simultaneously!)
+    // 1) >= 5 distinct color families on board
+    // 2) >= 1 Tier-3 Royal Slime (👑) on board
+    // 3) Hard/Nightmare Wave >= 7 OR Standard/Endless Wave >= 8
+    // 4) Zero companion deaths this wave AND >= 3 Perfect Rally Dodges this run!
+    const diff = getActiveDifficulty();
+    const distinctColors = board.getDistinctColorFamilies ? board.getDistinctColorFamilies().size : 0;
+    const hasRoyal = board.hasTier3RoyalSlime ? board.hasTier3RoyalSlime() : false;
+    const waveQualifies = (diff.id !== "normal" && clearedWaveDef.wave >= 7) || clearedWaveDef.wave >= 8;
+    const combatQualifies = (battle.deathsThisWave || 0) === 0 && (battle.perfectDodgesThisRun || 0) >= 3;
+    if (!state.rainbowDroppedThisRun && distinctColors >= 5 && hasRoyal && waveQualifies && combatQualifies) {
+      const rainbowDef = GAME_DATA.ITEMS.slime_rainbow_1;
+      if (rainbowDef) {
+        state.rainbowDroppedThisRun = true;
+        if (!state.save.unlockedCards.includes(rainbowDef.id)) {
+          state.save.unlockedCards.push(rainbowDef.id);
+          writeSave(state.save);
+        }
+        gravityBag.dropItems([{ def: rainbowDef, free: true, earned: true, isShiny: true }]);
+        if (gachaAnim && !(typeof bot !== "undefined" && bot.enabled)) {
+          gachaAnim.playReveal({
+            kind: "rainbow",
+            rarity: "mythic",
+            title: "🌈 神話降臨：彩虹史萊姆！",
+            badgeText: "五色王族無傷奇蹟",
+            subtitle: "達成 5 色齊聚＋3 階王族＋零陣亡＋3 次完美閃避！極稀有 1 格神話彩虹史萊姆已降臨重力行囊！",
+            previewHtml: renderMiniPolyominoSVG(rainbowDef)
+          });
+        }
+      }
+    }
+
     state.waveIndex++;
-    // v9.0 Scarce Board Growth: only +1 free tile on W2/W4/W6 (strictly capped by maxUnlockedSlots!)
+    // v9.0/v10.0 Scarce Board Growth: +1 free tile on W2/W4/W6 (strictly capped by maxUnlockedSlots!)
     const grownTiles = [2, 4, 6].includes(clearedWaveDef.wave) ? board.growBoardBy(1, false) : 0;
-    const nextWaveNum = state.waveIndex + 1;
-    // Scarce Bag Restock: only 1 random expensive bag appears on W3/W5/W7/W9/W11!
-    state.bagOfferThisWave = [3, 5, 7, 9, 11].includes(nextWaveNum)
-      ? GAME_DATA.CONTAINERS[Math.floor(Math.random() * GAME_DATA.CONTAINERS.length)]
-      : null;
+    state.bagOfferThisWave = null;
     state.freeBagPicksLeft = 0;
     state.rerollCountThisWave = 0;
     state.shopMode = "items";
@@ -1248,8 +1418,7 @@
     const nextWave = GAME_DATA.WAVES[state.waveIndex];
     const bannerType = nextWave.type === "boss" ? "boss" : nextWave.type === "trial" ? "trial" : "normal";
     const growText = grownTiles > 0 ? ` · 🌱 棋盤長大 +${grownTiles} 格` : "";
-    const bagText = state.bagOfferThisWave ? ` · 🎒 稀有背包進貨` : "";
-    showWaveBanner(`波次通過！+${clearedWaveDef.reward + extraGold}💰${growText}${bagText} · 下一波：${nextWave.title}`, bannerType);
+    showWaveBanner(`波次通過！+${clearedWaveDef.reward + extraGold}💰${growText} · 下一波：${nextWave.title}`, bannerType);
 
     if (clearedWaveDef.milestone) {
       openMilestoneModal(clearedWaveDef.wave);
@@ -1356,7 +1525,12 @@
     state.save.crystals += reward;
     state.save.progress.runsCompleted = (state.save.progress.runsCompleted || 0) + 1;
     state.save.progress.bestWave = Math.max(state.save.progress.bestWave || 0, wavesCleared);
-    if (victory) state.save.progress.victories = (state.save.progress.victories || 0) + 1;
+    if (victory) {
+      state.save.progress.victories = (state.save.progress.victories || 0) + 1;
+      if (diff.id === "nightmare") {
+        state.save.progress.nightmareVictories = (state.save.progress.nightmareVictories || 0) + 1;
+      }
+    }
 
     const loot = awardRunEquipment(victory, wavesCleared);
     if (chestStage && chestStage.isOpen()) chestStage.close();
@@ -1541,8 +1715,10 @@
     btnReroll.disabled = battle.inBattle || maxedReroll;
     const rerollTag = document.getElementById("reroll-cost-tag");
     if (rerollTag) rerollTag.textContent = maxedReroll ? "已上限" : `${getRerollCost()}💰`;
-    btnBuyBag.disabled = battle.inBattle;
-    btnBuyBag.classList.toggle("hidden", getUnlockedStage() < 2);
+    if (btnBuyBag) {
+      btnBuyBag.disabled = battle.inBattle;
+      btnBuyBag.classList.add("hidden");
+    }
     btnSell.disabled = battle.inBattle || board.selectedUid == null;
     if (btnSpit) btnSpit.classList.toggle("hidden", getUnlockedStage() < 1);
     syncSandboxToggleUI();
@@ -1969,29 +2145,68 @@
   document.getElementById("btn-open-pack").addEventListener("click", () => {
     if (state.save.crystals < PACK_COST) { SFX.playShiver(); return; }
     state.save.crystals -= PACK_COST;
-    const lockedPool = Object.values(GAME_DATA.ITEMS).filter(it => it.lockable && !state.save.unlockedCards.includes(it.id));
+
+    // v10.0 Strengthened Secret Rainbow Pull: ONLY eligible after Nightmare Victory OR >= 12 discovered recipes, at 0.5% chance!
+    const rainbowDef = GAME_DATA.ITEMS.slime_rainbow_1;
+    const canRollRainbow = Boolean(
+      rainbowDef &&
+      ((state.save.progress.nightmareVictories || 0) >= 1 || (state.save.discoveredRecipes || []).length >= 12)
+    );
+    let picked = null;
     let msg = "";
-    if (lockedPool.length > 0) {
-      const picked = lockedPool[Math.floor(Math.random() * lockedPool.length)];
-      state.save.unlockedCards.push(picked.id);
-      msg = `🎉 解鎖新卡片進商店卡池：【${picked.name}】！`;
-    } else {
-      const upgradePool = Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool" && getCardLevel(it.id) < 5);
-      if (upgradePool.length > 0) {
-        const picked = upgradePool[Math.floor(Math.random() * upgradePool.length)];
-        const nextLv = getCardLevel(picked.id) + 1;
-        state.save.cardLevels[picked.id] = nextLv;
-        msg = `✨ 卡包重複強化：【${picked.name}】提升至 Lv.${nextLv}！`;
+    let badgeText = "";
+
+    if (canRollRainbow && Math.random() < 0.005) {
+      picked = rainbowDef;
+      if (!state.save.unlockedCards.includes(picked.id)) {
+        state.save.unlockedCards.push(picked.id);
+        msg = `🌈 神話奇蹟解鎖：【${picked.name}】已收錄圖鑑與卡池！`;
+        badgeText = "0.5% 神話奇蹟";
       } else {
-        state.save.crystals += PACK_COST;
-        msg = `所有卡片皆已解鎖並滿級，已退回 ${PACK_COST} 結晶！`;
+        const nextLv = Math.min(5, getCardLevel(picked.id) + 1);
+        state.save.cardLevels[picked.id] = nextLv;
+        msg = `🌈 神話強化：【${picked.name}】提升至 Lv.${nextLv}！`;
+        badgeText = `Lv.${nextLv}`;
+      }
+    } else {
+      const lockedPool = Object.values(GAME_DATA.ITEMS).filter(it => it.lockable && !it.unbuyable && !state.save.unlockedCards.includes(it.id));
+      if (lockedPool.length > 0) {
+        picked = lockedPool[Math.floor(Math.random() * lockedPool.length)];
+        state.save.unlockedCards.push(picked.id);
+        msg = `🎉 解鎖新卡片進商店卡池：【${picked.name}】！`;
+        badgeText = "NEW 解鎖";
+      } else {
+        const upgradePool = Object.values(GAME_DATA.ITEMS).filter(it => !it.unbuyable && it.category !== "tool" && getCardLevel(it.id) < 5);
+        if (upgradePool.length > 0) {
+          picked = upgradePool[Math.floor(Math.random() * upgradePool.length)];
+          const nextLv = getCardLevel(picked.id) + 1;
+          state.save.cardLevels[picked.id] = nextLv;
+          msg = `✨ 卡包重複強化：【${picked.name}】提升至 Lv.${nextLv}！`;
+          badgeText = `Lv.${nextLv}`;
+        } else {
+          state.save.crystals += PACK_COST;
+          msg = `所有卡片皆已解鎖並滿級，已退回 ${PACK_COST} 結晶！`;
+        }
       }
     }
+
     writeSave(state.save);
-    SFX.playSynthesize();
     board.evaluateBoard();
     refreshUI();
     renderDeckModal(msg);
+
+    if (picked && gachaAnim && !(typeof bot !== "undefined" && bot.enabled)) {
+      gachaAnim.playReveal({
+        kind: picked.isRainbow ? "rainbow" : "pack",
+        rarity: picked.rarity || "rare",
+        title: picked.name,
+        badgeText,
+        subtitle: msg,
+        previewHtml: renderMiniPolyominoSVG(picked)
+      });
+    } else {
+      SFX.playSynthesize();
+    }
   });
 
   document.getElementById("btn-close-deck").addEventListener("click", () => {
@@ -2139,19 +2354,9 @@
     refreshUI();
   });
 
-  btnBuyBag.addEventListener("click", () => {
-    if (!battle.inBattle) {
-      state.shopMode = state.shopMode === "bags" ? "items" : "bags";
-      SFX.playRotate();
-      if (state.shopMode === "bags") rollShop(false, false);
-      else {
-        if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
-        elShopTray.classList.add("hidden");
-        gravityBag.resize();
-        renderShop(false);
-      }
-    }
-  });
+  if (btnBuyBag) {
+    btnBuyBag.addEventListener("click", () => {});
+  }
   const btnRallyHint = document.getElementById("battle-rally-hint");
   if (btnRallyHint) {
     btnRallyHint.addEventListener("click", () => {
@@ -2292,10 +2497,21 @@
       state.save.crystals -= FORGE_COST;
       const loot = awardRunEquipment(true, 8);
       writeSave(state.save);
-      SFX.playSynthesize();
       renderHeroEquipmentRow();
       refreshUI();
-      if (loot) showWaveBanner(`⚒️ 鍛造成功：${loot.eq.icon} ${loot.eq.name} (Lv.${loot.nextLv})！`, "boss");
+      if (loot && gachaAnim && !(typeof bot !== "undefined" && bot.enabled)) {
+        gachaAnim.playReveal({
+          kind: "forge",
+          rarity: loot.eq.rarity || "rare",
+          title: `${loot.eq.icon} ${loot.eq.name}`,
+          badgeText: loot.prevLv > 0 ? `強化至 Lv.${loot.nextLv}` : "新裝備鑄成",
+          subtitle: loot.eq.desc,
+          icon: loot.eq.icon
+        });
+      } else if (loot) {
+        SFX.playSynthesize();
+        showWaveBanner(`⚒️ 鍛造成功：${loot.eq.icon} ${loot.eq.name} (Lv.${loot.nextLv})！`, "boss");
+      }
     });
   }
   if (btnUpgrades) btnUpgrades.addEventListener("click", () => switchCampTab("talents"));
@@ -2407,8 +2623,8 @@
       id: "hud_slots_chip",
       demoKind: "hud_slots",
       name: `🌱 棋盤格數上限（${unlocked} / ${cap} 格）`,
-      customChips: [`可購背包 ${Math.max(0, meta.maxBagsPerRun - state.bagsBoughtThisRun)}/${meta.maxBagsPerRun}`, `最高上限 42 格`, `留白空格 ${board.boardStats?.emptyCount || 0} 格`],
-      desc: "新手初始棋盤開格上限為 12 格（W2/W4/W6 各長 +1 格）；可至天賦樹升級「🎒 雙層行囊上限」提升格數上限與每局可購背包額度！"
+      customChips: [`本局免費掉落背包 ${state.bagsDroppedThisRun}/${meta.maxBagsPerRun}`, `最高上限 42 格`, `留白空格 ${board.boardStats?.emptyUnlockedCount || 0} 格`],
+      desc: "新手初始棋盤開格上限為 12 格（W2/W4/W6 各長 +1 格）；擴張背包無需購買，每回合有機率免費掉入行囊，直接拖至邊界開墾！"
     };
   });
   bindHoverDemo(document.getElementById("slimes-cap-counter"), () => {
@@ -2418,8 +2634,8 @@
       id: "hud_slime_cap_chip",
       demoKind: "ui_synthesize",
       name: `🫧 場上史萊姆上場上限（${cur} / ${max} 隻）`,
-      customChips: [cur >= max ? "🔥 已滿員（可合成升階！）" : `還可上場 ${max - cur} 隻`, "天賦最高解鎖 4 隻"],
-      desc: "限制同時出戰的主動史萊姆數量（新手上限 2 隻，至天賦樹點亮「👑 史萊姆編隊席位」最高擴充至 4 隻）；滿員時仍可拖曳同款合成升階或搭配支援史萊姆與寶石！"
+      customChips: [cur >= max ? "🔥 已滿員（可在棋盤或行囊合成升階！）" : `還可上場 ${max - cur} 隻`, "天賦最高解鎖 6 隻"],
+      desc: "限制同時出戰的主動史萊姆數量（新手上限 2 隻，至天賦樹點亮「👑 史萊姆編隊席位」最高擴充至 6 隻）；滿員時可在棋盤或重力行囊直接拖曳同款合成升階！"
     };
   });
   bindHoverDemo(document.getElementById("pity-badge"), () => ({

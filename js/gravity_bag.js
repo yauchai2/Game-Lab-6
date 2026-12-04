@@ -15,9 +15,11 @@ class GravityBagEngine {
     this.height = 132;
     this.time = 0;
     this.hoveredUid = null;
+    this.dragHoverTargetUid = null;
+    this.dragHoverMode = null;
     this.sellChuteHighlight = false;
     this.pendingDrops = []; // staggered drop queue { delay, def, free }
-    this.maxCapacity = 5; // v6.2 Strict Scarcity: small precious satchel!
+    this.maxCapacity = 6; // v10.0 Satchel capacity 6 (room for free bag drops & in-bag synthesis!)
 
     this.bindEvents();
     this.resize();
@@ -61,15 +63,16 @@ class GravityBagEngine {
         earned: Boolean(entry.earned),
         shapeCells: entry.shapeCells || null,
         isShiny: entry.isShiny !== undefined ? entry.isShiny : null,
-        tier: Math.max(1, Math.min(3, entry.tier || 1))
+        tier: Math.max(1, Math.min(3, entry.tier || 1)),
+        extra: entry.extra || null
       });
     });
   }
 
-  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null, isShiny = null, tier = 1, earned = false) {
+  spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null, isShiny = null, tier = 1, earned = false, extra = null) {
     // Keep satchel tidy if over capacity by popping oldest unbought shop offer
     while (this.bodies.length >= this.maxCapacity) {
-      const dropIdx = this.bodies.findIndex(b => !b.stashed && !b.earned && b.def.rarity !== "rare" && (b.tier || 1) < 2);
+      const dropIdx = this.bodies.findIndex(b => !b.stashed && !b.earned && b.def.category !== "bag" && !b.def.isRainbow && b.def.rarity !== "epic" && b.def.rarity !== "mythic" && (b.tier || 1) < 2);
       this.bodies.splice(dropIdx >= 0 ? dropIdx : 0, 1);
     }
     const resolvedCells = shapeCells
@@ -78,7 +81,7 @@ class GravityBagEngine {
     const resolvedShiny = isShiny !== null ? Boolean(isShiny) : (def.isSlime && !stashed && Math.random() < 0.06);
     const resolvedTier = Math.max(1, Math.min(3, Number(tier) || 1));
     const vol = def.volume || resolvedCells.length || 1;
-    const r = def.isSlime ? (vol >= 4 ? 23 : vol === 3 ? 20 : vol === 2 ? 18 : 15) : 16;
+    const r = def.isSlime ? (vol >= 4 ? 23 : vol === 3 ? 20 : vol === 2 ? 18 : 15) : (def.category === "bag" ? 18 : 16);
     const pad = r + 14;
     const maxW = Math.max(pad + 20, this.width - 66); // keep clear of bottom-right sell chute
     const x = dropX !== null ? Math.max(pad, Math.min(maxW, dropX)) : (pad + Math.random() * Math.max(20, maxW - pad));
@@ -89,6 +92,13 @@ class GravityBagEngine {
       shapeCells: resolvedCells,
       isShiny: resolvedShiny,
       tier: resolvedTier,
+      swallowed: extra?.swallowed ? [...extra.swallowed] : [],
+      isHybrid: Boolean(extra?.isHybrid),
+      evolvedRecipeId: extra?.evolvedRecipeId || null,
+      evolvedName: extra?.evolvedName || null,
+      evolvedIcon: extra?.evolvedIcon || null,
+      secondColor: extra?.secondColor || null,
+      secondElement: extra?.secondElement || null,
       x,
       y,
       vx: (Math.random() - 0.5) * 95,
@@ -101,7 +111,7 @@ class GravityBagEngine {
       free,
       stashed,
       earned: Boolean(earned),
-      price: (free || stashed || earned) ? 0 : (def.price || 3),
+      price: (free || stashed || earned || def.category === "bag") ? 0 : (def.price || 3),
       landedOnce: false
     };
     this.bodies.push(body);
@@ -111,10 +121,52 @@ class GravityBagEngine {
   // Compute effective gold cost respecting per-wave free pick quota
   getEffectivePrice(body) {
     if (!body) return 0;
-    if (body.stashed || body.earned) return 0;
+    if (body.stashed || body.earned || body.def?.category === "bag") return 0;
     const freeLeft = this.callbacks.getFreePicksLeft ? this.callbacks.getFreePicksLeft() : 0;
     if (body.free && freeLeft > 0) return 0;
     return body.def.price || 3;
+  }
+
+  // v10.0 Find compatible in-bag merge / swallow target under pointer coordinates
+  findInteractionAtClient(dragItem, clientX, clientY) {
+    if (!this.canvas || !dragItem || !dragItem.def) return null;
+    if (dragItem.def.category === "bag" || dragItem.def.category === "tool") return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    let best = null;
+    let bestDist = Infinity;
+    for (const b of this.bodies) {
+      if (b.def.category === "bag" || b.def.category === "tool") continue;
+      const dist = Math.hypot(px - b.x, py - b.y);
+      if (dist <= b.r + 14 && dist < bestDist) {
+        if (this.callbacks.canMergeBodies) {
+          const mInfo = this.callbacks.canMergeBodies(dragItem, b);
+          if (mInfo) {
+            best = { mode: "bag_merge", targetBody: b, mergeInfo: mInfo };
+            bestDist = dist;
+            continue;
+          }
+        }
+        if (this.callbacks.canSwallowInBag && this.callbacks.canSwallowInBag(dragItem, b)) {
+          best = { mode: "bag_swallow", targetBody: b };
+          bestDist = dist;
+        }
+      }
+    }
+    return best;
+  }
+
+  updateDragHover(dragItem, clientX, clientY) {
+    if (!dragItem) {
+      this.dragHoverTargetUid = null;
+      this.dragHoverMode = null;
+      return;
+    }
+    const inter = this.findInteractionAtClient(dragItem, clientX, clientY);
+    this.dragHoverTargetUid = inter ? inter.targetBody.uid : null;
+    this.dragHoverMode = inter ? inter.mode : null;
   }
 
   // Playful toy shake: bounce all slimes inside the pouch!
@@ -227,7 +279,7 @@ class GravityBagEngine {
       this.pendingDrops[i].delay -= clampedDt;
       if (this.pendingDrops[i].delay <= 0) {
         const drop = this.pendingDrops.splice(i, 1)[0];
-        this.spawnBody(drop.def, drop.free, null, null, false, drop.shapeCells || null, drop.isShiny, drop.tier || 1, Boolean(drop.earned));
+        this.spawnBody(drop.def, drop.free, null, null, false, drop.shapeCells || null, drop.isShiny, drop.tier || 1, Boolean(drop.earned), drop.extra || null);
         if (typeof SFX !== "undefined" && SFX.playPickup) SFX.playPickup();
       }
     }
@@ -414,15 +466,40 @@ class GravityBagEngine {
     const pulseOnboarding = this.callbacks.shouldPulseSwallow ? this.callbacks.shouldPulseSwallow() : false;
     let pulsedOnce = false;
 
+    // v10.0 Draw golden dashed link between first in-bag mergeable pair so players notice in-bag synthesis!
+    if (this.callbacks.canMergeBodies && this.bodies.length >= 2) {
+      outerBagPair: for (let i = 0; i < this.bodies.length; i++) {
+        for (let j = i + 1; j < this.bodies.length; j++) {
+          const a = this.bodies[i], b = this.bodies[j];
+          const fakeA = { defId: a.def.id, def: a.def, tier: a.tier || 1, evolvedRecipeId: a.evolvedRecipeId || null, uid: -100 - i };
+          if (this.callbacks.canMergeBodies(fakeA, b)) {
+            const p = 0.55 + 0.45 * Math.sin(this.time * 6);
+            ctx.save();
+            ctx.strokeStyle = `rgba(255, 206, 64, ${0.5 + p * 0.45})`;
+            ctx.lineWidth = 2.6;
+            ctx.setLineDash([5, 4]);
+            ctx.lineDashOffset = -this.time * 22;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+            ctx.restore();
+            break outerBagPair;
+          }
+        }
+      }
+    }
+
     for (const b of this.bodies) {
       const isHovered = b.uid === this.hoveredUid;
+      const isDragTarget = b.uid === this.dragHoverTargetUid;
       const shouldPulse = pulseOnboarding && !pulsedOnce && b.def.swallowable;
       if (shouldPulse) pulsedOnce = true;
 
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.rotate(b.angle);
-      ctx.scale(b.sx * (isHovered ? 1.1 : 1), b.sy * (isHovered ? 1.1 : 1));
+      ctx.scale(b.sx * (isHovered || isDragTarget ? 1.12 : 1), b.sy * (isHovered || isDragTarget ? 1.12 : 1));
 
       // Ground/stack shadow
       ctx.fillStyle = "rgba(68, 49, 35, 0.18)";
@@ -430,13 +507,27 @@ class GravityBagEngine {
       ctx.ellipse(0, b.r * 0.72, b.r * 0.85, b.r * 0.32, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Onboarding or rarity halo
-      if (shouldPulse) {
+      // Onboarding, drag-target, or rarity halo
+      if (isDragTarget) {
+        const p = 0.55 + 0.45 * Math.sin(this.time * 9);
+        ctx.strokeStyle = this.dragHoverMode === "bag_swallow" ? `rgba(76, 201, 240, ${0.7 + p * 0.3})` : `rgba(255, 214, 70, ${0.7 + p * 0.3})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.r + 5 + p * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (shouldPulse) {
         const p = 0.5 + 0.5 * Math.sin(this.time * 6);
         ctx.strokeStyle = `rgba(76, 201, 240, ${0.55 + p * 0.4})`;
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(0, 0, b.r + 4 + p * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (b.def.isRainbow || b.def.rarity === "mythic") {
+        const hue = (this.time * 180) % 360;
+        ctx.strokeStyle = `hsl(${hue}, 95%, 65%)`;
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.r + 4, 0, Math.PI * 2);
         ctx.stroke();
       } else if (b.isShiny) {
         const sp = 0.55 + 0.45 * Math.sin(this.time * 7 + b.uid);
@@ -445,17 +536,43 @@ class GravityBagEngine {
         ctx.beginPath();
         ctx.arc(0, 0, b.r + 3, 0, Math.PI * 2);
         ctx.stroke();
-      } else if (b.def.rarity === "rare" || b.def.isMorphGem) {
-        ctx.strokeStyle = "rgba(110, 166, 223, 0.75)";
-        ctx.lineWidth = 2.5;
+      } else if (b.def.rarity === "epic") {
+        ctx.strokeStyle = "rgba(182, 108, 242, 0.88)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.r + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (b.def.rarity === "rare" || b.def.isMorphGem || b.def.category === "bag") {
+        ctx.strokeStyle = b.def.category === "bag" ? "rgba(232, 168, 56, 0.9)" : "rgba(110, 166, 223, 0.8)";
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.arc(0, 0, b.r + 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (b.def.rarity === "uncommon") {
+        ctx.strokeStyle = "rgba(110, 196, 104, 0.72)";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.r + 2, 0, Math.PI * 2);
         ctx.stroke();
       }
 
       if (b.def.isSlime) {
-        // Bouncy storybook slime blob
-        ctx.fillStyle = b.def.color;
+        // Bouncy storybook slime blob (supports Rainbow & Hybrid dual-gradient!)
+        if (b.def.isRainbow) {
+          const shift = (this.time * 0.5) % 1;
+          const g = ctx.createLinearGradient(-b.r, -b.r, b.r, b.r);
+          g.addColorStop(0, `hsl(${(shift * 360) % 360}, 92%, 70%)`);
+          g.addColorStop(0.5, `hsl(${(shift * 360 + 130) % 360}, 92%, 68%)`);
+          g.addColorStop(1, `hsl(${(shift * 360 + 260) % 360}, 92%, 72%)`);
+          ctx.fillStyle = g;
+        } else if (b.secondColor) {
+          const g = ctx.createLinearGradient(-b.r, -b.r, b.r, b.r);
+          g.addColorStop(0, b.def.color);
+          g.addColorStop(1, b.secondColor);
+          ctx.fillStyle = g;
+        } else {
+          ctx.fillStyle = b.def.color;
+        }
         ctx.strokeStyle = isHovered ? "#ffe27a" : "#593d28";
         ctx.lineWidth = isHovered ? 2.6 : 1.8;
         ctx.beginPath();
@@ -499,10 +616,10 @@ class GravityBagEngine {
           ctx.strokeRect(px, py, sq - 0.6, sq - 0.6);
         }
       } else {
-        // Token badge for weapons, food, morph gems, wind chime, surgery tools
-        ctx.fillStyle = "#fff9ed";
-        ctx.strokeStyle = isHovered ? "#e6a82e" : "#7c5838";
-        ctx.lineWidth = isHovered ? 2.5 : 1.8;
+        // Token badge for weapons, food, morph gems, wind chime, surgery tools, and free drop expansion bags!
+        ctx.fillStyle = b.def.category === "bag" ? "#fff2d1" : "#fff9ed";
+        ctx.strokeStyle = isHovered ? "#e6a82e" : (b.def.category === "bag" ? (b.def.color || "#b87a3d") : "#7c5838");
+        ctx.lineWidth = isHovered ? 2.6 : 2;
         ctx.beginPath();
         ctx.arc(0, 0, b.r, 0, Math.PI * 2);
         ctx.fill();
@@ -510,31 +627,74 @@ class GravityBagEngine {
 
         const iconMap = {
           item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️",
+          item_wind_chime: "🎐", relic_windchime: "🎐",
           gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡",
           gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
           gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡",
           gem_boomerang: "🪃", gem_meteor: "☄️", gem_turret: "🗼", gem_trap_mine: "💣", gem_spiral: "🌪️", gem_beam_prism: "🔦",
-          relic_windchime: "🎐", tool_knife: "🔪", tool_fuse: "💊", tool_mold: "🍪"
+          tool_knife: "🔪", tool_fuse: "💊", tool_mold: "🍪"
         };
-        ctx.font = `${Math.round(b.r * 1.15)}px sans-serif`;
+        ctx.font = `${Math.round(b.r * 1.1)}px sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(iconMap[b.def.id] || "✨", 0, 1);
+        ctx.fillText(b.def.category === "bag" ? "🎒" : (iconMap[b.def.id] || "✨"), 0, 1);
       }
 
       ctx.restore();
 
-      // Element mini-badge (top-left) for instant slime identification without hovering!
-      if (b.def.isSlime && b.def.element) {
-        const elIcon = { fire: "🔥", frost: "❄️", volt: "⚡", leaf: "🌿", arcane: "🔮", wind: "💨", rock: "🪨" }[b.def.element];
-        if (elIcon) {
-          ctx.save();
-          ctx.font = "10.5px sans-serif";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(elIcon, b.x - b.r * 0.62, b.y - b.r * 0.62);
-          ctx.restore();
-        }
+      // Color-family mini-badge (top-left) for instant slime role identification!
+      if (b.def.isSlime && b.def.colorFamily && GAME_DATA.COLOR_FAMILIES?.[b.def.colorFamily]) {
+        ctx.save();
+        ctx.font = "10.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(GAME_DATA.COLOR_FAMILIES[b.def.colorFamily].icon, b.x - b.r * 0.64, b.y - b.r * 0.64);
+        ctx.restore();
+      } else if (b.def.category === "bag") {
+        ctx.save();
+        ctx.fillStyle = "rgba(86, 54, 22, 0.92)";
+        ctx.beginPath();
+        ctx.roundRect(b.x - 18, b.y + b.r - 4, 36, 13, 6);
+        ctx.fill();
+        ctx.fillStyle = "#ffe580";
+        ctx.font = "900 8.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`+${(b.def.cells || []).length}格`, b.x, b.y + b.r + 2.5);
+        ctx.restore();
+      }
+
+      // Swallowed stomach count mini-badge
+      if (b.swallowed && b.swallowed.length > 0) {
+        ctx.save();
+        ctx.fillStyle = "rgba(52, 132, 178, 0.92)";
+        ctx.beginPath();
+        ctx.roundRect(b.x + b.r * 0.35 - 10, b.y + b.r * 0.35 - 6, 20, 12, 6);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "800 8.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`🫧${b.swallowed.length}`, b.x + b.r * 0.35, b.y + b.r * 0.35);
+        ctx.restore();
+      }
+
+      // Drag-over action pill inside Gravity Bag!
+      if (isDragTarget) {
+        ctx.save();
+        ctx.fillStyle = "rgba(74, 46, 18, 0.95)";
+        ctx.beginPath();
+        ctx.roundRect(b.x - 32, b.y - b.r - 17, 64, 17, 8);
+        ctx.fill();
+        ctx.strokeStyle = this.dragHoverMode === "bag_swallow" ? "#4cc9f0" : "#ffe066";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = "#fff8dc";
+        ctx.font = "900 9.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.dragHoverMode === "bag_swallow" ? "🫧放手吞噬" : "✨袋內合成", b.x, b.y - b.r - 8.5);
+        ctx.restore();
       }
 
       // B5: Shiny mutation star indicator

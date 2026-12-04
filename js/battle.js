@@ -41,6 +41,8 @@ class BattleEngine {
     this.rallyFlag = null;
     this.rallySprintTimer = 0;
     this.dodgeFrenzyTimer = 0;
+    this.perfectDodgesThisRun = 0;
+    this.deathsThisWave = 0;
     this.hoveredEntity = null;
 
     this.companions = [];
@@ -117,11 +119,11 @@ class BattleEngine {
       let hit = null;
       let bestDist = Infinity;
 
-      // 1. Enemies & Bosses (highest priority)
+      // 1. Enemies & Bosses (highest priority, accounting for flying airZ offset)
       for (const en of this.enemies) {
         if (!en || en.hp <= 0) continue;
-        const r = (en.radius || en.def?.radius || 16) + 8;
-        const d = Math.hypot(mx - en.x, my - en.y);
+        const r = (en.radius || en.def?.radius || 16) + 10;
+        const d = Math.hypot(mx - en.x, my - (en.y - (en.airZ || 0)));
         if (d <= r && d < bestDist) {
           bestDist = d;
           hit = { type: "enemy", ref: en };
@@ -187,9 +189,9 @@ class BattleEngine {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const b = this.getArenaBounds();
-    this.hero.x = Math.max(b.minX, Math.min(b.maxX, this.hero.x || this.width * 0.24));
+    this.hero.x = Math.max(b.minX, Math.min(b.maxX, this.hero.x || this.width * 0.48));
     this.hero.y = Math.max(b.minY, Math.min(b.maxY, this.hero.y || this.height * 0.72));
-    this.base.x = this.width * 0.14;
+    this.base.x = this.width * 0.50;
     this.base.y = this.height * 0.70;
     this.syncCompanionsFromBoard();
     if (window.PhaserFX) window.PhaserFX.syncSize(this.width, this.height);
@@ -204,7 +206,7 @@ class BattleEngine {
 
   syncCompanionsFromBoard() {
     const stats = this.board.boardStats || this.board.evaluateBoard();
-    const maxCap = this.board.getMaxActiveSlimes ? this.board.getMaxActiveSlimes() : 4;
+    const maxCap = this.board.getMaxActiveSlimes ? this.board.getMaxActiveSlimes() : 6;
     const actives = (stats.activeSlimes || []).slice(0, maxCap);
     const oldMap = new Map(this.companions.map(c => [c.uid, c]));
     const b = this.getArenaBounds();
@@ -269,13 +271,15 @@ class BattleEngine {
     this.difficulty = difficulty || { id: "hard", hpMult: 1.35, dmgMult: 1.25, spdMult: 1.1 };
     this.agilityMult = agilityMult;
     this.hero.maxHp = maxHp; this.hero.hp = maxHp; this.hero.shield = 0;
-    this.hero.x = this.width * 0.24; this.hero.y = this.height * 0.72;
+    this.hero.x = this.width * 0.48; this.hero.y = this.height * 0.72;
     this.hero.vx = 0; this.hero.vy = 0; this.hero.facing = 1;
     this.hero.awakening = 0; this.hero.overdriveTimer = 0; this.hero.whistleBuffTimer = 0;
-    this.base = { active: this.gameMode === "defense", x: this.width * 0.14, y: this.height * 0.70, hp: 220, maxHp: 220, hitFlash: 0 };
+    this.base = { active: this.gameMode === "defense", x: this.width * 0.50, y: this.height * 0.70, hp: 220, maxHp: 220, hitFlash: 0 };
     this.waveTimeLimit = 0; this.waveTimeLeft = 0;
     this.activeEventMod = null;
     this.killsThisRun = 0;
+    this.perfectDodgesThisRun = 0;
+    this.deathsThisWave = 0;
     this.clearTransientBattleState();
     this.inBattle = false;
     this.runStats = { wallSlams: 0, bleeds: 0, ailments: 0, mimicsKilled: 0, totalDmgByUid: new Map() };
@@ -296,7 +300,7 @@ class BattleEngine {
     }
   }
 
-  pickEdgeSpawn(kind, indexHint = 0) {
+  pickEdgeSpawn(kind, indexHint = 0, side = "right") {
     const def = GAME_DATA.ENEMIES[kind];
     const pad = def.radius + 12;
     const b = this.getArenaBounds();
@@ -304,8 +308,29 @@ class BattleEngine {
     const y = def.isBoss
       ? (b.minY + laneSpan * 0.52)
       : (b.minY + 8 + ((indexHint * 37 + Math.random() * 60) % 100) / 100 * laneSpan);
-    const x = this.width + pad;
-    return { side: "right", x, y, edgeX: this.width - 14, edgeY: y };
+    const isLeft = side === "left";
+    const x = isLeft ? -pad : (this.width + pad);
+    const edgeX = isLeft ? 16 : (this.width - 16);
+    return { side: isLeft ? "left" : "right", x, y, edgeX, edgeY: y };
+  }
+
+  isEnemyAirborne(enemy) {
+    if (!enemy || !enemy.def?.isFlying) return false;
+    return (enemy.airZ || 0) > 10 && (enemy.groundedTimer || 0) <= 0 && (enemy.landTimer || 0) <= 0 && (enemy.freezeTimer || 0) <= 0;
+  }
+
+  groundEnemy(enemy, duration = 3.5) {
+    if (!enemy || !enemy.def?.isFlying) return false;
+    const wasAir = this.isEnemyAirborne(enemy);
+    enemy.groundedTimer = Math.max(enemy.groundedTimer || 0, duration);
+    enemy.airZ = 0;
+    enemy.staggerTimer = Math.max(enemy.staggerTimer || 0, 0.9);
+    if (wasAir) {
+      this.effects.push({ type: "ring", x: enemy.x, y: enemy.y, radius: enemy.def.radius + 22, color: "#9ee8ff", life: 0.34, maxLife: 0.34 });
+      this.floatingNums.push({ x: enemy.x, y: enemy.y - enemy.def.radius - 14, text: "⬇️ 擊墜!", color: "#8ee4ff", scale: 1.15, life: 0.95 });
+      if (SFX.playClang) SFX.playClang();
+    }
+    return true;
   }
 
   startWave(waveDef, baseHeroMaxHp, startShieldBonus = 0, agilityMult = 1.0, eventMod = null) {
@@ -335,13 +360,14 @@ class BattleEngine {
 
     if (this.gameMode === "defense") {
       this.base.active = true;
-      this.base.x = this.width * 0.5; this.base.y = this.height * 0.52;
+      this.base.x = this.width * 0.5; this.base.y = this.height * 0.68;
       this.base.hp = Math.min(this.base.maxHp, this.base.hp + 22);
     }
     this.waveTimeLimit = this.gameMode === "time_attack" ? (waveDef.type === "boss" ? 160 : 115) : 0;
     this.waveTimeLeft = this.waveTimeLimit;
 
     this.clearTransientBattleState();
+    this.deathsThisWave = 0;
     this.board.impulseQueue = [];
     this.board.waveRings = [];
     this.foodTimers.clear();
@@ -376,11 +402,14 @@ class BattleEngine {
         ? [1.2, 16.5, 32.0, 46.0]
         : [1.0, 14.5, 28.0, 42.0];
     let idx = 0;
+    let bossSpawnedCount = 0;
     for (const group of waveDef.enemies) {
       const def = GAME_DATA.ENEMIES[group.kind];
       if (def && def.isBoss) {
         for (let i = 0; i < group.count; i++) {
-          const pt = this.pickEdgeSpawn(group.kind, idx++);
+          const bossSide = bossSpawnedCount % 2 === 1 ? "left" : "right";
+          bossSpawnedCount++;
+          const pt = this.pickEdgeSpawn(group.kind, idx++, bossSide);
           const enterAt = i === 0 ? 3.8 : 24.0;
           this.spawnQueue.push({ time: enterAt + i * 3.0, kind: group.kind, ...pt });
         }
@@ -399,14 +428,19 @@ class BattleEngine {
         const withinIdx = Math.floor(i / (isLargeElite ? Math.max(1, numSquads - 1) : numSquads));
         const baseT = squadTimes[squadIdx] / Math.pow(spawnRate, 0.35);
         const t = Math.max(0.8, baseT + withinIdx * (isMedium ? 1.1 : 0.65) + Math.random() * 0.4);
-        const pt = this.pickEdgeSpawn(group.kind, idx++);
+        // v10.0 Bidirectional Left + Right Spawns (W1 Squad 0 spawns right for clean onboarding; all other squads flank both sides!)
+        let side = "right";
+        if (waveDef.wave >= 2 || squadIdx >= 1) {
+          side = ((idx + squadIdx) % 2 === 1) ? "left" : "right";
+        }
+        const pt = this.pickEdgeSpawn(group.kind, idx++, side);
         this.spawnQueue.push({ time: t, kind: group.kind, ...pt });
       }
     }
     this.spawnQueue.sort((a, b) => a.time - b.time);
     // 45% chance on W3-W7 to spawn a Golden Mimic Chest mid-wave!
     if (waveDef.wave >= 3 && waveDef.wave <= 7 && Math.random() < 0.45) {
-      const mpt = this.pickEdgeSpawn("mimic", 99);
+      const mpt = this.pickEdgeSpawn("mimic", 99, Math.random() < 0.5 ? "left" : "right");
       this.spawnQueue.push({ time: 11 + Math.random() * 10, kind: "mimic", ...mpt });
       this.spawnQueue.sort((a, b) => a.time - b.time);
     }
@@ -439,7 +473,7 @@ class BattleEngine {
     // Hard & Nightmare Elite Affixes from W3/W4 onward
     let affix = null;
     const diffId = this.difficulty?.id || "normal";
-    const eligibleAffix = entry.kind === "knight" || entry.kind === "golem" || entry.kind === "mage" || entry.kind === "elite_slime_guard";
+    const eligibleAffix = entry.kind === "knight" || entry.kind === "golem" || entry.kind === "mage" || entry.kind === "elite_slime_guard" || entry.kind === "wind_griffin";
     if (eligibleAffix && ((diffId === "hard" && wNum >= 4) || (diffId === "nightmare" && wNum >= 3))) {
       const chance = diffId === "nightmare" ? 0.58 : 0.36;
       if (Math.random() < chance) {
@@ -449,7 +483,7 @@ class BattleEngine {
     }
 
     const startShield = entry.kind === "golem" ? Math.round(maxHp * 0.25) : 0;
-    const skillInit = entry.kind === "shroom_brute" ? 2.6 : entry.kind === "knight" ? 2.8 : entry.kind === "mage" ? 2.5 : entry.kind === "elite_slime_guard" ? 3.0 : entry.kind === "golem" ? 3.4 : 99;
+    const skillInit = entry.kind === "shroom_brute" ? 2.6 : entry.kind === "knight" ? 2.8 : entry.kind === "mage" ? 2.5 : entry.kind === "hornet_sprite" ? 2.8 : entry.kind === "wind_griffin" ? 3.2 : entry.kind === "elite_slime_guard" ? 3.0 : entry.kind === "golem" ? 3.4 : 99;
 
     this.enemies.push({
       kind: entry.kind, def, affix, x: entry.x, y: entry.y, vx: 0, vy: 0,
@@ -467,7 +501,10 @@ class BattleEngine {
       windupTimer: 0,
       chargeState: null,
       leapState: null,
-      airZ: 0,
+      airZ: def.isFlying ? (def.flyHeight || 30) : 0,
+      airCycleTimer: def.isFlying ? ((def.airCooldown || 3.5) * (0.65 + Math.random() * 0.5)) : 0,
+      landTimer: 0,
+      groundedTimer: 0,
       bossSkillTimer: def.isKingSlime ? 3.0 : 3.2,
       bossPatternIdx: 0,
       bossReinforceIdx: 0
@@ -475,11 +512,11 @@ class BattleEngine {
   }
 
   triggerBubbleBurst() {
-    this.healHero(10);
-    this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 135, color: "#d48cff", life: 0.4, maxLife: 0.4 });
+    this.healHero(12);
+    this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 138, color: "#d48cff", life: 0.4, maxLife: 0.4 });
     for (const e of [...this.enemies]) {
-      if (Math.hypot(e.x - this.hero.x, e.y - this.hero.y) <= 145) {
-        this.damageEnemy(e, 28, true, "#f0c4ff");
+      if (Math.hypot(e.x - this.hero.x, e.y - this.hero.y) <= 150) {
+        this.damageEnemy(e, 32, true, "#f0c4ff");
       }
     }
     SFX.playSynthesize();
@@ -572,10 +609,15 @@ class BattleEngine {
       if (comp) comp.closingIn = false;
       if (item.charge >= 1.0 && item.castLockout <= 0 && this.enemies.length > 0) {
         if (comp && comp.dead) continue;
-        // v8.5 Melee Slimes MUST close into melee strike range before firing!
+        // v8.5 & v10.0 Melee Slimes MUST close into melee strike range (and wait for airborne foes to land/be grounded unless canHitAir!)
         if (c.attackStyle === "melee" && comp) {
-          const tgt = this.findNearestEnemy(comp.x, comp.y);
+          const tgt = this.findNearestEnemy(comp.x, comp.y, Boolean(c.canHitAir));
           if (!tgt) continue;
+          if (!c.canHitAir && this.isEnemyAirborne(tgt)) {
+            comp.closingIn = true;
+            item.charge = 0.99;
+            continue;
+          }
           const strikeReach = (c.meleeRange || 64) + (tgt.def?.radius || 16) + 12;
           const dist = Math.hypot(tgt.x - comp.x, tgt.y - comp.y);
           if (dist > strikeReach) {
@@ -704,11 +746,32 @@ class BattleEngine {
     this.effects.push({ type: "bridge", x1: this.width, y1: sy, x2: sx, y2: sy, color: item.def.accent || "#ffe985", life: 0.16, maxLife: 0.16 });
     if (c.heal > 0) this.healHero(c.heal);
 
-    const target = this.findNearestEnemy(sx, sy);
+    const target = this.findNearestEnemy(sx, sy, Boolean(c.canHitAir));
     if (!target) return;
     if (comp) comp.facing = target.x >= sx ? 1 : -1;
 
     SFX.playCast(item.def.element);
+
+    // v10.0 Mythic Rainbow Slime Signature: Homing Prismatic Air+Ground Orbs + Random Dual Ailments!
+    if (item.def.isRainbow) {
+      const count = Math.max(2, c.projectiles || 2);
+      const baseAng = Math.atan2(target.y - sy, target.x - sx);
+      const rainbowPalette = ["#ff6b9d", "#ffd166", "#66e0a3", "#5ec4ff", "#b88cff"];
+      for (let i = 0; i < count; i++) {
+        const ang = baseAng + (i - (count - 1) / 2) * 0.28;
+        this.projectiles.push({
+          sourceUid: item.uid, sourceItem: item,
+          x: sx, y: sy, vx: Math.cos(ang) * 305, vy: Math.sin(ang) * 305,
+          dmg: dmgVal, crit: c.crit + 0.12, aoe: Math.max(44, c.aoe || 54), slow: 0.3,
+          pierceLeft: 1, bouncesLeft: c.bounces || 1, homing: true, canHitAir: true, isRainbowProj: true,
+          forkLeft: hasFork ? 1 : 0, knockback: Math.round(145 * kbMult),
+          color: rainbowPalette[(i + Math.floor(this.time * 4)) % rainbowPalette.length],
+          accent: "#ffffff", radius: 10, life: 2.4, hitSet: new Set()
+        });
+      }
+      this.effects.push({ type: "ring", x: sx, y: sy, radius: 56, color: "#ff9ce3", life: 0.32, maxLife: 0.32 });
+      return;
+    }
 
     // Morph Gem: Nova triggers 8-way 360° Elemental Nova radiating from 22px outside target (prevents point-blank Boss shotgunning!)
     if (morphs.includes("nova")) {
@@ -1590,7 +1653,7 @@ class BattleEngine {
         const dx = tx - c.x, dy = ty - c.y, d = Math.hypot(dx, dy) || 1;
         if (d > 14) { steerX = (dx / d) * maxSpd * 1.12; steerY = (dy / d) * maxSpd * 1.12; }
         if (this.inBattle && this.enemies.length > 0 && c.role !== "ranged") {
-          const nearest = this.findNearestEnemy(c.x, c.y);
+          const nearest = this.findNearestEnemy(c.x, c.y, Boolean(c.item?.computed?.canHitAir));
           if (nearest && c.tackleTimer <= 0 && Math.hypot(nearest.x - c.x, nearest.y - c.y) <= nearest.def.radius + 26) {
             c.tackleTimer = 1.15; c.castPop = 0.85;
             this.damageEnemy(nearest, Math.max(4, Math.round((c.item.computed?.finalDamage || 10) * 0.35)), false, c.item.def.accent);
@@ -1608,7 +1671,7 @@ class BattleEngine {
         const dx = c.wanderX - c.x, dy = c.wanderY - c.y, d = Math.hypot(dx, dy) || 1;
         if (d > 8) { steerX = (dx / d) * maxSpd * 0.62; steerY = (dy / d) * maxSpd * 0.62; }
       } else {
-        const nearest = this.findNearestEnemy(c.x, c.y);
+        const nearest = this.findNearestEnemy(c.x, c.y, Boolean(c.item?.computed?.canHitAir));
         if (c.role === "melee_support" && !c.closingIn) {
           // Stay close to hero / frontline and swat nearby threats
           const ang = this.time * 1.45 + c.bouncePhase;
@@ -1624,7 +1687,7 @@ class BattleEngine {
           else if (c.role === "ranged" && d < pref - 22) { steerX -= (dx / d) * maxSpd * 0.9; steerY -= (dy / d) * maxSpd * 0.9; }
           else { steerX += (-dy / d) * c.strafeDir * maxSpd * 0.62; steerY += (dx / d) * c.strafeDir * maxSpd * 0.62; }
 
-          if (c.role !== "ranged" && c.tackleTimer <= 0 && d <= nearest.def.radius + 28) {
+          if (c.role !== "ranged" && c.tackleTimer <= 0 && d <= nearest.def.radius + 28 && (!this.isEnemyAirborne(nearest) || c.item?.computed?.canHitAir)) {
             c.tackleTimer = 1.15; c.castPop = 0.85;
             this._activeCastUid = c.uid;
             this._activeCastItem = c.item;
@@ -1699,10 +1762,14 @@ class BattleEngine {
     for (let i = this.vortices.length - 1; i >= 0; i--) {
       const v = this.vortices[i];
       v.life -= dt;
-      if (!this.physics) {
-        for (const e of this.enemies) {
-          const dx = v.x - e.x, dy = v.y - e.y, d = Math.hypot(dx, dy) || 1;
-          if (d < v.radius * 1.45 && d > 10) {
+      for (const e of this.enemies) {
+        const dx = v.x - e.x, dy = v.y - e.y, d = Math.hypot(dx, dy) || 1;
+        if (d < v.radius * 1.45) {
+          // v10.0 Gravity Vortex slams airborne enemies to the ground!
+          if (e.def?.isFlying && this.isEnemyAirborne(e)) {
+            this.groundEnemy(e, 3.5);
+          }
+          if (!this.physics && d > 10) {
             const pull = (e.def.isBoss ? 35 : 115) * dt;
             e.x += (dx / d) * pull; e.y += (dy / d) * pull;
           }
@@ -1711,7 +1778,10 @@ class BattleEngine {
       if (v.life <= 0) {
         this.effects.push({ type: "ring", x: v.x, y: v.y, radius: v.radius, color: "#b68cff", life: 0.3, maxLife: 0.3 });
         for (const e of [...this.enemies]) {
-          if (Math.hypot(e.x - v.x, e.y - v.y) <= v.radius + e.def.radius) this.damageEnemy(e, v.dmg, false, "#e4d4ff");
+          if (Math.hypot(e.x - v.x, e.y - v.y) <= v.radius + e.def.radius) {
+            if (e.def?.isFlying) this.groundEnemy(e, 3.5);
+            this.damageEnemy(e, v.dmg, false, "#e4d4ff");
+          }
         }
         SFX.playCast("volt");
         this.vortices.splice(i, 1);
@@ -1855,6 +1925,7 @@ class BattleEngine {
           enemy.freezeGauge = 0;
           enemy.freezeTimer = enemy.def?.isBoss ? 0.75 : 1.65;
           enemy.freezeImmunity = enemy.def?.isBoss ? 9.0 : 6.5;
+          if (enemy.def?.isFlying) this.groundEnemy(enemy, 3.5);
           this.effects.push({ type: "ring", x: enemy.x, y: enemy.y, radius: enemy.def.radius + 16, color: "#9ee8ff", life: 0.35, maxLife: 0.35 });
           this.floatingNums.push({ x: enemy.x, y: enemy.y - enemy.def.radius - 12, text: "❄️凍結!", color: "#a8ecff", scale: 1.05, life: 0.85 });
           if (window.PhaserFX) window.PhaserFX.emitAilment(enemy.x, enemy.y, "freeze");
@@ -1908,6 +1979,7 @@ class BattleEngine {
     } else if (this.rallySprintTimer > 0 && heroDist <= radius + 135) {
       // ✨ PERFECT RALLY DODGE! Reward active flag dodging with +22% counter-attack frenzy!
       this.dodgeFrenzyTimer = 2.2;
+      this.perfectDodgesThisRun = (this.perfectDodgesThisRun || 0) + 1;
       this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 46, color: "#ffe570", life: 0.35, maxLife: 0.35 });
       this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 38, text: "✨ 完美閃避！", color: "#ffe570", scale: 1.15, life: 0.95 });
       if (SFX.playPurr) SFX.playPurr();
@@ -2023,6 +2095,29 @@ class BattleEngine {
       if ((e.staggerTimer || 0) > 0) e.staggerTimer = Math.max(0, e.staggerTimer - dt);
       if ((e.shieldStanceTimer || 0) > 0) e.shieldStanceTimer = Math.max(0, e.shieldStanceTimer - dt);
       if ((e.windupTimer || 0) > 0) e.windupTimer = Math.max(0, e.windupTimer - dt);
+
+      // v10.0 Aerial Enemy Flight / Dive-Land / Grounded Cycle (Prevents pure-melee soft-locks!)
+      if (e.def.isFlying && !e.leapState) {
+        if ((e.groundedTimer || 0) > 0) {
+          e.groundedTimer = Math.max(0, e.groundedTimer - dt);
+          e.airZ = Math.max(0, (e.airZ || 0) - 180 * dt);
+        } else if ((e.landTimer || 0) > 0) {
+          e.landTimer = Math.max(0, e.landTimer - dt);
+          e.airZ = Math.max(0, (e.airZ || 0) - 150 * dt);
+          if (e.landTimer <= 0) {
+            e.airCycleTimer = e.def.airCooldown || 3.6;
+          }
+        } else if ((e.freezeTimer || 0) > 0 || (e.staggerTimer || 0) > 0) {
+          e.airZ = Math.max(0, (e.airZ || 0) - 180 * dt);
+        } else {
+          const targetZ = e.def.flyHeight || 30;
+          e.airZ = (e.airZ || 0) + (targetZ - (e.airZ || 0)) * Math.min(1, dt * 6);
+          e.airCycleTimer = (e.airCycleTimer || 3.5) - dt;
+          if (e.airCycleTimer <= 0) {
+            e.landTimer = e.def.landDuration || 1.85;
+          }
+        }
+      }
       if (e.poisonStacks && e.poisonStacks.length > 0) {
         for (let ps = e.poisonStacks.length - 1; ps >= 0; ps--) {
           e.poisonStacks[ps].life -= dt;
@@ -2253,6 +2348,58 @@ class BattleEngine {
                 ally.shield = (ally.shield || 0) + Math.round(ally.maxHp * 0.22);
                 this.effects.push({ type: "ring", x: ally.x, y: ally.y, radius: ally.def.radius + 12, color: "#d4b3ff", life: 0.32, maxLife: 0.32 });
               }
+            }
+          } else if (e.kind === "hornet_sprite" && dist <= 240) {
+            // 🐝 Aerial Stinger Dive Bomb: 1.05s red circle -> swoops down & lands 1.7s!
+            e.skillTimer = 5.4;
+            e.windupTimer = 0.85;
+            const tx = targetObj.x, ty = targetObj.y;
+            this.telegraphs.push({
+              kind: "circle", x: tx, y: ty, radius: 48, dmg: skillDmg,
+              life: 1.05, maxLife: 1.05, color: "#e8b339", caster: e, cancelOnCasterDeath: true,
+              onImpact: () => {
+                if (!e || e.hp <= 0) return;
+                e.x = Math.max(b.minX + 18, Math.min(b.maxX - 18, tx));
+                e.y = Math.max(b.minY + 14, Math.min(b.maxY - 14, ty));
+                e.landTimer = 1.75;
+                e.airZ = 0;
+              }
+            });
+          } else if (e.kind === "wind_griffin") {
+            // 🦅 Large Aerial Elite Wind Griffin: Twin Wind Blades OR Dive Slam (-> 1.6s Stagger!)
+            e.skillTimer = 5.6;
+            e.skillCount = (e.skillCount || 0) + 1;
+            if (e.skillCount % 2 === 1) {
+              e.windupTimer = 1.05;
+              const baseAng = Math.atan2(targetObj.y - e.y, targetObj.x - e.x);
+              this.telegraphs.push({
+                kind: "line", x: e.x, y: e.y, angle: baseAng, length: 240, width: 42,
+                dmg: Math.round(skillDmg * 0.9), life: 1.05, maxLife: 1.05, color: "#5cb8e4", caster: e, cancelOnCasterDeath: true,
+                onImpact: () => {
+                  if (!e || e.hp <= 0) return;
+                  for (const off of [-0.18, 0.18]) {
+                    const a = baseAng + off;
+                    this.enemyProjectiles.push({
+                      x: e.x, y: e.y, vx: Math.cos(a) * 235, vy: Math.sin(a) * 235,
+                      dmg: Math.round(e.def.dmg * evDmgMult * 0.9), color: "#9ee8ff", radius: 9
+                    });
+                  }
+                }
+              });
+            } else {
+              // Aerial Dive Slam -> Lands with 1.6s Stagger Punish Window!
+              const tx = Math.max(b.minX + 30, Math.min(b.maxX - 30, targetObj.x));
+              const ty = Math.max(b.minY + 20, Math.min(b.maxY - 20, targetObj.y));
+              e.leapState = { sx: e.x, sy: e.y, tx, ty, elapsed: 0, dur: 1.15 };
+              this.telegraphs.push({
+                kind: "circle", x: tx, y: ty, radius: 74, dmg: Math.round(skillDmg * 1.1),
+                life: 1.15, maxLife: 1.15, color: "#6ea8d6", caster: e, cancelOnCasterDeath: true,
+                onImpact: () => {
+                  if (!e || e.hp <= 0) return;
+                  e.landTimer = 2.0;
+                  e.airZ = 0;
+                }
+              });
             }
           } else if (e.kind === "elite_slime_guard" && dist <= 250) {
             // 🔵 Bull Rush Charge Arrow (1.05s) -> Rocket Charge -> 1.8s Dizzy Stagger Window!
@@ -2542,6 +2689,14 @@ class BattleEngine {
     const isCrit = Math.random() < p.crit;
     const dmg = Math.round(p.dmg * (isCrit ? 1.65 : 1));
     this.damageEnemy(enemy, dmg, isCrit, p.accent);
+    // v10.0 Mythic Rainbow Slime projectile applies 2 random elemental ailments on hit!
+    if (p.isRainbowProj && enemy && enemy.hp > 0) {
+      const els = ["fire", "frost", "volt", "leaf", "rock"];
+      const i1 = Math.floor(Math.random() * els.length);
+      const i2 = (i1 + 1 + Math.floor(Math.random() * (els.length - 1))) % els.length;
+      this.applyAilment(enemy, els[i1], dmg, false);
+      this.applyAilment(enemy, els[i2], dmg, false);
+    }
     SFX.playHit();
     // Fork Support Gem: split into 2 angled child projectiles on first hit!
     if ((p.forkLeft || 0) > 0 && this.projectiles.length < 90) {
@@ -2619,6 +2774,16 @@ class BattleEngine {
     if (isAoeOrWall && enemy.affix === "armored") mult *= 0.6;
     const caster = this._activeCastItem;
     const casterMorphs = caster?.computed?.morphs || [];
+    // v10.0 Anti-Air Bonus (+25% dmg when ranged/anti-air hits an airborne enemy!)
+    if (!isDot && this.isEnemyAirborne(enemy)) {
+      if (caster?.computed?.canHitAir || caster?.def?.canHitAir || caster?.def?.isRainbow) {
+        mult *= 1.25;
+        if (!isCrit) color = "#9ee8ff";
+      } else if (!caster) {
+        // Hero melee swipe vs airborne target deals reduced 65% damage (never soft-locks)
+        mult *= 0.65;
+      }
+    }
     if (!isDot && caster && caster.def?.element) {
       this.applyAilment(enemy, caster.def.element, rawDmg, false);
     }
@@ -2743,6 +2908,7 @@ class BattleEngine {
     if (comp.hp <= 0) {
       comp.dead = true;
       comp.wasFallenPrevWave = true;
+      this.deathsThisWave = (this.deathsThisWave || 0) + 1;
       comp.item.isFallen = true;
       comp.item.charge = 0;
       this.effects.push({ type: "puff", x: comp.x, y: comp.y, color: comp.item.def.accent || "#ffffff", radius: 22, life: 0.4, maxLife: 0.4 });
@@ -2784,10 +2950,16 @@ class BattleEngine {
     }
   }
 
-  findNearestEnemy(x, y) {
+  findNearestEnemy(x, y, canHitAir = true) {
     let best = null, bestD = Infinity;
-    for (const e of this.enemies) { const d = Math.hypot(e.x - x, e.y - y); if (d < bestD) { bestD = d; best = e; } }
-    return best;
+    let fallback = null, fallbackD = Infinity;
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d < fallbackD) { fallbackD = d; fallback = e; }
+      if (!canHitAir && this.isEnemyAirborne(e)) continue;
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    return best || fallback;
   }
 
   pointToSegmentDist(px, py, x1, y1, x2, y2) {
@@ -3020,12 +3192,14 @@ class BattleEngine {
     if (this.inBattle) {
       for (const entry of this.spawnQueue) {
         const dtLeft = entry.time - this.waveTimer;
-        if (dtLeft > 0 && dtLeft <= 0.85) {
-          ctx.save(); ctx.globalAlpha = 0.55 + (0.5 + 0.5 * Math.sin(this.time * 22)) * 0.45;
-          ctx.fillStyle = GAME_DATA.ENEMIES[entry.kind].isBoss ? "#ff3d2e" : "#f27a3a";
-          ctx.beginPath(); ctx.arc(entry.edgeX, entry.edgeY, GAME_DATA.ENEMIES[entry.kind].isBoss ? 14 : 9, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#fff8eb"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillText("!", entry.edgeX, entry.edgeY + 0.5); ctx.restore();
+        if (dtLeft > 0 && dtLeft <= 0.95) {
+          const eDef = GAME_DATA.ENEMIES[entry.kind] || {};
+          const isLeft = entry.side === "left";
+          ctx.save(); ctx.globalAlpha = 0.58 + (0.5 + 0.5 * Math.sin(this.time * 22)) * 0.42;
+          ctx.fillStyle = eDef.isBoss ? "#ff3d2e" : (eDef.isFlying ? "#52a8e8" : "#f27a3a");
+          ctx.beginPath(); ctx.arc(entry.edgeX, entry.edgeY, eDef.isBoss ? 15 : 10, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#fff8eb"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(eDef.isFlying ? "🪽" : (isLeft ? "▶" : "◀"), entry.edgeX, entry.edgeY + 0.5); ctx.restore();
         }
       }
     }
@@ -3428,14 +3602,30 @@ class BattleEngine {
     ctx.fillStyle = "rgba(68, 49, 35, 0.18)"; ctx.beginPath(); ctx.ellipse(0, 12 + bounce * 6, 14 * sz, 5, 0, 0, Math.PI * 2); ctx.fill();
     ctx.save();
     ctx.scale(c.facing * (1 + bounce * 0.1) * pop * sz, (1 - bounce * 0.1) * (2 - pop * 0.85) * sz);
-    ctx.fillStyle = c.hitFlash > 0 ? "#ffffff" : c.item.def.color;
+    if (c.hitFlash > 0) {
+      ctx.fillStyle = "#ffffff";
+    } else if (c.item.def.isRainbow) {
+      const sh = (this.time * 0.6) % 1;
+      const rg = ctx.createLinearGradient(-16, -16, 16, 14);
+      rg.addColorStop(0, `hsl(${(sh * 360) % 360}, 95%, 68%)`);
+      rg.addColorStop(0.5, `hsl(${(sh * 360 + 130) % 360}, 95%, 68%)`);
+      rg.addColorStop(1, `hsl(${(sh * 360 + 250) % 360}, 95%, 70%)`);
+      ctx.fillStyle = rg;
+    } else {
+      ctx.fillStyle = c.item.def.color;
+    }
     ctx.beginPath(); ctx.moveTo(0, -16); ctx.bezierCurveTo(16, -6, 17, 13, 0, 13); ctx.bezierCurveTo(-17, 13, -16, -6, 0, -16); ctx.fill();
     ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-3.5, 0, 3.6, 0, Math.PI * 2); ctx.arc(5.5, 0, 3.6, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-2.5, 0, 1.8, 0, Math.PI * 2); ctx.arc(6.5, 0, 1.8, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
 
-    // v5.4 Tier indicator (★ for Tier 2, 👑 for Tier 3 Royal) floating above battle slime
-    if ((c.item.tier || 1) >= 2) {
+    // v10.0 Rainbow Halo OR Tier indicator (★ for Tier 2, 👑 for Tier 3 Royal) floating above battle slime
+    if (c.item.def.isRainbow) {
+      ctx.font = "13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("🌈", 0, -25 * sz);
+    } else if ((c.item.tier || 1) >= 2) {
       ctx.font = c.item.tier >= 3 ? "13px sans-serif" : "11px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -3661,6 +3851,47 @@ class BattleEngine {
       ctx.fillStyle = "#ffd966";
       ctx.fillRect(-r * 0.55, -r * 0.72, r * 1.1, 4);
       ctx.beginPath(); ctx.arc(r * 0.96, -r * 0.2 + Math.sin(this.time * 7) * 3, 5.5, 0, Math.PI * 2); ctx.fill();
+    } else if (e.kind === "hornet_sprite") {
+      // 🐝 MEDIUM AERIAL HORNET SPRITE (r=18): Buzzing wings + amber-black striped wasp body + stinger!
+      const wf = Math.sin(this.time * 28 + e.phase) * 7;
+      ctx.fillStyle = "rgba(232, 248, 255, 0.78)";
+      ctx.strokeStyle = "#5c7a8f"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.ellipse(-r * 0.35, -r * 0.72 + wf * 0.4, r * 0.78, r * 0.36, -0.45, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(r * 0.15, -r * 0.68 - wf * 0.35, r * 0.68, r * 0.32, 0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Striped bee oval body
+      ctx.fillStyle = bodyFill; ctx.strokeStyle = "#3d2f24"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.08, r * 0.78, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#3d2f24";
+      ctx.fillRect(-r * 0.55, -r * 0.68, 4.5, r * 1.36);
+      ctx.fillRect(-r * 0.1, -r * 0.74, 4.5, r * 1.48);
+      // Tail stinger
+      ctx.beginPath(); ctx.moveTo(-r * 1.0, 0); ctx.lineTo(-r * 1.42, 2); ctx.lineTo(-r * 0.96, 5); ctx.closePath(); ctx.fill();
+    } else if (e.kind === "wind_griffin") {
+      // 🦅 LARGE AERIAL ELITE WIND GRIFFIN (r=33): Majestic sky-blue feathered wings + golden eagle beak!
+      const wf = Math.sin(this.time * 12 + e.phase) * 14;
+      ctx.fillStyle = "#d9f0ff"; ctx.strokeStyle = "#3b6e94"; ctx.lineWidth = 2.4;
+      // Sweeping feathered wings
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.2, -r * 0.12);
+      ctx.lineTo(-r * 1.45, -r * 0.85 + wf);
+      ctx.lineTo(-r * 1.18, r * 0.22 + wf * 0.45);
+      ctx.lineTo(-r * 0.48, r * 0.25);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.12, -r * 0.2);
+      ctx.lineTo(r * 1.05, -r * 0.9 - wf * 0.7);
+      ctx.lineTo(r * 0.88, r * 0.08 - wf * 0.3);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Sky-blue lion-eagle body + cream chest
+      ctx.fillStyle = bodyFill; ctx.strokeStyle = "#2b5682"; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.ellipse(0, r * 0.05, r * 0.96, r * 0.84, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff6d6";
+      ctx.beginPath(); ctx.ellipse(r * 0.22, r * 0.24, r * 0.46, r * 0.4, 0, 0, Math.PI * 2); ctx.fill();
+      // Golden eagle beak + feather crest
+      ctx.fillStyle = "#f2b830"; ctx.strokeStyle = "#8a5a14"; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(r * 0.72, -r * 0.14); ctx.lineTo(r * 1.24, r * 0.06); ctx.lineTo(r * 0.72, r * 0.2); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#ffe580";
+      ctx.beginPath(); ctx.moveTo(-r * 0.22, -r * 0.72); ctx.lineTo(0, -r * 1.18); ctx.lineTo(r * 0.28, -r * 0.74); ctx.closePath(); ctx.fill();
     } else if (e.kind === "bat") {
       // 🦇 SMALL NIGHT BAT (r=13): Flapping bat wings!
       const wf = Math.sin(this.time * 18 + e.phase) * 7;
@@ -3794,12 +4025,29 @@ class BattleEngine {
       ctx.restore();
     }
 
-    // Elite Affix Diegetic Badge (upright, unflipped)
+    // Elite Affix Diegetic Badge (upright, unflipped) & Airborne / Grounded Indicator
     if (e.affix) {
       const icon = e.affix === "armored" ? "🛡️" : e.affix === "grievous" ? "🩸" : "⚡";
       ctx.save();
       ctx.font = "14px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(icon, e.x, e.y - r - hop - 11);
+      ctx.fillText(icon, e.x, e.y - r - hop - airZ - 11);
+      ctx.restore();
+    }
+    if (e.def.isFlying && !isBoss) {
+      const airborne = this.isEnemyAirborne(e);
+      ctx.save();
+      if (airborne && airZ > 12) {
+        ctx.strokeStyle = "rgba(82, 168, 232, 0.34)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y - airZ + r * 0.6);
+        ctx.lineTo(e.x, e.y + r * 0.6);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.font = "11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(airborne ? "🪽" : ((e.groundedTimer || 0) > 0 ? "⬇️" : ""), e.x + r * 0.78, e.y - r * 0.68 - airZ);
       ctx.restore();
     }
   }
