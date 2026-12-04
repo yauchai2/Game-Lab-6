@@ -80,27 +80,27 @@ class CodexController {
   renderItemsTab() {
     const filters = [
       { id: "all", label: "全部" },
-      { id: "active", label: "主動史萊姆" },
-      { id: "support", label: "光環／質變寶石" },
-      { id: "item", label: "可吞噬／留白裝備" },
-      { id: "tool", label: "手術耗材" },
-      { id: "bag", label: "免費掉落背包" },
-      { id: "equipment", label: "主角永久裝備" },
-      { id: "hero_core", label: "主角與核心" }
+      { id: "slimes", label: "🫧 史萊姆" },
+      { id: "gems_items", label: "💎 寶石與道具" },
+      { id: "equipment", label: "⚔️ 主角裝備" },
+      { id: "hero_core", label: "🧢 勇者與核心" }
     ];
     const colorFams = Object.values(GAME_DATA.COLOR_FAMILIES || {});
+    const showColors = (this.itemFilter === "all" || this.itemFilter === "slimes") && colorFams.length > 0;
 
     this.body.innerHTML = `
       <div class="codex-toolbar">
-        <input id="codex-search" class="codex-search-input" type="text" placeholder="搜尋名稱、色系、對空、光環、裝備或效果關鍵字..." value="${this.escapeHtml(this.searchQuery)}" />
-        <div class="codex-filter-pills">
-          ${filters.map(f => `<button type="button" class="codex-filter-pill${this.itemFilter === f.id ? " active" : ""}" data-filter="${f.id}">${f.label}</button>`).join("")}
+        <input id="codex-search" class="codex-search-input" type="text" placeholder="搜尋名稱、色系、對空、光環或裝備..." value="${this.escapeHtml(this.searchQuery)}" />
+        <div class="codex-filter-row">
+          <div class="codex-filter-pills">
+            ${filters.map(f => `<button type="button" class="codex-filter-pill${this.itemFilter === f.id ? " active" : ""}" data-filter="${f.id}">${f.label}</button>`).join("")}
+          </div>
+          ${showColors ? `
+          <div class="codex-color-dots" role="group" aria-label="色系篩選">
+            <button type="button" class="codex-color-dot${this.colorFilter === "all" ? " active" : ""}" data-color="all" title="全部色系">🎨</button>
+            ${colorFams.map(cf => `<button type="button" class="codex-color-dot${this.colorFilter === cf.id ? " active" : ""}" data-color="${cf.id}" title="${cf.name}" style="--dot-ring:${cf.color}">${cf.icon}</button>`).join("")}
+          </div>` : ""}
         </div>
-        ${(this.itemFilter === "all" || this.itemFilter === "active" || this.itemFilter === "support") && colorFams.length > 0 ? `
-        <div class="codex-color-pills">
-          <button type="button" class="codex-color-pill${this.colorFilter === "all" ? " active" : ""}" data-color="all">🎨 全部色系</button>
-          ${colorFams.map(cf => `<button type="button" class="codex-color-pill${this.colorFilter === cf.id ? " active" : ""}" data-color="${cf.id}">${cf.icon} ${cf.name}</button>`).join("")}
-        </div>` : ""}
       </div>
       <div id="codex-items-grid" class="codex-items-grid"></div>
     `;
@@ -115,11 +115,12 @@ class CodexController {
     this.body.querySelectorAll(".codex-filter-pill").forEach(pill => {
       pill.addEventListener("click", () => {
         this.itemFilter = pill.dataset.filter;
+        if (this.itemFilter !== "all" && this.itemFilter !== "slimes") this.colorFilter = "all";
         SFX.playRotate();
         this.renderItemsTab();
       });
     });
-    this.body.querySelectorAll(".codex-color-pill").forEach(pill => {
+    this.body.querySelectorAll(".codex-color-dot").forEach(pill => {
       pill.addEventListener("click", () => {
         this.colorFilter = pill.dataset.color || "all";
         SFX.playRotate();
@@ -141,21 +142,21 @@ class CodexController {
       grid.innerHTML = list.map(eq => {
         const lv = owned[eq.id] || 0;
         return `
-          <div class="codex-card rarity-${eq.rarity}" data-codex-equip="${eq.id}">
+          <div class="codex-card codex-card-compact rarity-${eq.rarity}" data-codex-equip="${eq.id}">
             <div class="codex-card-head">
               <div class="codex-avatar" style="background:#f3e5c8">${eq.icon}</div>
               <div class="codex-head-info">
                 <div class="codex-title-line">
                   <h4>${eq.name}</h4>
-                  <span class="codex-price">${lv > 0 ? `已持有 Lv.${lv}` : "未獲得"}</span>
+                  <span class="codex-price">${lv > 0 ? `Lv.${lv}` : "未持有"}</span>
                 </div>
                 <div class="codex-badges">
-                  <span class="codex-badge badge-hero">部位：${eq.slotLabel}</span>
+                  <span class="codex-badge badge-hero">${eq.slotLabel}</span>
                   <span class="codex-badge badge-rare">${eq.rarity.toUpperCase()}</span>
                 </div>
               </div>
             </div>
-            <p class="codex-desc">${eq.desc}</p>
+            <p class="codex-desc codex-desc-compact">${eq.desc}</p>
           </div>
         `;
       }).join("") || `<div class="codex-empty">找不到符合的主角裝備。</div>`;
@@ -168,34 +169,33 @@ class CodexController {
       const cores = GAME_DATA.CORES.filter(c => !q || `${c.name}${c.tag}${c.desc}`.toLowerCase().includes(q));
       grid.innerHTML = [
         ...heroes.map(h => `
-          <div class="codex-card" data-codex-hero="${h.id}">
+          <div class="codex-card codex-card-compact" data-codex-hero="${h.id}">
             <div class="codex-card-head">
               <div class="codex-avatar" style="background:${h.color}">${h.icon}</div>
-              <div>
-                <h4>${h.name}</h4>
-                <div class="codex-badges"><span class="codex-badge badge-hero">主角 · ${h.title}</span></div>
+              <div class="codex-head-info">
+                <div class="codex-title-line"><h4>${h.name}</h4></div>
+                <div class="codex-badges"><span class="codex-badge badge-hero">勇者 · ${h.title}</span></div>
               </div>
             </div>
-            <p class="codex-desc"><b>棋盤：</b>${h.boardRule}</p>
-            <p class="codex-desc"><b>戰場：</b>${h.battleRule}</p>
+            <p class="codex-desc codex-desc-compact">${h.boardRule}</p>
           </div>
         `),
         ...cores.map(c => `
-          <div class="codex-card" data-codex-core="${c.id}">
+          <div class="codex-card codex-card-compact" data-codex-core="${c.id}">
             <div class="codex-card-head">
               <div class="codex-avatar" style="background:${c.color}">${c.icon}</div>
-              <div>
-                <h4>${c.name}</h4>
+              <div class="codex-head-info">
+                <div class="codex-title-line"><h4>${c.name}</h4></div>
                 <div class="codex-badges">
-                  <span class="codex-badge badge-core">開局核心 · ${c.tag}</span>
+                  <span class="codex-badge badge-core">${c.tag}</span>
                   <span class="codex-badge">${c.oddsLabel}</span>
                 </div>
               </div>
             </div>
-            <p class="codex-desc">${c.desc}</p>
+            <p class="codex-desc codex-desc-compact">${c.desc}</p>
           </div>
         `)
-      ].join("") || `<div class="codex-empty">找不到符合的主角或核心。</div>`;
+      ].join("") || `<div class="codex-empty">找不到符合的勇者或核心。</div>`;
       this.bindCodexHoverDemos(grid);
       return;
     }
@@ -206,7 +206,8 @@ class CodexController {
     const allEntries = [...Object.values(GAME_DATA.ITEMS), ...GAME_DATA.CONTAINERS];
 
     const filtered = allEntries.filter(def => {
-      if (this.itemFilter !== "all" && def.category !== this.itemFilter) return false;
+      if (this.itemFilter === "slimes" && !def.isSlime && def.category !== "active") return false;
+      if (this.itemFilter === "gems_items" && (def.isSlime || def.category === "active")) return false;
       if (this.colorFilter !== "all" && def.colorFamily !== this.colorFilter) return false;
       if (!q) return true;
       const cfName = GAME_DATA.COLOR_FAMILIES?.[def.colorFamily]?.name || "";
@@ -218,76 +219,56 @@ class CodexController {
       return;
     }
 
-    const rigNames = { pudding: "超軟布丁", rigid: "剛性施壓", jelly: "標準果凍" };
-    const catNames = { active: "主動史萊姆", support: "光環／質變", item: "硬質裝備", tool: "手術耗材", bag: "免費掉落背包" };
-    const rarityNames = { common: "普通", uncommon: "優良", rare: "稀有", epic: "史詩", mythic: "神話" };
+    const catNames = { active: "史萊姆", support: "輔助", item: "裝備", tool: "耗材", bag: "背包" };
 
     grid.innerHTML = filtered.map(def => {
       const isLocked = Boolean(def.lockable && !unlockedSet.has(def.id));
       const lv = getLv(def.id);
-      const stats = [];
-      if (def.damage) stats.push(`傷害 ${def.damage}`);
-      if (def.baseHp) stats.push(`血量 ${def.baseHp}`);
-      if (def.cooldown) stats.push(`充能 ${def.cooldown}s`);
-      if (def.aoe) stats.push(`範圍 ${def.aoe}`);
-      if (def.heal) stats.push(`治療 ${def.heal}`);
-      if (def.slow) stats.push(`減速 ${Math.round(def.slow * 100)}%`);
-      if (def.chains) stats.push(`連鎖 ${def.chains}`);
-      if (def.bounces) stats.push(`彈射 ${def.bounces}`);
-      if (def.heroAtkBonus) stats.push(`英雄攻 +${def.heroAtkBonus}`);
-      if (def.heroShieldStart) stats.push(`開戰護盾 +${def.heroShieldStart}`);
+      const cf = def.colorFamily && GAME_DATA.COLOR_FAMILIES?.[def.colorFamily];
 
-      // A1: Slime Shape Collection Progress (reads state.save.discoveredShapes)
-      let morphStrip = "";
+      let morphIcons = "";
       if (def.isSlime && (def.volume || 1) >= 2) {
         const shapeDefs = def.volume >= 4
-          ? [
-              { type: "block", glyph: "◎", label: "方塊" },
-              { type: "beam", glyph: "⟿", label: "長條" },
-              { type: "bent", glyph: "✦", label: "曲折" }
-            ]
+          ? [{ type: "block", glyph: "◎" }, { type: "beam", glyph: "⟿" }, { type: "bent", glyph: "✦" }]
           : def.volume === 3
-            ? [
-                { type: "beam", glyph: "⟿", label: "長條" },
-                { type: "bent", glyph: "✦", label: "曲折" }
-              ]
-            : [{ type: "capsule", glyph: "••", label: "雙格" }];
-        const ownedCount = shapeDefs.filter(s => discoveredShapesSet.has(`${def.id}::${s.type}`)).length;
-        morphStrip = `<div class="codex-morph-strip">
-          <span style="font-weight:800;color:#7a4b06">形狀收集 ${ownedCount}/${shapeDefs.length}</span>
-          ${shapeDefs.map(s => {
-            const has = discoveredShapesSet.has(`${def.id}::${s.type}`);
-            return `<span style="${has ? "background:#fff3c4;border-color:#d9a438;color:#5c3b16;font-weight:700" : "opacity:0.45"}">${has ? "✓" : "🔒"} ${s.glyph} ${s.label}</span>`;
-          }).join("")}
-        </div>`;
+            ? [{ type: "beam", glyph: "⟿" }, { type: "bent", glyph: "✦" }]
+            : [{ type: "capsule", glyph: "••" }];
+        morphIcons = `<span class="codex-morph-dots" title="已發現變形">${shapeDefs.map(s => {
+          const has = discoveredShapesSet.has(`${def.id}::${s.type}`);
+          return `<i class="${has ? "on" : ""}">${s.glyph}</i>`;
+        }).join("")}</span>`;
       }
 
+      const keyTag = isLocked
+        ? `<span class="codex-badge badge-boss">${def.isRainbow ? "🌈 奇蹟" : "🔒 未解鎖"}</span>`
+        : def.canHitAir
+          ? `<span class="codex-badge badge-core">🪽 對空</span>`
+          : def.isMorphGem
+            ? `<span class="codex-badge badge-core">質變</span>`
+            : def.swallowable
+              ? `<span class="codex-badge badge-swallow">🫧 可吞噬</span>`
+              : def.category === "bag"
+                ? `<span class="codex-badge badge-hero">🎁 掉落</span>`
+                : `<span class="codex-badge cat-${def.category}">${catNames[def.category] || def.category}</span>`;
+
       return `
-        <div class="codex-card rarity-${def.rarity || "common"}" data-codex-item="${def.id}">
+        <div class="codex-card codex-card-compact rarity-${def.rarity || "common"}${isLocked ? " is-locked" : ""}" data-codex-item="${def.id}">
           <div class="codex-card-head">
             <div class="codex-svg-box">${this.renderSvg(def)}</div>
             <div class="codex-head-info">
               <div class="codex-title-line">
-                <h4>${def.name}${lv > 1 ? ` <small style="color:#b87810">Lv.${lv}</small>` : ""}</h4>
-                <span class="codex-price">${def.category === "bag" ? "🎁 免費掉落" : def.unbuyable ? "🌈 奇蹟限定" : `💰 ${def.price}`}</span>
+                <h4>${def.name}${lv > 1 ? ` <small class="codex-lv">Lv.${lv}</small>` : ""}</h4>
+                <span class="codex-price">${def.category === "bag" ? "免費" : def.unbuyable ? "🌈" : `💰${def.price}`}</span>
               </div>
               <div class="codex-badges">
-                ${def.colorFamily && GAME_DATA.COLOR_FAMILIES?.[def.colorFamily] ? `<span class="codex-badge" style="background:${GAME_DATA.COLOR_FAMILIES[def.colorFamily].bg};color:#3d2817;border-color:${GAME_DATA.COLOR_FAMILIES[def.colorFamily].color}">${GAME_DATA.COLOR_FAMILIES[def.colorFamily].icon} ${GAME_DATA.COLOR_FAMILIES[def.colorFamily].name}</span>` : ""}
-                <span class="codex-badge cat-${def.category}">${catNames[def.category] || def.category}</span>
-                ${def.rarity ? `<span class="codex-badge">${rarityNames[def.rarity] || def.rarity}</span>` : ""}
-                ${def.canHitAir ? `<span class="codex-badge badge-core">🪽 對空+25%</span>` : ""}
-                ${def.isMorphGem ? `<span class="codex-badge badge-core">質變寶石</span>` : ""}
-                ${def.isEmptyRelic || def.emptySpaceScaling ? `<span class="codex-badge badge-hero">留白空格流</span>` : ""}
-                ${def.volume ? `<span class="codex-badge">${def.volume} 格</span>` : ""}
-                ${def.baseRigidity ? `<span class="codex-badge">${rigNames[def.baseRigidity] || def.baseRigidity}</span>` : ""}
-                ${def.swallowable ? `<span class="codex-badge badge-swallow">可吞噬🫧</span>` : ""}
-                ${isLocked ? `<span class="codex-badge badge-boss">${def.isRainbow ? "🌈 苛刻奇蹟解鎖" : "🔒 需抽卡包解鎖"}</span>` : ""}
+                ${cf ? `<span class="codex-badge" style="background:${cf.bg};color:#3d2817;border-color:${cf.color}">${cf.icon}</span>` : ""}
+                ${def.volume ? `<span class="codex-badge">${def.volume}格</span>` : ""}
+                ${keyTag}
+                ${morphIcons}
               </div>
             </div>
           </div>
-          ${stats.length > 0 ? `<div class="codex-stats-row">${stats.map(s => `<span>${s}</span>`).join("")}</div>` : ""}
-          <p class="codex-desc">${def.desc}</p>
-          ${morphStrip}
+          <p class="codex-desc codex-desc-compact">${def.desc}</p>
         </div>
       `;
     }).join("");

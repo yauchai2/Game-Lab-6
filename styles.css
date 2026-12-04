@@ -1945,3 +1945,549 @@ body.in-camp .camp-dockable .camp-hide-close {
   color: #fff8e6;
   border-color: #593d28;
 }
+
+/* ==========================================================================
+   v11.0 MINIMALIST UI/UX OVERHAUL — CLEAN LAUNCHPAD, SINGLE-PURPOSE TABS,
+   STRICT SETTINGS/PAUSE SEPARATION & CONTEXTUAL IN-RUN HUD
+   ========================================================================== */
+
+/* 1. Strict Camp Settings vs In-Run Pause Separation */
+body.in-camp .only-in-run { display: none !important; }
+body:not(.in-camp) .only-in-camp { display: none !important; }
+body.in-camp #btn-toggle-sandbox { grid-column: 1 / -1; }
+.drawer-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink);
+  letter-spacing: 0.2px;
+}
+
+/* 2. Camp Launchpad (Page 1: ⚔️ 出發 — Zero Scroll Clutter!) */
+.camp-launchpad {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 4px 0;
+}
+
+.camp-hero-stage-minimal {
+  cursor: pointer;
+  position: relative;
+  padding: 16px 18px;
+  border-radius: 22px;
+  justify-content: space-between;
+}
+.camp-hero-stage-minimal .camp-hero-info {
+  flex: 1;
+  min-width: 0;
+}
+.camp-hero-mini-gear {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.mini-gear-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  background: rgba(255, 250, 236, 0.72);
+  border: 2px dashed rgba(112, 76, 44, 0.35);
+  opacity: 0.6;
+}
+.mini-gear-dot.filled {
+  opacity: 1;
+  background: #fff9e8;
+  border: 2px solid #d99b26;
+  box-shadow: 0 2px 6px rgba(92, 56, 24, 0.18);
+}
+
+.camp-compact-controls {
+  background: rgba(251, 244, 230, 0.92);
+  border: 2.5px solid var(--cream-border);
+  border-radius: 20px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 4px 0 rgba(78, 53, 37, 0.14);
+}
+.camp-seg-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.camp-seg-label {
+  flex: 0 0 38px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #704f36;
+  text-align: right;
+}
+.camp-seg-group {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.camp-seg-pill {
+  flex: 1 1 auto;
+  min-width: 72px;
+  display: inline-flex;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 10px !important;
+  border-radius: 999px !important;
+  border: 2px solid #d8c29a !important;
+  background: var(--cream-bright) !important;
+  color: var(--ink) !important;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+.camp-seg-pill strong { font-size: 12.5px; font-weight: 800; }
+.camp-seg-pill.selected {
+  background: linear-gradient(180deg, #ffe796 0%, #f5c95c 100%) !important;
+  border-color: #c98618 !important;
+  color: #4a2d10 !important;
+  box-shadow: 0 2px 0 #c98618 !important;
+}
+.camp-seg-pill.locked {
+  opacity: 0.48;
+  cursor: not-allowed;
+  border-style: dashed !important;
+}
+.camp-selection-sub {
+  font-size: 12px;
+  font-weight: 800;
+  color: #7c5636;
+  text-align: center;
+  padding-top: 6px;
+  border-top: 1.5px dashed #e2cfa9;
+}
+
+.camp-launchpad .camp-home-footer {
+  position: static;
+  margin: 4px 0 0;
+  padding: 0;
+  background: none;
+}
+.camp-launchpad .camp-start-cta {
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  display: block;
+  min-height: 54px;
+  font-size: 18px;
+  letter-spacing: 0.5px;
+}
+
+/* 3. Heroes Tab (Page 2: 🧢 勇者 — Strip + Focused Spotlight + 3 Equip Slots) */
+.hero-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.hero-avatar-pill {
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  padding: 10px 6px !important;
+  border-radius: 16px !important;
+  text-align: center;
+  font-family: inherit;
+}
+.hero-avatar-pill strong {
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.hero-spotlight-card {
+  background: var(--cream-bright);
+  border: 2.5px solid #d9b980;
+  border-radius: 18px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 4px 0 rgba(78, 53, 37, 0.14);
+}
+.hs-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hs-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  color: #fff;
+  flex-shrink: 0;
+  box-shadow: 0 3px 0 rgba(58, 36, 18, 0.24);
+}
+.hs-title { flex: 1; min-width: 0; }
+.hs-title h3 { margin: 0; font-size: 17px; color: var(--ink); }
+.hs-title small { font-size: 12px; font-weight: 800; color: #9a6620; }
+.hs-starter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: #f5ead2;
+  border: 1.5px solid #dec79b;
+}
+.hs-starter small { font-size: 9.5px; font-weight: 800; color: #7a5634; }
+.hs-rules {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.hs-rule-chip {
+  background: #f8efd9;
+  border: 1.5px solid #e3cfa8;
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+.hs-rule-chip span {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 900;
+  color: #7c4d18;
+  margin-bottom: 2px;
+}
+.hs-rule-chip p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+/* 4. Unified Summon & Upgrade Tab (Page 3: 🎁 召喚) */
+.summon-pedestals {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.summon-pedestal {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 2.5px solid #e0be70;
+  background: linear-gradient(180deg, #fff9e6 0%, #f8e8c0 100%);
+  box-shadow: 0 3px 0 rgba(120, 82, 32, 0.16);
+}
+.summon-pedestal.pedestal-forge {
+  border-color: #d6a57c;
+  background: linear-gradient(180deg, #fff5eb 0%, #f5dfcb 100%);
+}
+.sp-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sp-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 2px solid rgba(138, 96, 48, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+}
+.sp-meta { min-width: 0; }
+.sp-meta strong { display: block; font-size: 13.5px; color: var(--ink); }
+.sp-meta small { display: block; font-size: 11px; font-weight: 700; color: var(--ink-soft); margin-top: 2px; }
+.summon-pedestal .btn { width: 100%; font-size: 12.5px; padding: 8px 10px; }
+
+.deck-shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.deck-filter-pills {
+  display: flex;
+  gap: 5px;
+}
+.deck-filter-pill {
+  border: 1.5px solid #d6c098;
+  background: var(--cream-bright);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+}
+.deck-filter-pill.active {
+  background: var(--wood-dark);
+  color: #fff7e6;
+  border-color: var(--wood-dark);
+}
+
+.deck-card {
+  padding: 8px 7px;
+  gap: 5px;
+}
+.deck-card-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.deck-color-dot { font-size: 12px; line-height: 1; }
+.deck-lv-pill {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 900;
+  color: #7c4d14;
+  background: #f5e6c4;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.deck-card-name {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.deck-upg-btn { width: 100%; padding: 4px 6px !important; font-size: 11px !important; }
+.deck-lock-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #8c6a4a;
+  background: #efe3ca;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+/* 5. Compact Codex Toolbar & Visual-First Cards (Page 5: 📖 圖鑑) */
+.codex-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.codex-color-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.codex-color-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgba(110, 74, 42, 0.25);
+  background: #fff9ee;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.codex-color-dot.active {
+  border-color: var(--dot-ring, #593d28);
+  background: #fff1bf;
+  transform: scale(1.12);
+  box-shadow: 0 0 0 2px rgba(217, 155, 38, 0.45);
+}
+.codex-card-compact {
+  padding: 9px 10px;
+  gap: 5px;
+}
+.codex-card-compact.is-locked {
+  opacity: 0.72;
+}
+.codex-lv {
+  color: #b87810;
+  font-weight: 900;
+}
+.codex-morph-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.codex-morph-dots i {
+  font-style: normal;
+  font-size: 10px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #efe3ca;
+  color: #9b8266;
+  opacity: 0.55;
+}
+.codex-morph-dots i.on {
+  opacity: 1;
+  background: #ffe8a3;
+  color: #5c3b16;
+  font-weight: 900;
+}
+.codex-desc-compact {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.38;
+}
+
+/* 6. Crisp Core Draft & Trial Event Impact Tags */
+.core-odds-chip {
+  font-size: 11px;
+  font-weight: 800;
+  color: #7c5222;
+  background: #f5e6c8;
+  border: 1.5px solid #e0c596;
+  border-radius: 999px;
+  padding: 2px 9px;
+  align-self: flex-start;
+}
+.ev-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.ev-tag {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.ev-tag.neg {
+  background: #fde8e5;
+  color: #a12c20;
+  border: 1.5px solid #e8a49c;
+}
+.ev-tag.pos {
+  background: #e6f6e9;
+  color: #216e38;
+  border: 1.5px solid #8fd19e;
+}
+
+/* 7. Streamlined In-Game Prep Dock & Minimal Floating Battle Controls */
+.sb-next-card {
+  padding: 4px;
+}
+.sb-reroll-wide {
+  position: relative;
+  width: 100%;
+  height: 50px;
+  flex-direction: row !important;
+  gap: 6px;
+  padding: 0 10px;
+}
+.sb-reroll-wide .sq-ico { font-size: 18px; }
+.sb-reroll-wide small { font-size: 12.5px; }
+.sb-reroll-wide .pity-badge {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  font-size: 9px;
+  color: #ffe8a3;
+  letter-spacing: 1px;
+  pointer-events: none;
+}
+.sb-reroll-wide .pity-badge.ready { color: #ffcf40; }
+
+.sb-battle-tactics {
+  display: none;
+  flex: 0 0 46px !important;
+  grid-template-columns: none !important;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.storybook-shell.in-battle .sb-battle-tactics {
+  display: flex !important;
+}
+.sb-tactic-pill {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 2.5px solid #e29f2d;
+  background: #fff2c4;
+  color: #5c3710;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #c78516;
+}
+.sb-speed-cta {
+  width: auto !important;
+  min-width: 92px;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 999px !important;
+  font-size: 14px !important;
+}
+
+/* Mobile Narrow Adjustments for v11.0 Minimalist Components */
+@media (max-width: 520px) {
+  .summon-pedestals { grid-template-columns: 1fr; }
+  .hs-rules { grid-template-columns: 1fr; }
+  .camp-seg-row { flex-direction: column; align-items: stretch; gap: 5px; }
+  .camp-seg-label { flex: none; text-align: left; }
+  #mode-choices { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .camp-hero-stage-minimal { padding: 12px; gap: 10px; }
+  .mini-gear-dot { width: 28px; height: 28px; font-size: 14px; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .camp-seg-pill:not(.locked):hover,
+  .hero-avatar-pill:not(.locked):hover,
+  .codex-color-dot:hover,
+  .sb-tactic-pill:hover {
+    transform: translateY(-2px);
+    border-color: #e09f24 !important;
+    box-shadow: 0 4px 12px rgba(92, 56, 24, 0.2);
+  }
+}
