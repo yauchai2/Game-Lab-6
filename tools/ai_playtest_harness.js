@@ -148,7 +148,10 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
     synergyPower: metaTier * 0.08,
     startGold: metaTier * 2,
     freeRerolls: metaTier >= 1 ? 1 : 0,
-    extraSlots: metaTier >= 2 ? 2 : 0,
+    extraSlots: metaTier,
+    maxUnlockedSlots: Math.min(42, 12 + metaTier * 6),
+    maxBagsPerRun: 1 + metaTier,
+    maxActiveSlimes: Math.min(4, 2 + metaTier),
     startShield: metaTier * 10,
     agilityMult: 1 + metaTier * 0.06,
     shopLuck: metaTier * 0.06,
@@ -159,6 +162,8 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
   let freeBagPicksLeft = 1;
   let freeRerolls = meta.freeRerolls + (core.extraFreeReroll || 0);
   let rerollCountThisWave = 0;
+  let bagsBoughtThisRun = 0;
+  let bagOfferThisWave = null;
   let pityCounter = 0;
   let waveIndex = 0;
   let runOver = false;
@@ -268,7 +273,11 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
           return;
         }
         waveIndex++;
-        if (board.growBoardBy) board.growBoardBy(2, true);
+        if ([2, 4, 6].includes(wd.wave) && board.growBoardBy) board.growBoardBy(1, true);
+        const nextWaveNum = waveIndex + 1;
+        bagOfferThisWave = [3, 5, 7, 9, 11].includes(nextWaveNum)
+          ? GAME_DATA.CONTAINERS[Math.floor(Math.random() * GAME_DATA.CONTAINERS.length)]
+          : null;
         freeBagPicksLeft = 0;
         freeRerolls = 0;
         rerollCountThisWave = 0;
@@ -338,6 +347,7 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
         const body = gravityBag.bodies[slotIdx];
         const effPrice = body ? gravityBag.getEffectivePrice(body) : 999;
         if (!body || gold < effPrice || !board.canPlaceCells(gx, gy, relCells)) return false;
+        if (board.canAddActiveSlime && !board.canAddActiveSlime(body.def)) return false;
         gold -= effPrice;
         if (!body.stashed && body.free && freeBagPicksLeft > 0) freeBagPicksLeft--;
         gravityBag.removeBody(body.uid);
@@ -347,6 +357,21 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
         battle.syncCompanionsFromBoard();
         return true;
       },
+      mergeShopItemOntoBoard: (slotIdx, targetUid, mergeInfo) => {
+        const body = gravityBag.bodies[slotIdx];
+        const target = board.items.find(i => i.uid === targetUid);
+        const effPrice = body ? gravityBag.getEffectivePrice(body) : 999;
+        if (!body || !target || gold < effPrice) return false;
+        gold -= effPrice;
+        gravityBag.removeBody(body.uid);
+        const src = board.createItemInstance(body.def.id, 0, 0, body.shapeCells || body.def.cells, { isShiny: Boolean(body.isShiny), tier: body.tier || 1 });
+        board.mergeItems(src, target, mergeInfo);
+        battle.syncCompanionsFromBoard();
+        return true;
+      },
+      canBuyBag: () => Boolean(bagOfferThisWave) && bagsBoughtThisRun < meta.maxBagsPerRun && board.getUnlockedCount() < board.getMaxUnlockedSlots(),
+      getAvailableBags: () => bagOfferThisWave ? [bagOfferThisWave] : [],
+      onBagBought: () => { bagsBoughtThisRun++; bagOfferThisWave = null; },
       triggerReroll: () => {
         const cost = freeRerolls > 0 ? 0 : (4 + rerollCountThisWave * 2);
         if (cost === 0) freeRerolls--;
@@ -440,6 +465,12 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
         }
         if (board.impulseQueue.length > 35) {
           logBug("IMPULSE_QUEUE_LEAK", "high", `Impulse queue overflow: ${board.impulseQueue.length}`);
+        }
+        if (board.getActiveSlimeCount && board.getActiveSlimeCount() > board.getMaxActiveSlimes()) {
+          logBug("SLIME_CAP_VIOLATION", "critical", `Active slimes ${board.getActiveSlimeCount()} exceeded cap ${board.getMaxActiveSlimes()}`);
+        }
+        if (board.getUnlockedCount() > board.getMaxUnlockedSlots()) {
+          logBug("SLOT_CAP_VIOLATION", "critical", `Unlocked tiles ${board.getUnlockedCount()} exceeded cap ${board.getMaxUnlockedSlots()}`);
         }
         for (const e of battle.enemies) {
           if (!Number.isFinite(e.hp) || !Number.isFinite(e.x) || !Number.isFinite(e.y)) {

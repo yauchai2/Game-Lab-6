@@ -1748,3 +1748,40 @@ body.in-camp .camp-dockable .camp-hide-close {
 .loot-comet-orb.shiny {
   box-shadow: 0 0 22px #ffe46b, 0 0 8px #ffffff;
 }
+
+/* ================================================================
+   v9.0 Slime Squad Cap & Bag Scarcity Chips
+   ================================================================ */
+.sb-board-caps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sb-slime-cap-chip {
+  background: rgba(68, 46, 30, 0.9);
+  color: #ffe9b3;
+  border-color: rgba(242, 196, 100, 0.55);
+}
+.sb-slime-cap-chip.at-cap {
+  background: #8f3a2b;
+  color: #fff2cc;
+  border-color: #ffd166;
+}
+.bag-empty-notice {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(94, 62, 38, 0.14);
+  border: 1.5px dashed rgba(128, 86, 52, 0.45);
+  color: #5c3a20;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.bag-empty-notice strong { font-size: 12.5px; color: #4a2a14; }

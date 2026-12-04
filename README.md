@@ -1,6 +1,6 @@
 # Game-Lab-6：《史萊姆拼圖防衛戰》（Slime Grid Auto-Battler）
 
-- **目前版本**：`v8.9 Storybook Juice Polish, Camp Action Dots & Progressive Hero Unlocks, TTK Telemetry Calibration & Multi-Agent Contract Sync`
+- **目前版本**：`v9.0 Active Slime Squad Cap (2→4), Scarce Expansion Bags & Upgradable Tile Cap (12→42), & Tightened Crystal Economy`
 - **公開試玩連結**：`https://yauchai2.github.io/Game-Lab-6/`
 - **技術棧**：零建置原生 HTML5 Canvas 2D + **Phaser 3 (`3.87.0`) WebGL GPU 特效／相機／生態天氣層**（`js/phaser_fx.js`）+ 自研輕量 2D 物理模組（`js/physics.js`, `js/gravity_bag.js`）+ Web Audio API 程式合成音樂與音效
 - **視覺方向**：Amelicart 暖色水彩繪本風＋極簡去 UI 化（以動畫、果汁水位、水彩混色與表情傳達狀態）
@@ -93,6 +93,10 @@
   - 打造 `js/tooltip_demo.js`（`TooltipDemoEngine`）循環手繪微動畫引擎，覆蓋全遊戲 20 顆質變／輔助寶石、12 隻史萊姆、吞噬／手術／插旗微教學、全部魔物與 Boss、全部 HUD 狀態條與按鈕、營地全分頁與編年史 4 大分頁，並於 `js/battle.js` 實作戰場實時單位 Hover 金色光環與即時屬性檢視。
 - [x] **體感收尾、營地紅點／主角分章解鎖、TTK 平衡遙測與契約同步（v8.9）**：
   - 新增獨立開箱程序化音效（`SFX.playChestTap/Upgrade/Burst`）與氣泡戰利品飛入行囊的星光弧線；強化英雄／史萊姆立於紅圈預警時的抖動冷汗與 `!` 提醒；加入營地分頁可操作提示紅點與主角分章解鎖（小綠 S0 → 波波 S2 → 叮噹／糰子 S4）；升級 `tools/ai_playtest_harness.js` 內建 1x 分級 TTK 與 4 主角勝率差遙測並完成 120 局平衡校準；全面同步多 Agent 契約、任務鎖與區段錨點。
+- [x] **場上史萊姆上限（2→4）、稀缺背包與開格上限、長線結晶經濟重構（v9.0）**：
+  - **史萊姆上場上限**：限制同時上場的主動史萊姆數量——新手最多 **2 隻**，透過天賦樹「`👑 史萊姆編隊席位`」最高擴充至 **4 隻**；滿員時仍可拖曳同款合成升階與搭配支援／質變寶石，底部即時顯示 `🫧 X / Y 隻` 並附 Hover 動態說明。
+  - **稀缺背包與棋盤開格上限**：免費成長收斂為僅 W2／W4／W6 各 +1 格；基礎開格上限 **12 格**、擴張背包提價至 **10–14💰** 且僅 W3／W5／W7 限量上架 1 個（新手每局限購 1 個）；升級天賦「`🎒 雙層行囊上限`」可將開格上限由 12 格逐步提升至 42 格並增加購袋配額。
+  - **結晶（💎）稀缺化**：初始結晶由 `30💎 → 0💎`，結算產出收緊約 3.5 倍；驚喜卡包調整為 **60💎**、裝備鍛造 **50💎**、卡牌直升 `60–135💎`、天賦樹全線同步拉高，並將免費戰後裝備掉落門檻提升至通關或達第 4 波。
 - *(目前仍處於原型研發階段，暫不進行 Godot 4 移植。)*
 
 ---

@@ -155,6 +155,35 @@ class BoardEngine {
     return this.callbacks.getUnlockedStage ? this.callbacks.getUnlockedStage() : 4;
   }
 
+  getActiveSlimeCount(excludeUid = null) {
+    let n = 0;
+    for (const it of this.items) {
+      if (excludeUid !== null && it.uid === excludeUid) continue;
+      if (it.def?.isSlime && it.def.category === "active") n++;
+    }
+    return n;
+  }
+
+  getMaxActiveSlimes() {
+    const meta = this.callbacks.getMetaBonuses ? this.callbacks.getMetaBonuses() : null;
+    const cap = Number(meta?.maxActiveSlimes);
+    if (Number.isFinite(cap) && cap > 0) return Math.min(4, Math.max(2, Math.floor(cap)));
+    return 2;
+  }
+
+  canAddActiveSlime(def, excludeUid = null) {
+    if (!def || !def.isSlime || def.category !== "active") return true;
+    return this.getActiveSlimeCount(excludeUid) < this.getMaxActiveSlimes();
+  }
+
+  getMaxUnlockedSlots() {
+    const maxPossible = this.cols * this.rows;
+    const meta = this.callbacks.getMetaBonuses ? this.callbacks.getMetaBonuses() : null;
+    const cap = Number(meta?.maxUnlockedSlots);
+    if (Number.isFinite(cap) && cap > 0) return Math.min(maxPossible, Math.max(6, Math.floor(cap)));
+    return Math.min(maxPossible, 12);
+  }
+
   initGrid(extraSlots = 0) {
     this.grid = [];
     for (let r = 0; r < this.rows; r++) {
@@ -178,9 +207,11 @@ class BoardEngine {
     this.evaluateBoard();
   }
 
-  growBoardBy(count = 2, silent = false) {
+  growBoardBy(count = 1, silent = false) {
     let grown = 0;
+    const maxSlots = this.getMaxUnlockedSlots();
     for (let step = 0; step < count; step++) {
+      if (this.getUnlockedCount() >= maxSlots) break;
       let best = null;
       let bestScore = Infinity;
       for (let r = 0; r < this.rows; r++) {
@@ -407,6 +438,7 @@ class BoardEngine {
   }
 
   canPlaceBag(bagDef, gx, gy, relCells) {
+    if (this.getUnlockedCount() + relCells.length > this.getMaxUnlockedSlots()) return false;
     let touchesUnlocked = false;
     for (const [dx, dy] of relCells) {
       const cx = gx + dx, cy = gy + dy;
@@ -432,7 +464,7 @@ class BoardEngine {
     this.computeCameraTarget(false);
 
     const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
-    if (hero?.id === "hero_bobo") {
+    if (hero?.id === "hero_bobo" && this.getUnlockedCount() < this.getMaxUnlockedSlots()) {
       outer: for (let r = 0; r < this.rows; r++) {
         for (let c = 0; c < this.cols; c++) {
           if (this.grid[r][c].unlocked) continue;
@@ -454,6 +486,7 @@ class BoardEngine {
   tryAutoPlace(defId, options = {}) {
     const def = GAME_DATA.ITEMS[defId];
     if (!def || def.category === "tool" || def.category === "bag") return null;
+    if (!options.ignoreSlimeCap && !this.canAddActiveSlime(def)) return null;
     const vol = options.volume || def.volume || def.cells.length;
 
     for (let r = 0; r < this.rows; r++) {
@@ -482,6 +515,11 @@ class BoardEngine {
 
   tryCutSlime(target) {
     if (!target || !target.def.isSlime || target.volume < 2) return false;
+    if (target.def.category === "active" && !this.canAddActiveSlime(target.def)) {
+      SFX.playShiver();
+      if (this.callbacks.onPlacementBlocked) this.callbacks.onPlacementBlocked("slime_cap");
+      return false;
+    }
     const halfA = Math.floor(target.volume / 2);
     const absCells = target.relCells.map(([dx, dy]) => [target.gx + dx, target.gy + dy]);
     const groupA = [absCells[0]];
@@ -1372,11 +1410,18 @@ class BoardEngine {
   getDragTargetPlacement(d) {
     const cx = Math.floor((d.mouseX - this.originX) / this.cellSize);
     const cy = Math.floor((d.mouseY - this.originY) / this.cellSize);
+    d.blockedReason = null;
 
     if (d.isTool) {
       const target = this.getItemAtCell(cx, cy);
       if (!target || !target.def.isSlime) return null;
-      if (d.item.def.toolType === "cut" && target.volume >= 2) return { mode: "cut", target };
+      if (d.item.def.toolType === "cut" && target.volume >= 2) {
+        if (target.def.category === "active" && !this.canAddActiveSlime(target.def)) {
+          d.blockedReason = "slime_cap";
+          return null;
+        }
+        return { mode: "cut", target };
+      }
       if (d.item.def.toolType === "mold" && target.volume >= 2) return { mode: "mold", target };
       if (d.item.def.toolType === "fuse" && this.getAdjacentItems(target).some(nb => nb.def.isSlime && (nb.volume + target.volume <= 4 || this.matchRecipe("fuse", target.defId, nb.defId)))) {
         return { mode: "fuse", target };
@@ -1396,11 +1441,20 @@ class BoardEngine {
     }
 
     if (d.isBag) {
+      if (this.getUnlockedCount() + d.item.relCells.length > this.getMaxUnlockedSlots()) {
+        d.blockedReason = "slot_cap";
+        return null;
+      }
       const valid = this.canPlaceBag(d.item.def, cx, cy, d.item.relCells);
       return valid ? { mode: "bag", gx: cx, gy: cy, relCells: d.item.relCells } : null;
     }
 
     if (d.item.def.isSlime) {
+      // Enforce deployed active slime cap when placing a NEW active slime from Shop / Gravity Bag
+      if (d.isFromShop && !this.canAddActiveSlime(d.item.def)) {
+        d.blockedReason = "slime_cap";
+        return null;
+      }
       // Fixed-Shape Lootable Slime: keeps its exact looted shape (R / ⟳ only rotates 90°!)
       const cells = d.item.relCells;
       const maxX = Math.max(...cells.map(p => p[0]));
@@ -1512,6 +1566,9 @@ class BoardEngine {
           SFX.playDrop(false, false);
         }
       } else {
+        if (d.blockedReason && this.callbacks.onPlacementBlocked) {
+          this.callbacks.onPlacementBlocked(d.blockedReason);
+        }
         if (d.bagBody && this.callbacks.onCancelGravityDrag) {
           this.callbacks.onCancelGravityDrag(d.bagBody);
         }
