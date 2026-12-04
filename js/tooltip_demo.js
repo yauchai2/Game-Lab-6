@@ -241,11 +241,15 @@
       return { kind: "swallow_item", def, instance };
     }
 
-    // 9. Heroes / Cores / Equipment / Recipes / Monsters / UI Tutorials
+    // 9. Heroes / Cores / Equipment / Recipes / Modes / Talents / Mechanics / Monsters
     if (def.id && def.id.startsWith("hero_")) return { kind: def.id, def, instance };
     if (def.id && def.id.endsWith("_core")) return { kind: def.id, def, instance };
-    if (def.id && def.id.startsWith("recipe_")) return { kind: "recipe_demo", def, instance };
-    if (def.sizeTier) return { kind: "monster_demo", def, instance };
+    if (def.id && def.id.startsWith("recipe_")) return { kind: def.method === "swallow" ? "swallow_item" : "recipe_demo", def, instance };
+    if (def.id && def.id.startsWith("eq_")) return { kind: "hud_equip", def, instance };
+    if (def.branch && def.maxLevel) return { kind: "hud_talent", def, instance };
+    if (def.maxWaves) return { kind: `mode_${def.id}`, def, instance };
+    if (def.hpMult && def.dmgMult && def.id) return { kind: `diff_${def.id}`, def, instance };
+    if (def.sizeTier) return { kind: `monster_${def.kind || def.id || "goblin"}`, def, instance };
 
     return { kind: "generic_pulse", def, instance };
   }
@@ -1053,8 +1057,343 @@
     }
 
     // ------------------------------------------------------------------
-    // G. MONSTER DEMO (Codex) & GENERIC PULSE FALLBACK
+    // G. ALL MONSTERS & BOSSES (Live Battlefield Hover + Codex Waves!)
     // ------------------------------------------------------------------
+    if (kind.startsWith("monster_")) {
+      const mKind = kind.replace("monster_", "");
+      const p = (t % 2.4) / 2.4;
+      if (mKind === "shroom_brute") {
+        drawArenaBg(ctx, W, H, "🍄 蓄力紅圈 → 孢子重砸緩速");
+        const slam = p > 0.65;
+        if (!slam) {
+          ctx.save(); ctx.strokeStyle = "#e85a4f"; ctx.lineWidth = 2.4; ctx.setLineDash([6, 4]);
+          ctx.beginPath(); ctx.arc(138, cy, 34, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = "rgba(232,90,79,0.22)"; ctx.beginPath(); ctx.arc(138, cy, 34 * (p / 0.65), 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        } else {
+          drawSparkRing(ctx, 138, cy, 24 + (p - 0.65) * 75, "#e85a4f", 1 - (p - 0.65) * 2.8);
+        }
+        drawMiniHero(ctx, lerp(110, 56, easeOut(clamp(p / 0.55, 0, 1))), cy);
+        drawMiniEnemy(ctx, 138, cy, 13, false, 1);
+        return;
+      }
+      if (mKind === "knight") {
+        drawArenaBg(ctx, W, H, "🛡️ 舉盾減傷 55%＋免擊退（破甲/繞背）");
+        const guarding = p < 0.62;
+        drawMiniSlime(ctx, 42, cy, 11.5, "#ee6b47", "#ffd166", p < 0.2 ? 0.8 : 0);
+        drawMiniEnemy(ctx, 160, cy, 13, !guarding && p > 0.7, guarding ? 0.92 : 0.55);
+        if (guarding) {
+          ctx.save(); ctx.strokeStyle = "#e8f4ff"; ctx.lineWidth = 4.5; ctx.lineCap = "round";
+          ctx.beginPath(); ctx.arc(146, cy, 16, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke(); ctx.restore();
+        }
+        drawProjectile(ctx, lerp(54, 146, (t * 1.4) % 1), cy, 5, "#ee6b47", "#ffd166");
+        return;
+      }
+      if (mKind === "mage") {
+        drawArenaBg(ctx, W, H, "🔮 鎖定落雷紅圈 ＋ 幫前排套盾");
+        const strike = p > 0.68;
+        drawMiniHero(ctx, lerp(78, 36, easeOut(clamp((p - 0.15) / 0.45, 0, 1))), cy);
+        if (!strike) {
+          ctx.save(); ctx.strokeStyle = "#a06cd5"; ctx.lineWidth = 2.4; ctx.setLineDash([5, 4]);
+          ctx.beginPath(); ctx.arc(78, cy, 26, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = "rgba(160,108,213,0.24)"; ctx.beginPath(); ctx.arc(78, cy, 26 * (p / 0.68), 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        } else {
+          drawSparkRing(ctx, 78, cy, 22 + (p - 0.68) * 65, "#d4b3ff", 1 - (p - 0.68) * 3);
+        }
+        drawMiniEnemy(ctx, 152, cy + 4, 11, false, 0.8, true);
+        drawMiniEnemy(ctx, 192, cy - 4, 10, false, 1);
+        return;
+      }
+      if (mKind === "elite_slime_guard") {
+        drawArenaBg(ctx, W, H, "🔵 紅箭頭衝撞 → 1.8s 暈眩破綻 (+35%)");
+        const rush = p > 0.44 && p < 0.64;
+        const stag = p >= 0.64;
+        if (p <= 0.44) {
+          ctx.save(); ctx.strokeStyle = "#e85a4f"; ctx.lineWidth = 2.2; ctx.setLineDash([6, 4]);
+          roundRect(ctx, 56, cy - 16, 116, 32, 8); ctx.stroke();
+          ctx.fillStyle = "rgba(232,90,79,0.2)"; roundRect(ctx, 56 + 116 * (1 - p / 0.44), cy - 16, 116 * (p / 0.44), 32, 8); ctx.fill(); ctx.restore();
+        }
+        const ex = p <= 0.44 ? 174 : rush ? lerp(174, 70, (p - 0.44) / 0.2) : 70;
+        drawMiniEnemy(ctx, ex, cy, 14.5, stag && Math.sin(t * 20) > 0, stag ? 0.55 : 1);
+        if (stag) {
+          for (let k = 0; k < 3; k++) {
+            const a = t * 7 + (k * Math.PI * 2) / 3;
+            ctx.fillStyle = "#ffe45e"; ctx.beginPath(); ctx.arc(ex + Math.cos(a) * 14, cy - 16 + Math.sin(a) * 4, 3, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        drawMiniHero(ctx, 42, cy - 18);
+        return;
+      }
+      if (mKind === "golem") {
+        drawArenaBg(ctx, W, H, "🗿 破岩殼護盾 → 1.6s 暈眩＋三道石浪");
+        const broke = p > 0.58;
+        drawMiniSlime(ctx, 46, cy, 12, "#d94826", "#ffb84d", p > 0.45 && p < 0.62 ? 0.9 : 0);
+        drawMiniEnemy(ctx, 162, cy, 16, broke && p < 0.85, broke ? 0.6 : 1, !broke);
+        if (broke) {
+          drawSparkRing(ctx, 162, cy, (p - 0.58) * 120, "#ffe570", 1 - (p - 0.58) * 2.4);
+          for (let k = 0; k < 3; k++) {
+            const a = t * 7 + (k * Math.PI * 2) / 3;
+            ctx.fillStyle = "#ffe45e"; ctx.beginPath(); ctx.arc(162 + Math.cos(a) * 15, cy - 19 + Math.sin(a) * 4, 3, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        return;
+      }
+      if (mKind === "boss_king_slime") {
+        drawArenaBg(ctx, W, H, "👑 泰山壓頂紅圈 → 壓扁 1.6s 破綻反打");
+        const leaping = p < 0.52;
+        const air = leaping ? Math.sin((p / 0.52) * Math.PI) * 20 : 0;
+        const kx = leaping ? lerp(178, 114, p / 0.52) : 114;
+        const ky = cy + 8 - air;
+        if (leaping) {
+          ctx.save(); ctx.strokeStyle = "#ff5c4d"; ctx.lineWidth = 2.4; ctx.setLineDash([6, 4]);
+          ctx.beginPath(); ctx.arc(114, cy + 8, 28, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = "rgba(255,92,77,0.22)"; ctx.beginPath(); ctx.arc(114, cy + 8, 28 * (p / 0.52), 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        } else {
+          drawSparkRing(ctx, 114, cy + 8, (p - 0.52) * 100, "#ffe570", 1 - (p - 0.52) * 2.1);
+        }
+        drawMiniSlime(ctx, kx, ky, 15.5, "#4ca6f0", "#ffd447", !leaping ? 1.25 : 0);
+        if (!leaping) {
+          for (let k = 0; k < 3; k++) {
+            const a = t * 7 + (k * Math.PI * 2) / 3;
+            ctx.fillStyle = "#ffe45e"; ctx.beginPath(); ctx.arc(114 + Math.cos(a) * 17, cy - 10 + Math.sin(a) * 4, 3, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        drawMiniHero(ctx, 42, cy + 8);
+        return;
+      }
+      if (mKind === "boss_dragon" || mKind === "boss_frost_dragon") {
+        const isFrost = mKind === "boss_frost_dragon";
+        drawArenaBg(ctx, W, H, isFrost ? "❄️ 冰龍吐息掃射 ＋ 50% 龍鱗破盾" : "🐉 魔龍吐息掃射 ＋ 50% 龍鱗破盾");
+        const firing = p > 0.45 && p < 0.85;
+        const bCol = isFrost ? "#4fc3f7" : "#ff5733";
+        if (p <= 0.45) {
+          ctx.save(); ctx.strokeStyle = bCol; ctx.lineWidth = 2.4; ctx.setLineDash([8, 5]);
+          roundRect(ctx, 20, cy - 16, 150, 32, 10); ctx.stroke();
+          ctx.fillStyle = isFrost ? "rgba(79,195,247,0.2)" : "rgba(255,87,51,0.2)";
+          roundRect(ctx, 20 + 150 * (1 - p / 0.45), cy - 16, 150 * (p / 0.45), 32, 10); ctx.fill(); ctx.restore();
+        } else if (firing) {
+          ctx.fillStyle = bCol; ctx.globalAlpha = 0.65; roundRect(ctx, 18, cy - 16, 154, 32, 12); ctx.fill();
+          ctx.fillStyle = isFrost ? "#e8faff" : "#fff0a8"; ctx.globalAlpha = 0.9; roundRect(ctx, 18, cy - 7, 154, 14, 7); ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        drawMiniHero(ctx, 56, cy + (p > 0.28 ? 24 : 0));
+        drawMiniEnemy(ctx, 188, cy, 18, false, 0.5, true);
+        return;
+      }
+      if (mKind === "mimic") {
+        drawArenaBg(ctx, W, H, "🎁 限時擊殺 → 必掉質變輔助寶石！");
+        const mx = lerp(196, 48, p);
+        ctx.font = "22px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("🎁", mx, cy + Math.sin(t * 14) * 4);
+        drawGemBadge(ctx, mx + 24, cy - 14, "#ff7eb3", "#fff");
+        return;
+      }
+      // Small goblin / bat swarm demo
+      drawArenaBg(ctx, W, H, mKind === "bat" ? "🦇 高速俯衝騷擾群" : "🌿 成群前線衝鋒魔物");
+      const ex = lerp(196, 98, easeOut(Math.min(1, p / 0.7)));
+      drawMiniSlime(ctx, 58, cy, 12, "#ee6b47", "#ffd166", p > 0.65 ? 0.75 : 0);
+      drawMiniEnemy(ctx, ex, cy - 10, 9.5, p > 0.72, p > 0.72 ? 0.6 : 1);
+      drawMiniEnemy(ctx, ex + 16, cy + 12, 9.5, p > 0.72, p > 0.72 ? 0.6 : 1);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // H. MODES, DIFFICULTIES, HUD GAUGES, EQUIPMENT, TALENTS & MECHANICS
+    // ------------------------------------------------------------------
+    if (kind.startsWith("mode_")) {
+      const mId = kind.replace("mode_", "");
+      const p = (t % 2.2) / 2.2;
+      if (mId === "defense") {
+        drawArenaBg(ctx, W, H, "🏰 守護聖樹基地不歸零（結晶 ×1.25）");
+        ctx.font = "28px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("🌳", 64, cy - 2);
+        drawMiniSlime(ctx, 108, cy + 4, 11.5, "#ee6b47", "#ffd166", p > 0.5 ? 0.8 : 0);
+        drawMiniEnemy(ctx, lerp(196, 134, p), cy + 4, 10, p > 0.65, p > 0.65 ? 0.55 : 1);
+        return;
+      }
+      if (mId === "time_attack") {
+        drawArenaBg(ctx, W, H, "⏱️ 限時清場極速競速（結晶 ×1.4）");
+        ctx.fillStyle = "rgba(56,38,24,0.88)"; roundRect(ctx, 76, 32, 80, 22, 11); ctx.fill();
+        ctx.fillStyle = "#ffe680"; ctx.font = "900 12px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText(`⏱ ${(115 - p * 20).toFixed(1)}s`, 116, 47);
+        drawMiniSlime(ctx, 56, cy + 16, 11, "#f59d38", "#fff");
+        drawMiniEnemy(ctx, 174, cy + 16, 10, p > 0.5, 1 - p * 0.7);
+        return;
+      }
+      if (mId === "endless") {
+        drawArenaBg(ctx, W, H, "🐉 12 波深淵・冰火雙龍同台（×1.65）");
+        drawMiniEnemy(ctx, 168, 46, 15, false, 0.75, true);
+        drawMiniEnemy(ctx, 184, 78, 15, false, 0.85, true);
+        drawMiniHero(ctx, 48, cy);
+        drawMiniSlime(ctx, 84, cy + 6, 11.5, "#ee6b47", "#ffd166", Math.sin(t * 8) * 0.4);
+        return;
+      }
+      drawArenaBg(ctx, W, H, "🌿 8 波冒險 → 擊敗熔岩魔龍赤鱗");
+      drawMiniHero(ctx, 46, cy);
+      drawMiniSlime(ctx, 84, cy + 4, 11.5, "#ee6b47", "#ffd166", Math.sin(t * 7) * 0.4);
+      drawMiniEnemy(ctx, 174, cy, 16, p > 0.65, 1 - p * 0.4, true);
+      return;
+    }
+
+    if (kind.startsWith("diff_")) {
+      const dId = kind.replace("diff_", "");
+      const label = dId === "nightmare" ? "💀 夢魘煉獄：全精英詞綴＋結晶 ×2.2" : dId === "hard" ? "🔥 困難模式：精英詞綴🛡️🩸⚡＋結晶 ×1.5" : "🌿 普通標準：45–65s 有來有往陣線拉扯";
+      drawArenaBg(ctx, W, H, label);
+      const count = dId === "nightmare" ? 4 : dId === "hard" ? 3 : 2;
+      drawMiniHero(ctx, 46, cy);
+      const badges = ["🛡️", "🩸", "⚡", "👑"];
+      for (let i = 0; i < count; i++) {
+        const ex = 132 + i * 24, ey = 48 + (i % 2) * 26;
+        drawMiniEnemy(ctx, ex, ey, 10 + (i === count - 1 ? 3 : 0), false, 1, dId !== "normal" && i === 0);
+        if (dId !== "normal") {
+          ctx.font = "11px sans-serif"; ctx.textAlign = "center"; ctx.fillText(badges[i], ex, ey - 15);
+        }
+      }
+      return;
+    }
+
+    if (kind === "hud_slots" || kind === "mech_growing_board") {
+      const g = drawBoardBg(ctx, W, H, "🌱 每通關 1 波自動萌芽 +2 格棋盤！");
+      const p = (t % 2.4) / 2.4;
+      const grown = p > 0.48;
+      // Inner 3x2 unlocked
+      for (let r = 0; r < 2; r++) for (let c = 1; c < 4; c++) {
+        ctx.fillStyle = "#916b4c"; roundRect(ctx, g.ox + c * g.cs + 2, g.oy + r * g.cs + 2, g.cs - 4, g.cs - 4, 4); ctx.fill();
+      }
+      if (grown) {
+        const sc = easeOut((p - 0.48) / 0.35);
+        [[4, 0], [4, 1]].forEach(([c, r]) => {
+          ctx.save(); ctx.translate(g.ox + (c + 0.5) * g.cs, g.oy + (r + 0.5) * g.cs); ctx.scale(sc, sc);
+          ctx.fillStyle = "#8bc957"; ctx.strokeStyle = "#ffe680"; ctx.lineWidth = 2;
+          roundRect(ctx, -g.cs * 0.42, -g.cs * 0.42, g.cs * 0.84, g.cs * 0.84, 5); ctx.fill(); ctx.stroke(); ctx.restore();
+        });
+      }
+      return;
+    }
+
+    if (kind === "hud_awakening") {
+      drawArenaBg(ctx, W, H, "⭐ 蓄滿 100% → ✦ 果凍大共振暴走！");
+      const p = (t % 2.2) / 2.2;
+      const burst = p > 0.65;
+      ctx.fillStyle = "rgba(48,30,18,0.85)"; roundRect(ctx, 48, 30, 136, 12, 6); ctx.fill();
+      ctx.fillStyle = burst ? "#fff078" : "#ffd447"; roundRect(ctx, 50, 32, 132 * Math.min(1, p / 0.65), 8, 4); ctx.fill();
+      drawMiniHero(ctx, 116, cy + 12, "#56a06e", "#4da2e8", burst);
+      if (burst) drawSparkRing(ctx, 116, cy + 12, (p - 0.65) * 145, "#ffe46b", 1 - (p - 0.65) * 2.8);
+      return;
+    }
+
+    if (kind === "hud_hp") {
+      drawArenaBg(ctx, W, H, "❤️ 護盾先承傷 ＋ 過波營火自動回血");
+      const p = (t % 2.2) / 2.2;
+      drawMiniHero(ctx, 84, cy, "#56a06e", "#4da2e8", p < 0.55);
+      ctx.fillStyle = "rgba(48,30,18,0.8)"; roundRect(ctx, 124, 48, 76, 10, 5); ctx.fill();
+      ctx.fillStyle = "#8be068"; roundRect(ctx, 126, 50, 72 * (0.55 + 0.35 * Math.sin(p * Math.PI)), 6, 3); ctx.fill();
+      ctx.font = "14px sans-serif"; ctx.fillText("🔥", 148, 78); ctx.fillText("+18%", 168, 78);
+      return;
+    }
+
+    if (kind === "hud_pity" || kind === "hud_reroll") {
+      drawArenaBg(ctx, W, H, kind === "hud_pity" ? "✨ 每重抽 3 次必出稀有／質變寶物！" : "🎲 擲骰空投新戰利品（每波限 1–2 次）");
+      const p = (t % 2.2) / 2.2;
+      const lit = Math.min(3, Math.floor(p * 3.8));
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = i < lit ? "#ffd447" : "rgba(72,48,28,0.35)";
+        ctx.strokeStyle = "#6e4a12"; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(82 + i * 34, 42, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      const dropY = lerp(42, 78, easeOut(clamp((p - 0.35) / 0.45, 0, 1)));
+      if (p > 0.35) {
+        drawGemBadge(ctx, 116, dropY, "#ff7eb3", "#fff");
+        if (lit >= 3) drawSparkRing(ctx, 116, dropY, (p - 0.65) * 90, "#ffe46b", 1 - (p - 0.65) * 2.5);
+      }
+      return;
+    }
+
+    if (kind === "hud_sell" || kind === "hud_gold") {
+      drawArenaBg(ctx, W, H, kind === "hud_sell" ? "💰 出售已擁有物件返還 40% 金幣" : "💰 通關與擊殺賺金幣購置陣容");
+      const p = (t % 2.0) / 2.0;
+      if (p < 0.5) drawMiniSlime(ctx, lerp(62, 134, p * 2), cy, 12, "#52b4e3", "#dff6ff");
+      else {
+        ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.fillText("💰", 134, cy - (p - 0.5) * 24);
+        drawSparkRing(ctx, 134, cy, (p - 0.5) * 85, "#ffd447", 1 - (p - 0.5) * 2);
+      }
+      return;
+    }
+
+    if (kind === "hud_speed") {
+      drawArenaBg(ctx, W, H, "⚡ 切換 1x / 2x / 3x 戰鬥節奏");
+      const sx = ((t * 140) % 190) + 20;
+      drawMiniSlime(ctx, sx, cy, 12, "#ffd147", "#fff", 0.5);
+      ctx.strokeStyle = "rgba(255,212,71,0.7)"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(sx - 28, cy - 5); ctx.lineTo(sx - 14, cy - 5); ctx.moveTo(sx - 24, cy + 5); ctx.lineTo(sx - 12, cy + 5); ctx.stroke();
+      return;
+    }
+
+    if (kind === "hud_pack" || kind === "hud_equip" || kind === "hud_talent") {
+      const icon = def.icon || (kind === "hud_pack" ? "🎁" : kind === "hud_talent" ? "🌟" : "⚔️");
+      drawArenaBg(ctx, W, H, kind === "hud_pack" ? "🃏 優先解鎖新卡／重複永久強化 +10%" : kind === "hud_talent" ? "🌳 局外永久星象加成（跨局保留）" : "⚒️ 主角永久裝備（局外升級跨局生效）");
+      const p = (t % 2.0) / 2.0;
+      ctx.save(); ctx.translate(116, cy + Math.sin(t * 5) * 4);
+      ctx.font = "28px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(icon, 0, 0); ctx.restore();
+      drawSparkRing(ctx, 116, cy, 16 + p * 36, "#ffd95a", 1 - p);
+      return;
+    }
+
+    if (kind === "hud_trial_risk" || kind === "hud_trial_safe") {
+      const isRisk = kind === "hud_trial_risk";
+      drawArenaBg(ctx, W, H, isRisk ? "🔥 激怒魔物換取高額金幣與結晶！" : "🛡️ 領取穩健護盾／回血安全過關");
+      const p = (t % 2.0) / 2.0;
+      if (isRisk) {
+        drawMiniEnemy(ctx, 84, cy, 13, false, 1);
+        ctx.font = "18px sans-serif"; ctx.fillText("💰💎", 142, cy + Math.sin(t * 7) * 5);
+        drawSparkRing(ctx, 84, cy, 14 + p * 26, "#ff5c4d", 1 - p);
+      } else {
+        drawMiniHero(ctx, 116, cy, "#56a06e", "#4da2e8", true);
+        drawSparkRing(ctx, 116, cy, 16 + p * 30, "#8be068", 1 - p);
+      }
+      return;
+    }
+
+    if (kind === "mech_bleed") {
+      const g = drawBoardBg(ctx, W, H, "🎨 異色史萊姆相鄰 → 水彩混色反應");
+      const cx = g.ox + 2.5 * g.cs, cy2 = g.oy + 1.5 * g.cs;
+      drawMiniSlime(ctx, cx - 18, cy2, 12, "#ee6b47", "#ffd166");
+      drawMiniSlime(ctx, cx + 18, cy2, 12, "#52b4e3", "#dff6ff");
+      ctx.strokeStyle = "#d4f0ff"; ctx.lineWidth = 4 + Math.sin(t * 10) * 1.5;
+      ctx.beginPath(); ctx.moveTo(cx, cy2 - 14); ctx.lineTo(cx, cy2 + 14); ctx.stroke();
+      return;
+    }
+
+    if (kind === "mech_pressure") {
+      const g = drawBoardBg(ctx, W, H, "🔥 壓力 ≥75% 紅溫爆漿 → 放氣小睡 2s");
+      const p = (t % 2.4) / 2.4;
+      const cx = g.ox + 2.5 * g.cs, cy2 = g.oy + 1.5 * g.cs;
+      const pop = p > 0.55;
+      drawMiniSlime(ctx, cx, cy2, pop ? 13 : 13 + p * 6, "#ee6b47", "#ffd166", pop ? 1.4 : -0.2);
+      if (pop && p < 0.78) drawSparkRing(ctx, cx, cy2, (p - 0.55) * 165, "#ff7847", 1 - (p - 0.55) * 4);
+      if (pop && p >= 0.72) { ctx.fillStyle = "#fff8eb"; ctx.font = "bold 11px sans-serif"; ctx.fillText("zZ", cx + 14, cy2 - 10); }
+      return;
+    }
+
+    if (kind === "mech_ailments") {
+      drawArenaBg(ctx, W, H, "🔥點燃 ❄️凍結 ⚡感電 ☠️劇毒 🩸流血");
+      const icons = ["🔥", "❄️", "⚡", "☠️", "🩸"];
+      const idx = Math.floor(t * 1.6) % icons.length;
+      drawMiniEnemy(ctx, 116, cy + 4, 14, idx === 2, 0.55);
+      ctx.font = "18px sans-serif"; ctx.textAlign = "center"; ctx.fillText(icons[idx], 116, cy - 18);
+      return;
+    }
+
+    if (kind === "hud_chest_toy") {
+      drawArenaBg(ctx, W, H, "🎪 零遮擋繪本補給玩具（上方現場互動）");
+      const p = (t % 2.0) / 2.0;
+      ctx.font = "26px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(def.icon || "🎪", 116, cy + 8 + Math.sin(t * 10) * 3);
+      drawSparkRing(ctx, 116, cy + 4, 18 + p * 34, "#ffe46b", 1 - p);
+      return;
+    }
+
+    // Fallback generic pulse
     drawArenaBg(ctx, W, H, def.name || "效果預覽");
     const p = (t % 2.0) / 2.0;
     drawMiniSlime(ctx, 116, cy, 15, color, accent, Math.sin(p * Math.PI * 2) * 0.35);

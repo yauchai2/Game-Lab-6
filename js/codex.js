@@ -32,6 +32,7 @@ class CodexController {
   close() {
     if (!this.modal || this.modal.classList.contains("hidden")) return;
     this.modal.classList.add("hidden");
+    if (this.opts.onHideTooltip) this.opts.onHideTooltip();
     if (this.opts.onOpenChange) this.opts.onOpenChange(false);
     SFX.playRotate();
   }
@@ -126,7 +127,7 @@ class CodexController {
       grid.innerHTML = list.map(eq => {
         const lv = owned[eq.id] || 0;
         return `
-          <div class="codex-card rarity-${eq.rarity}">
+          <div class="codex-card rarity-${eq.rarity}" data-codex-equip="${eq.id}">
             <div class="codex-card-head">
               <div class="codex-avatar" style="background:#f3e5c8">${eq.icon}</div>
               <div class="codex-head-info">
@@ -144,6 +145,7 @@ class CodexController {
           </div>
         `;
       }).join("") || `<div class="codex-empty">找不到符合的主角裝備。</div>`;
+      this.bindCodexHoverDemos(grid);
       return;
     }
 
@@ -274,22 +276,126 @@ class CodexController {
 
   bindCodexHoverDemos(container) {
     if (!container || !this.opts.onShowTooltip) return;
-    const attach = (el, def) => {
+    const attach = (el, def, stopProp = false) => {
       if (!def) return;
-      el.addEventListener("pointerenter", (e) => this.opts.onShowTooltip(def, null, e.clientX, e.clientY));
-      el.addEventListener("pointermove", (e) => this.opts.onShowTooltip(def, null, e.clientX, e.clientY));
-      el.addEventListener("pointerleave", () => { if (this.opts.onHideTooltip) this.opts.onHideTooltip(); });
+      el.addEventListener("pointerenter", (e) => {
+        if (e.pointerType === "touch") return;
+        if (stopProp) e.stopPropagation();
+        this.opts.onShowTooltip(def, null, e.clientX, e.clientY);
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "touch") return;
+        if (stopProp) e.stopPropagation();
+        this.opts.onShowTooltip(def, null, e.clientX, e.clientY);
+      });
+      el.addEventListener("pointerleave", (e) => {
+        if (stopProp) e.stopPropagation();
+        if (this.opts.onHideTooltip) this.opts.onHideTooltip();
+      });
     };
     const bagMap = new Map((GAME_DATA.CONTAINERS || []).map(b => [b.id, b]));
+    const mechDemoMap = {
+      mech_tiered_synthesis: "ui_synthesize",
+      mech_squish: "tool_mold",
+      mech_color_bleed: "mech_bleed",
+      mech_resonance: "slime_pudding",
+      mech_pressure_deflate: "mech_pressure",
+      mech_diegetic: "item_wind_chime",
+      mech_physics: "gem_heavy_kb",
+      mech_hardcore: "monster_elite_slime_guard",
+      mech_support_gems: "gem_boomerang",
+      mech_ailments: "mech_ailments",
+      mech_back_and_forth: "ui_rally",
+      mech_meta: "mech_growing_board"
+    };
+    const enemyTips = {
+      goblin: "輕巧快速的前鋒雜兵，成群衝向我方前排。",
+      bat: "高速貼近突襲的空中魔物，容易繞過慢速防線。",
+      shroom_brute: "中型近戰重擊手：蓄力畫出紅圈後施放『孢子重砸』，可點擊草地插旗拉開閃避！",
+      knight: "中型鐵盾前排：定期舉盾進入『60% 減傷』防禦姿態，適合以範圍異常或破盾集火。",
+      mage: "後排法師：召喚紅色落雷法陣並定期為友軍施加護盾，務必走位避開紅圈！",
+      elite_slime_guard: "大型精英衝鋒手：蓄力鎖定直線猛撞！閃開衝撞後會撞牆進入 1.8 秒『💫 破綻暈眩（受擊 +35%）』！",
+      golem: "巨型岩石守衛：自帶厚重岩殼護盾！擊破護盾瞬間觸發 1.6 秒『💫 碎甲破綻』任你集火！",
+      boss_king_slime: "第 4 波頭目：高高躍起施放『泰山壓頂』紅圈巨砸！點擊草地插旗閃出紅圈後，大王將扁成煎餅暈眩 1.6 秒！",
+      boss_dragon: "第 8 / 12 波頭目：掃射熔岩吐息、召喚隕石雨，半血張開龍鱗護盾；破盾後觸發 2.2 秒『💫 破防暈眩』！",
+      boss_frost_dragon: "第 12 波雙龍頭目：施放寒霜吐息與冰隕雨，半血張開寒冰龍鱗護盾，破盾可創造 2.2 秒重創窗口！",
+      mimic: "會逃跑的寶藏奇遇魔物！在牠溜走前擊破即可爆出大量金幣與免費史萊姆蛋！"
+    };
+
     container.querySelectorAll("[data-codex-item]").forEach(el => {
       const id = el.dataset.codexItem;
-      attach(el, GAME_DATA.ITEMS[id] || bagMap.get(id));
+      const isNested = Boolean(el.closest("[data-codex-recipe]"));
+      attach(el, GAME_DATA.ITEMS[id] || bagMap.get(id), isNested);
     });
     container.querySelectorAll("[data-codex-hero]").forEach(el => {
       attach(el, (GAME_DATA.HEROES || []).find(h => h.id === el.dataset.codexHero));
     });
     container.querySelectorAll("[data-codex-core]").forEach(el => {
       attach(el, (GAME_DATA.CORES || []).find(c => c.id === el.dataset.codexCore));
+    });
+    container.querySelectorAll("[data-codex-equip]").forEach(el => {
+      const eq = (GAME_DATA.HERO_EQUIPMENT || {})[el.dataset.codexEquip];
+      if (!eq) return;
+      const owned = this.opts.getOwnedEquipment ? this.opts.getOwnedEquipment() : {};
+      const lv = owned[eq.id] || 0;
+      attach(el, {
+        ...eq,
+        demoKind: "hud_equip",
+        customChips: [`部位：${eq.slotLabel}`, lv > 0 ? `已持有 Lv.${lv}` : "完成冒險／鍛造獲得"]
+      });
+    });
+    container.querySelectorAll("[data-codex-recipe]").forEach(el => {
+      const rec = (GAME_DATA.RECIPES || []).find(r => r.id === el.dataset.codexRecipe);
+      if (!rec) return;
+      const revealed = el.dataset.revealed === "1";
+      attach(el, {
+        id: rec.id,
+        demoKind: rec.method === "swallow" ? "swallow_item" : "recipe_demo",
+        name: revealed ? `${rec.icon} ${rec.name}` : "？？？未知進化配方",
+        color: rec.color,
+        accent: rec.secondColor,
+        customChips: [rec.methodLabel, rec.resultTier === 3 ? "👑 3階王族" : "★ 2階進化"],
+        desc: revealed ? `${rec.bonusDesc}（${rec.hint}）` : `合成線索：${rec.hint}`
+      });
+    });
+    container.querySelectorAll("[data-codex-mech]").forEach(el => {
+      const g = (GAME_DATA.MECHANICS_GUIDE || []).find(x => x.id === el.dataset.codexMech);
+      if (!g) return;
+      attach(el, {
+        id: g.id,
+        demoKind: mechDemoMap[g.id] || "generic_pulse",
+        name: `${g.icon} ${g.title}`,
+        customChips: [g.tag],
+        desc: g.summary
+      });
+    });
+    container.querySelectorAll("[data-codex-mode]").forEach(el => {
+      const m = (GAME_DATA.MODES || []).find(x => x.id === el.dataset.codexMode);
+      if (!m) return;
+      attach(el, {
+        ...m,
+        demoKind: `mode_${m.id}`,
+        name: `${m.icon} ${m.name}`,
+        customChips: [`共 ${m.maxWaves} 波`, `結晶 ×${m.crystalMult}`],
+        desc: `${m.desc}（解鎖：${m.unlockText}）`
+      });
+    });
+    container.querySelectorAll("[data-codex-enemy]").forEach(el => {
+      const kind = el.dataset.codexEnemy;
+      const e = (GAME_DATA.ENEMIES || {})[kind];
+      if (!e) return;
+      const chips = [`❤ 生命 ${e.hp}`, `⚔ 攻擊 ${e.dmg}`, `💨 移速 ${e.speed}`];
+      if (e.isBoss) chips.unshift("👑 BOSS");
+      else if (e.elite) chips.unshift("⭐ 菁英");
+      if (e.ranged) chips.push(`🎯 射程 ${e.range}`);
+      attach(el, {
+        ...e,
+        id: kind,
+        kind,
+        demoKind: `monster_${kind}`,
+        customChips: chips,
+        desc: enemyTips[kind] || "波次登場魔物，點擊戰場草地插旗靈活走位迎戰！"
+      }, true);
     });
   }
 
@@ -339,7 +445,7 @@ class CodexController {
             ? `<span class="codex-badge badge-boss">👑 3 階王族</span>`
             : `<span class="codex-badge badge-core">★ 2 階進化</span>`;
           return `
-            <div class="codex-recipe-card${isFound ? " discovered" : reveal ? " spoiled" : " locked"}">
+            <div class="codex-recipe-card${isFound ? " discovered" : reveal ? " spoiled" : " locked"}" data-codex-recipe="${r.id}" data-revealed="${reveal ? "1" : "0"}">
               <div class="recipe-top-bar">
                 <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                   ${tierTag}
@@ -348,9 +454,9 @@ class CodexController {
                 <span class="recipe-status-tag">${isFound ? "✓ 已發現收錄" : reveal ? "👁 編年史預覽" : "🔒 尚未發現"}</span>
               </div>
               <div class="recipe-formula">
-                <div class="recipe-node">${renderIngNode(ingA)}</div>
+                <div class="recipe-node"${ingA.type === "item" ? ` data-codex-item="${ingA.def.id}"` : ""}>${renderIngNode(ingA)}</div>
                 <div class="recipe-op">+</div>
-                <div class="recipe-node">${renderIngNode(ingB)}</div>
+                <div class="recipe-node"${ingB.type === "item" ? ` data-codex-item="${ingB.def.id}"` : ""}>${renderIngNode(ingB)}</div>
                 <div class="recipe-op">➔</div>
                 <div class="recipe-result">
                   <div class="recipe-orb" style="background:linear-gradient(135deg, ${r.color}, ${r.secondColor})">${reveal ? r.icon : "？"}</div>
@@ -377,6 +483,7 @@ class CodexController {
         this.renderRecipesTab();
       });
     }
+    this.bindCodexHoverDemos(this.body);
   }
 
   renderMechanicsTab() {
@@ -384,7 +491,7 @@ class CodexController {
     this.body.innerHTML = `
       <div class="codex-mechanics-grid">
         ${guides.map(g => `
-          <div class="codex-mech-card">
+          <div class="codex-mech-card" data-codex-mech="${g.id}">
             <div class="codex-mech-head">
               <span class="codex-mech-icon">${g.icon}</span>
               <div>
@@ -398,6 +505,7 @@ class CodexController {
         `).join("")}
       </div>
     `;
+    this.bindCodexHoverDemos(this.body);
   }
 
   renderWavesTab() {
@@ -409,7 +517,7 @@ class CodexController {
       <h3 class="codex-subhead">🎮 4 大漸進解鎖模式與勝負規則</h3>
       <div class="codex-waves-grid" style="margin-bottom:16px;">
         ${modes.map(m => `
-          <div class="codex-wave-card">
+          <div class="codex-wave-card" data-codex-mode="${m.id}">
             <div class="wave-card-top">
               <strong>${m.icon} ${m.name} (${m.maxWaves} 波)</strong>
               <span class="codex-price">結晶 ×${m.crystalMult}</span>
@@ -431,7 +539,7 @@ class CodexController {
             <div class="wave-roster">
               ${w.enemies.map(e => {
                 const edef = GAME_DATA.ENEMIES[e.kind];
-                return `<span class="wave-enemy-pill">${edef ? edef.name : e.kind} ×${e.count}</span>`;
+                return `<span class="wave-enemy-pill" data-codex-enemy="${e.kind}">${edef ? edef.name : e.kind} ×${e.count}</span>`;
               }).join("")}
             </div>
           </div>
@@ -440,8 +548,8 @@ class CodexController {
 
       <h3 class="codex-subhead" style="margin-top:16px;">👾 魔物與雙龍數值圖鑑</h3>
       <div class="codex-enemies-grid">
-        ${enemies.map(([, e]) => `
-          <div class="codex-enemy-card${e.isBoss ? " is-boss" : ""}">
+        ${enemies.map(([kind, e]) => `
+          <div class="codex-enemy-card${e.isBoss ? " is-boss" : ""}" data-codex-enemy="${kind}">
             <div class="enemy-dot" style="background:${e.color}; border-color:${e.accent}"></div>
             <div class="enemy-info">
               <div class="codex-title-line">
@@ -459,6 +567,7 @@ class CodexController {
         `).join("")}
       </div>
     `;
+    this.bindCodexHoverDemos(this.body);
   }
 
   escapeHtml(str) {

@@ -41,6 +41,7 @@ class BattleEngine {
     this.rallyFlag = null;
     this.rallySprintTimer = 0;
     this.dodgeFrenzyTimer = 0;
+    this.hoveredEntity = null;
 
     this.companions = [];
     this.enemies = [];
@@ -104,6 +105,66 @@ class BattleEngine {
       this.rallySprintTimer = 1.85;
       SFX.playDrop(true, false);
       this.effects.push({ type: "ring", x: fx, y: fy, radius: 44, color: "#ffd966", life: 0.36, maxLife: 0.36 });
+    });
+
+    // v8.8 Live Battlefield Unit Hover Inspection (Enemies / Bosses / Slimes / Hero / Sanctuary Tree)
+    this.canvas.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      const rect = this.canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      let hit = null;
+      let bestDist = Infinity;
+
+      // 1. Enemies & Bosses (highest priority)
+      for (const en of this.enemies) {
+        if (!en || en.hp <= 0) continue;
+        const r = (en.radius || en.def?.radius || 16) + 8;
+        const d = Math.hypot(mx - en.x, my - en.y);
+        if (d <= r && d < bestDist) {
+          bestDist = d;
+          hit = { type: "enemy", ref: en };
+        }
+      }
+
+      // 2. Active Companion Slimes
+      if (!hit) {
+        for (const c of this.companions) {
+          if (!c) continue;
+          const d = Math.hypot(mx - c.x, my - c.y);
+          if (d <= 21 && d < bestDist) {
+            bestDist = d;
+            hit = { type: "companion", ref: c };
+          }
+        }
+      }
+
+      // 3. Hero
+      if (!hit && this.hero) {
+        if (Math.hypot(mx - this.hero.x, my - this.hero.y) <= 26) {
+          hit = { type: "hero", ref: this.hero };
+        }
+      }
+
+      // 4. Defense Mode Sanctuary Tree Base
+      if (!hit && this.base?.active) {
+        if (Math.hypot(mx - this.base.x, my - this.base.y) <= 38) {
+          hit = { type: "base", ref: this.base };
+        }
+      }
+
+      this.hoveredEntity = hit;
+      if (this.callbacks.onHoverEntity) {
+        this.callbacks.onHoverEntity(hit, e.clientX, e.clientY);
+      }
+    });
+
+    this.canvas.addEventListener("pointerleave", () => {
+      if (this.hoveredEntity) {
+        this.hoveredEntity = null;
+        if (this.callbacks.onHoverEntity) this.callbacks.onHoverEntity(null);
+      }
     });
   }
 
@@ -228,6 +289,10 @@ class BattleEngine {
     this.pendingEchoes = [];
     this.meteors = [];
     this.turrets = [];
+    if (this.hoveredEntity) {
+      this.hoveredEntity = null;
+      if (this.callbacks.onHoverEntity) this.callbacks.onHoverEntity(null);
+    }
   }
 
   pickEdgeSpawn(kind, indexHint = 0) {
@@ -2959,6 +3024,44 @@ class BattleEngine {
       ctx.beginPath(); ctx.moveTo(bm.sx, bm.sy); ctx.lineTo(ex, ey); ctx.stroke();
       ctx.strokeStyle = bm.accent || "#ffffff"; ctx.globalAlpha = 0.95; ctx.lineWidth = bm.width * 0.42; ctx.stroke();
       ctx.restore();
+    }
+
+    // v8.8 Subtle pulsing golden ground halo under hovered battlefield entity
+    if (this.hoveredEntity) {
+      const h = this.hoveredEntity;
+      let valid = true;
+      let hx = 0, hy = 0, hr = 18;
+      if (h.type === "enemy") {
+        if (!this.enemies.includes(h.ref) || h.ref.hp <= 0) valid = false;
+        else { hx = h.ref.x; hy = h.ref.y; hr = h.ref.radius || h.ref.def?.radius || 16; }
+      } else if (h.type === "companion") {
+        if (!this.companions.includes(h.ref)) valid = false;
+        else { hx = h.ref.x; hy = h.ref.y; hr = 15; }
+      } else if (h.type === "hero") {
+        hx = this.hero.x; hy = this.hero.y; hr = 20;
+      } else if (h.type === "base") {
+        if (!this.base.active) valid = false;
+        else { hx = this.base.x; hy = this.base.y; hr = 30; }
+      }
+      if (!valid) {
+        this.hoveredEntity = null;
+        if (this.callbacks.onHoverEntity) this.callbacks.onHoverEntity(null);
+      } else {
+        const pulse = 1 + Math.sin(this.time * 8) * 0.08;
+        ctx.save();
+        ctx.translate(hx, hy + hr * 0.72);
+        ctx.fillStyle = "rgba(255, 224, 102, 0.24)";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, (hr + 9) * pulse, (hr + 9) * 0.44 * pulse, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ffd95a";
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, (hr + 9) * pulse, (hr + 9) * 0.44 * pulse, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     const drawList = [
