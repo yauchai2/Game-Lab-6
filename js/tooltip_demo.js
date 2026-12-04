@@ -796,36 +796,32 @@
     // C. SUPPORT MATERIAL SLIMES (Pudding / Metal / Bubble)
     // ------------------------------------------------------------------
     if (kind === "slime_pudding") {
-      const g = drawBoardBg(ctx, W, H, "🍮 震動撞上布丁 → 四向放大充能");
+      const g = drawBoardBg(ctx, W, H, "🍮 鄰接光環：相鄰史萊姆充能 +20%");
       const p = (t % 2.0) / 2.0;
       const cx = g.ox + 2.5 * g.cs, cy2 = g.oy + 1.5 * g.cs;
-      const hit = p > 0.38;
-      // Left fire triggers wave -> hits pudding -> expands to right & top slimes!
-      drawMiniSlime(ctx, g.ox + 1.5 * g.cs, cy2, 9.5, "#ee6b47", "#ffd166", p < 0.2 ? 0.8 : 0);
-      drawMiniSlime(ctx, cx, cy2, 11, color, accent, hit && p < 0.65 ? 1.1 : 0);
-      drawMiniSlime(ctx, g.ox + 3.5 * g.cs, cy2, 9.5, "#52b4e3", "#dff6ff", p > 0.62 ? 0.7 : 0);
-      drawMiniSlime(ctx, cx, g.oy + 0.5 * g.cs, 9, "#73bf56", "#dff7c6", p > 0.62 ? 0.7 : 0);
-      if (!hit) drawSparkRing(ctx, g.ox + 1.5 * g.cs, cy2, p * 75, "#fff6dc", 1 - p * 2.4);
-      else drawSparkRing(ctx, cx, cy2, (p - 0.38) * 95, "#ffd95a", 1 - (p - 0.38) * 1.6);
+      drawSparkRing(ctx, cx, cy2, 22 + p * 26, "#ffd95a", 0.75 * (1 - p));
+      drawMiniSlime(ctx, g.ox + 1.5 * g.cs, cy2, 9.5, "#ee6b47", "#ffd166", Math.sin(t * 9) * 0.25);
+      drawMiniSlime(ctx, cx, cy2, 11, color, accent, Math.sin(t * 6) * 0.3);
+      drawMiniSlime(ctx, g.ox + 3.5 * g.cs, cy2, 9.5, "#52b4e3", "#dff6ff", Math.sin(t * 9 + 1) * 0.25);
+      drawMiniSlime(ctx, cx, g.oy + 0.5 * g.cs, 9, "#73bf56", "#dff7c6", Math.sin(t * 9 + 2) * 0.25);
       return;
     }
 
     if (kind === "slime_metal") {
-      const g = drawBoardBg(ctx, W, H, "🪞 剛性反彈震動＋主角護盾 +5");
+      const g = drawBoardBg(ctx, W, H, "⚙️ 鄰接施法 → 主角 +4 護盾＋施壓");
       const p = (t % 2.0) / 2.0;
       const lx = g.ox + 1.5 * g.cs, rx = g.ox + 3.0 * g.cs, cy2 = g.oy + 1.5 * g.cs;
-      drawMiniSlime(ctx, lx, cy2, 10.5, "#ee6b47", "#ffd166", p < 0.16 || p > 0.78 ? 0.8 : 0);
-      // Metal block
+      drawMiniSlime(ctx, lx, cy2, 10.5, "#ee6b47", "#ffd166", p < 0.2 ? 0.85 : 0);
       ctx.fillStyle = color; ctx.strokeStyle = "#e3ebf5"; ctx.lineWidth = 2;
       roundRect(ctx, rx - 10, cy2 - 10, 20, 20, 5); ctx.fill(); ctx.stroke();
-      const bx = p < 0.5 ? lerp(lx + 10, rx - 10, p * 2) : lerp(rx - 10, lx + 10, (p - 0.5) * 2);
-      drawProjectile(ctx, bx, cy2, 4.8, "#9edbff", "#fff");
-      if (p > 0.45 && p < 0.72) drawSparkRing(ctx, rx, cy2, (p - 0.45) * 90, "#9edbff", 1 - (p - 0.45) * 3.5);
+      if (p > 0.25 && p < 0.75) drawSparkRing(ctx, rx, cy2, (p - 0.25) * 90, "#9edbff", 1 - (p - 0.25) * 2);
+      ctx.font = "12px sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#d9f4ff";
+      ctx.fillText("🛡+4", rx, cy2 - 16);
       return;
     }
 
     if (kind === "slime_bubble") {
-      const g = drawBoardBg(ctx, W, H, "🫧 吸收 4 次震動 → 紫波回血");
+      const g = drawBoardBg(ctx, W, H, "🫧 鄰居施法 3 次 → 紫波爆破＋回血");
       const p = (t % 2.2) / 2.2;
       const cx = g.ox + 2.5 * g.cs, cy2 = g.oy + 1.5 * g.cs;
       const burst = p > 0.72;
@@ -1390,6 +1386,43 @@
       ctx.font = "26px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(def.icon || "🎪", 116, cy + 8 + Math.sin(t * 10) * 3);
       drawSparkRing(ctx, 116, cy + 4, 18 + p * 34, "#ffe46b", 1 - p);
+      return;
+    }
+
+    if (kind === "slime_rainbow_1" || def.isRainbow) {
+      drawArenaBg(ctx, W, H, "🌈 神話彩：空地通打＋全色混色＋雙異常");
+      const p = (t % 1.8) / 1.8;
+      const hue = (t * 180) % 360;
+      drawMiniSlime(ctx, 42, cy + 6, 13, `hsl(${hue}, 92%, 68%)`, "#ffffff", p < 0.18 ? 0.8 : 0);
+      drawMiniEnemy(ctx, 182, cy - 12, 10, p > 0.68, p > 0.68 ? 0.45 : 1);
+      if (p < 0.72) {
+        const u = p / 0.72;
+        drawProjectile(ctx, lerp(54, 182, u), lerp(cy + 4, cy - 12, u) - Math.sin(u * Math.PI) * 10, 6.5, `hsl(${(hue + 90) % 360}, 95%, 65%)`, "#fff");
+      } else {
+        drawSparkRing(ctx, 182, cy - 12, (p - 0.72) * 120, `hsl(${hue}, 95%, 68%)`, 1 - (p - 0.72) * 3.4);
+      }
+      return;
+    }
+
+    if (kind === "monster_hornet_sprite" || kind === "monster_wind_griffin") {
+      const isGrif = kind === "monster_wind_griffin";
+      drawArenaBg(ctx, W, H, isGrif ? "🦅 空中精英：雙風刃／俯衝→落地破綻" : "🐝 空中毒蜂：俯衝紅圈→落地窗口");
+      const p = (t % 2.4) / 2.4;
+      const diving = p > 0.48 && p < 0.72;
+      const landed = p >= 0.72;
+      const ex = lerp(176, 118, clamp((p - 0.45) / 0.28, 0, 1));
+      const airZ = landed ? 0 : (diving ? lerp(24, 0, (p - 0.48) / 0.24) : 24 + Math.sin(t * 14) * 3);
+      // Ground shadow
+      ctx.fillStyle = "rgba(48, 30, 18, 0.26)";
+      ctx.beginPath(); ctx.ellipse(ex, cy + 16, isGrif ? 16 : 11, 5, 0, 0, Math.PI * 2); ctx.fill();
+      if (p > 0.2 && p < 0.7) {
+        ctx.strokeStyle = isGrif ? "#5cb8e4" : "#e8b339"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.arc(118, cy + 12, isGrif ? 26 : 18, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.font = isGrif ? "24px sans-serif" : "18px sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(isGrif ? "🦅" : "🐝", ex, cy + 8 - airZ);
+      if (landed) { ctx.font = "12px sans-serif"; ctx.fillText("💫", ex, cy - 10); }
       return;
     }
 

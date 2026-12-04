@@ -10,6 +10,7 @@ class CodexController {
     this.tabBtns = Array.from(document.querySelectorAll(".codex-tab-btn"));
     this.activeTab = "items";
     this.itemFilter = "all";
+    this.colorFilter = "all";
     this.searchQuery = "";
 
     this.bindEvents();
@@ -80,20 +81,26 @@ class CodexController {
     const filters = [
       { id: "all", label: "全部" },
       { id: "active", label: "主動史萊姆" },
-      { id: "support", label: "共振／質變寶石" },
+      { id: "support", label: "光環／質變寶石" },
       { id: "item", label: "可吞噬／留白裝備" },
       { id: "tool", label: "手術耗材" },
-      { id: "bag", label: "擴張容器" },
+      { id: "bag", label: "免費掉落背包" },
       { id: "equipment", label: "主角永久裝備" },
       { id: "hero_core", label: "主角與核心" }
     ];
+    const colorFams = Object.values(GAME_DATA.COLOR_FAMILIES || {});
 
     this.body.innerHTML = `
       <div class="codex-toolbar">
-        <input id="codex-search" class="codex-search-input" type="text" placeholder="搜尋名稱、質變、留白、裝備或效果關鍵字..." value="${this.escapeHtml(this.searchQuery)}" />
+        <input id="codex-search" class="codex-search-input" type="text" placeholder="搜尋名稱、色系、對空、光環、裝備或效果關鍵字..." value="${this.escapeHtml(this.searchQuery)}" />
         <div class="codex-filter-pills">
           ${filters.map(f => `<button type="button" class="codex-filter-pill${this.itemFilter === f.id ? " active" : ""}" data-filter="${f.id}">${f.label}</button>`).join("")}
         </div>
+        ${(this.itemFilter === "all" || this.itemFilter === "active" || this.itemFilter === "support") && colorFams.length > 0 ? `
+        <div class="codex-color-pills">
+          <button type="button" class="codex-color-pill${this.colorFilter === "all" ? " active" : ""}" data-color="all">🎨 全部色系</button>
+          ${colorFams.map(cf => `<button type="button" class="codex-color-pill${this.colorFilter === cf.id ? " active" : ""}" data-color="${cf.id}">${cf.icon} ${cf.name}</button>`).join("")}
+        </div>` : ""}
       </div>
       <div id="codex-items-grid" class="codex-items-grid"></div>
     `;
@@ -108,6 +115,13 @@ class CodexController {
     this.body.querySelectorAll(".codex-filter-pill").forEach(pill => {
       pill.addEventListener("click", () => {
         this.itemFilter = pill.dataset.filter;
+        SFX.playRotate();
+        this.renderItemsTab();
+      });
+    });
+    this.body.querySelectorAll(".codex-color-pill").forEach(pill => {
+      pill.addEventListener("click", () => {
+        this.colorFilter = pill.dataset.color || "all";
         SFX.playRotate();
         this.renderItemsTab();
       });
@@ -193,8 +207,10 @@ class CodexController {
 
     const filtered = allEntries.filter(def => {
       if (this.itemFilter !== "all" && def.category !== this.itemFilter) return false;
+      if (this.colorFilter !== "all" && def.colorFamily !== this.colorFilter) return false;
       if (!q) return true;
-      return `${def.name} ${def.desc} ${def.element || ""} ${def.category} ${def.baseRigidity || ""}`.toLowerCase().includes(q);
+      const cfName = GAME_DATA.COLOR_FAMILIES?.[def.colorFamily]?.name || "";
+      return `${def.name} ${def.desc} ${cfName} ${def.element || ""} ${def.category} ${def.baseRigidity || ""}`.toLowerCase().includes(q);
     });
 
     if (filtered.length === 0) {
@@ -202,8 +218,9 @@ class CodexController {
       return;
     }
 
-    const rigNames = { pudding: "超軟布丁", rigid: "剛性反彈壁", jelly: "標準果凍" };
-    const catNames = { active: "主動史萊姆", support: "輔助／質變", item: "硬質裝備", tool: "手術耗材", bag: "擴張容器" };
+    const rigNames = { pudding: "超軟布丁", rigid: "剛性施壓", jelly: "標準果凍" };
+    const catNames = { active: "主動史萊姆", support: "光環／質變", item: "硬質裝備", tool: "手術耗材", bag: "免費掉落背包" };
+    const rarityNames = { common: "普通", uncommon: "優良", rare: "稀有", epic: "史詩", mythic: "神話" };
 
     grid.innerHTML = filtered.map(def => {
       const isLocked = Boolean(def.lockable && !unlockedSet.has(def.id));
@@ -252,16 +269,19 @@ class CodexController {
             <div class="codex-head-info">
               <div class="codex-title-line">
                 <h4>${def.name}${lv > 1 ? ` <small style="color:#b87810">Lv.${lv}</small>` : ""}</h4>
-                <span class="codex-price">💰 ${def.price}</span>
+                <span class="codex-price">${def.category === "bag" ? "🎁 免費掉落" : def.unbuyable ? "🌈 奇蹟限定" : `💰 ${def.price}`}</span>
               </div>
               <div class="codex-badges">
+                ${def.colorFamily && GAME_DATA.COLOR_FAMILIES?.[def.colorFamily] ? `<span class="codex-badge" style="background:${GAME_DATA.COLOR_FAMILIES[def.colorFamily].bg};color:#3d2817;border-color:${GAME_DATA.COLOR_FAMILIES[def.colorFamily].color}">${GAME_DATA.COLOR_FAMILIES[def.colorFamily].icon} ${GAME_DATA.COLOR_FAMILIES[def.colorFamily].name}</span>` : ""}
                 <span class="codex-badge cat-${def.category}">${catNames[def.category] || def.category}</span>
+                ${def.rarity ? `<span class="codex-badge">${rarityNames[def.rarity] || def.rarity}</span>` : ""}
+                ${def.canHitAir ? `<span class="codex-badge badge-core">🪽 對空+25%</span>` : ""}
                 ${def.isMorphGem ? `<span class="codex-badge badge-core">質變寶石</span>` : ""}
                 ${def.isEmptyRelic || def.emptySpaceScaling ? `<span class="codex-badge badge-hero">留白空格流</span>` : ""}
                 ${def.volume ? `<span class="codex-badge">${def.volume} 格</span>` : ""}
                 ${def.baseRigidity ? `<span class="codex-badge">${rigNames[def.baseRigidity] || def.baseRigidity}</span>` : ""}
                 ${def.swallowable ? `<span class="codex-badge badge-swallow">可吞噬🫧</span>` : ""}
-                ${isLocked ? `<span class="codex-badge badge-boss">🔒 需抽卡包解鎖</span>` : ""}
+                ${isLocked ? `<span class="codex-badge badge-boss">${def.isRainbow ? "🌈 苛刻奇蹟解鎖" : "🔒 需抽卡包解鎖"}</span>` : ""}
               </div>
             </div>
           </div>
@@ -298,7 +318,9 @@ class CodexController {
       mech_tiered_synthesis: "ui_synthesize",
       mech_squish: "tool_mold",
       mech_color_bleed: "mech_bleed",
-      mech_resonance: "slime_pudding",
+      mech_adjacent_auras: "slime_pudding",
+      mech_aerial_and_flank: "monster_wind_griffin",
+      mech_rainbow_miracle: "slime_rainbow_1",
       mech_pressure_deflate: "mech_pressure",
       mech_diegetic: "item_wind_chime",
       mech_physics: "gem_heavy_kb",
@@ -310,8 +332,10 @@ class CodexController {
       mech_hover_demos: "monster_boss_king_slime"
     };
     const enemyTips = {
-      goblin: "輕巧快速的前鋒雜兵，成群衝向我方前排。",
-      bat: "高速貼近突襲的空中魔物，容易繞過慢速防線。",
+      goblin: "輕巧快速的前鋒雜兵，從左右兩側成群湧向我方陣地。",
+      bat: "高速空中單位：會飄浮半空並定期俯衝落地；藍／黃／紫對空史萊姆享有 +25% 傷害加成！",
+      hornet_sprite: "中型空中單位：盤旋射擊並施放『毒刺俯衝』紅圈，可用重力漩渦或冰凍直接擊墜！",
+      wind_griffin: "大型空中精英：輪流施放『雙翼風刃』與『高空俯衝重擊』，閃開俯衝後會露出 1.6 秒落地破綻！",
       shroom_brute: "中型近戰重擊手：蓄力畫出紅圈後施放『孢子重砸』，可點擊草地插旗拉開閃避！",
       knight: "中型鐵盾前排：定期舉盾進入『60% 減傷』防禦姿態，適合以範圍異常或破盾集火。",
       mage: "後排法師：召喚紅色落雷法陣並定期為友軍施加護盾，務必走位避開紅圈！",

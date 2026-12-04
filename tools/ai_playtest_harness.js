@@ -151,7 +151,7 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
     extraSlots: metaTier,
     maxUnlockedSlots: Math.min(42, 12 + metaTier * 6),
     maxBagsPerRun: 1 + metaTier,
-    maxActiveSlimes: Math.min(4, 2 + metaTier),
+    maxActiveSlimes: Math.min(6, 2 + metaTier),
     startShield: metaTier * 10,
     agilityMult: 1 + metaTier * 0.06,
     shopLuck: metaTier * 0.06,
@@ -225,9 +225,9 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
     });
 
     function rollDrops(count, isFree, guaranteeRare) {
-      const pool = Object.values(GAME_DATA.ITEMS);
-      const rarePool = pool.filter(it => it.rarity === "rare" || it.isMorphGem || it.category === "tool");
-      const rareChance = Math.min(0.78, 0.22 + meta.shopLuck + (board.boardStats?.cloverLuck || 0) + waveIndex * 0.035);
+      const pool = Object.values(GAME_DATA.ITEMS).filter(it => !it.unbuyable);
+      const rarePool = pool.filter(it => it.rarity === "rare" || it.rarity === "epic" || it.isMorphGem || it.category === "tool");
+      const rareChance = Math.min(0.45, 0.10 + meta.shopLuck + (board.boardStats?.cloverLuck || 0) + waveIndex * 0.025);
       let pityApplied = false;
       for (let i = 0; i < count; i++) {
         let chosen;
@@ -237,9 +237,9 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
         } else {
           const wantRare = Math.random() < rareChance;
           const weighted = pool.map(it => {
-            let w = 1.0;
-            if (wantRare && it.rarity === "rare") w *= 2.6;
-            if (!wantRare && it.rarity === "common") w *= 1.8;
+            let w = it.rarity === "epic" ? 0.22 : it.rarity === "rare" ? 0.58 : it.rarity === "uncommon" ? 1.0 : 1.55;
+            if (wantRare && (it.rarity === "rare" || it.rarity === "epic")) w *= (it.rarity === "epic" ? 2.4 : 2.2);
+            if (!wantRare && it.rarity === "common") w *= 1.5;
             if (core.bias?.element && it.element === core.bias.element) w *= core.bias.weightBonus;
             if (core.bias?.category && it.category === core.bias.category) w *= core.bias.weightBonus;
             return { it, w };

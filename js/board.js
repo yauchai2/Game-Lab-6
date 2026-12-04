@@ -138,7 +138,11 @@ class BoardEngine {
 
   // Idea B: Watercolor Color-Bleed Reaction between two touching different-element slimes
   getColorBleedReaction(elA, elB) {
-    if (!elA || !elB || elA === elB) return null;
+    if (!elA || !elB) return null;
+    if (elA === "rainbow" || elB === "rainbow") {
+      return { kind: "prism", mixColor: "#ff96dc", icon: "🌈" };
+    }
+    if (elA === elB) return null;
     const pair = [elA, elB].sort().join("+");
     if (pair === "fire+frost") return { kind: "steam", mixColor: "#e8f4ff", icon: "💨" };
     if (pair === "frost+volt") return { kind: "superconduct", mixColor: "#78ffe0", icon: "⚡" };
@@ -167,8 +171,22 @@ class BoardEngine {
   getMaxActiveSlimes() {
     const meta = this.callbacks.getMetaBonuses ? this.callbacks.getMetaBonuses() : null;
     const cap = Number(meta?.maxActiveSlimes);
-    if (Number.isFinite(cap) && cap > 0) return Math.min(4, Math.max(2, Math.floor(cap)));
+    if (Number.isFinite(cap) && cap > 0) return Math.min(6, Math.max(2, Math.floor(cap)));
     return 2;
+  }
+
+  getDistinctColorFamilies() {
+    const fams = new Set();
+    for (const it of this.items) {
+      if (it.def?.isSlime && it.def.colorFamily && it.def.colorFamily !== "rainbow") {
+        fams.add(it.def.colorFamily);
+      }
+    }
+    return fams;
+  }
+
+  hasTier3RoyalSlime() {
+    return this.items.some(it => it.def?.isSlime && (it.tier || 1) >= 3);
   }
 
   canAddActiveSlime(def, excludeUid = null) {
@@ -831,22 +849,21 @@ class BoardEngine {
     };
   }
 
-  // === IDEA C: Omnidirectional Jelly Ripple Resonance (No arrows, pure tactile ripple!) ===
+  // === v10.0 Direct Cast Visuals & Adjacent Support Aura Triggers (Jelly Ripple Resonance Removed!) ===
   fireRecoil(sourceItem, isMegaBurst = false) {
-    if (this.impulseQueue.length >= 14 || sourceItem.isFallen) return;
+    if (!sourceItem || sourceItem.isFallen) return;
     const srcCenter = this.getItemCenterPx(sourceItem);
     sourceItem.castFlash = 0.55;
     this.squishItem(sourceItem, 1.26, 0.76);
-    if (this.getUnlockedStage() < 2) return;
 
     if (this.waveRings.length < 6) {
       this.waveRings.push({
-        x: srcCenter.x, y: srcCenter.y, r: 10, maxR: this.cellSize * (isMegaBurst ? 1.15 : 0.78),
-        color: sourceItem.def.accent || "#fff6dc", life: 0.28, maxLife: 0.28
+        x: srcCenter.x, y: srcCenter.y, r: 10, maxR: this.cellSize * (isMegaBurst ? 1.05 : 0.68),
+        color: sourceItem.def.accent || "#fff6dc", life: 0.24, maxLife: 0.24
       });
     }
 
-    // v6.1 Rising Starlight Energy Beams shooting UPWARD from board cells to Battle Arena!
+    // Rising Starlight Energy Beams shooting UPWARD from board cells to Battle Arena!
     if (this.starBeams && this.starBeams.length < 18) {
       const cellsToBeam = isMegaBurst ? sourceItem.relCells : [sourceItem.relCells[0]];
       for (const [dx, dy] of cellsToBeam) {
@@ -854,7 +871,7 @@ class BoardEngine {
         const by = this.originY + (sourceItem.gy + dy + 0.5) * this.cellSize;
         this.starBeams.push({
           x: bx, y: by, startY: by,
-          color: sourceItem.def.accent || sourceItem.def.color || "#ffe066",
+          color: sourceItem.def.isRainbow ? "#ff99e6" : (sourceItem.def.accent || sourceItem.def.color || "#ffe066"),
           life: isMegaBurst ? 0.62 : 0.44,
           maxLife: isMegaBurst ? 0.62 : 0.44,
           mega: Boolean(isMegaBurst)
@@ -862,95 +879,42 @@ class BoardEngine {
       }
     }
 
-    const visited = new Set([sourceItem.uid]);
-    const adj = this.getAdjacentItems(sourceItem).filter(nb => nb.def.isSlime && !nb.isFallen && nb.deflateTimer <= 0);
-    const power = isMegaBurst ? 1.05 : (sourceItem.swallowed.includes("item_gear") ? 0.95 : 0.75);
+    if (this.getUnlockedStage() < 2) return;
 
-    // Wind-Channel Cross-Tile Ripple: Mint grass tiles around Wind Chime conduct jelly ripples across empty space!
-    const targets = new Map();
-    for (const nb of adj) targets.set(nb.uid, { nb, mult: 1.0 });
-    if (this.emptyHighlightCells && this.emptyHighlightCells.length > 0) {
-      const grassSet = new Set(this.emptyHighlightCells.map(([c, r]) => `${c},${r}`));
-      for (const [dx, dy] of sourceItem.relCells) {
-        const cx = sourceItem.gx + dx, cy = sourceItem.gy + dy;
-        for (const [ox, oy] of this.ORTHO_DIRS) {
-          const gx = cx + ox, gy = cy + oy;
-          if (!grassSet.has(`${gx},${gy}`)) continue;
-          for (const [ox2, oy2] of this.ORTHO_DIRS) {
-            const nb = this.getItemAtCell(gx + ox2, gy + oy2, sourceItem.uid);
-            if (nb && nb.def.isSlime && !nb.isFallen && nb.deflateTimer <= 0 && !targets.has(nb.uid)) {
-              targets.set(nb.uid, { nb, mult: 1.15 });
-            }
-          }
+    // Direct Adjacent Passive Triggers (Zero hidden hop queues — 100% readable!)
+    const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
+    const core = this.callbacks.getCore ? this.callbacks.getCore() : null;
+    const equip = this.callbacks.getEquipmentBonuses ? this.callbacks.getEquipmentBonuses() : {};
+    const auraMult = 1 + (hero?.id === "hero_bobo" ? 0.30 : 0) + (core?.auraBoost || 0) + (equip.auraBoost || 0);
+    const adj = this.getAdjacentItems(sourceItem);
+
+    for (const nb of adj) {
+      if (!nb.def?.isSlime || nb.isFallen) continue;
+      const nbCenter = this.getItemCenterPx(nb);
+      if (nb.def.adjShieldOnCast) {
+        const shieldGain = Math.max(1, Math.round(nb.def.adjShieldOnCast * auraMult));
+        this.squishItem(nb, 1.08, 0.92);
+        nb.castFlash = 0.32;
+        SFX.playClang();
+        if (this.callbacks.onImpulseShield) this.callbacks.onImpulseShield(shieldGain);
+        this.spawnSparkles(nbCenter.x, nbCenter.y, "#cceeff", 4);
+      }
+      if (nb.def.isBubble) {
+        const threshold = nb.def.adjBubbleThreshold || 3;
+        nb.bubbleCharge = (nb.bubbleCharge || 0) + 1;
+        this.squishItem(nb, 1.24, 0.8);
+        nb.castFlash = 0.34;
+        if (nb.bubbleCharge >= threshold) {
+          nb.bubbleCharge = 0;
+          if (this.callbacks.onBubbleBurst) this.callbacks.onBubbleBurst();
+          this.spawnSparkles(nbCenter.x, nbCenter.y, "#e4b3ff", 12);
         }
       }
     }
-
-    for (const { nb, mult } of targets.values()) {
-      if (this.impulseQueue.length >= 14) break;
-      this.impulseQueue.push({ delay: 0.1, targetUid: nb.uid, power: power * mult, depth: 1, visited, srcX: srcCenter.x, srcY: srcCenter.y });
-    }
   }
 
-  processImpulse(imp) {
-    const target = this.items.find(i => i.uid === imp.targetUid);
-    if (!target || target.isFallen || target.deflateTimer > 0) return;
-    if (target.lastImpulseAt && this.time - target.lastImpulseAt < 0.45) return;
-    target.lastImpulseAt = this.time;
-    if (imp.visited) imp.visited.add(target.uid);
-
-    const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
-    const equip = this.callbacks.getEquipmentBonuses ? this.callbacks.getEquipmentBonuses() : {};
-    const boboBoost = (hero?.id === "hero_bobo" ? 1.25 : 1.0) + (equip.impulseBoost || 0);
-    const center = this.getItemCenterPx(target);
-    const rig = target.effectiveRigidity;
-
-    if (rig === "rigid") {
-      this.squishItem(target, 1.06, 0.94);
-      SFX.playClang();
-      if (this.callbacks.onImpulseShield) this.callbacks.onImpulseShield(5);
-      this.spawnSparkles(center.x, center.y, "#cceeff", 4);
-    } else if (rig === "pudding") {
-      this.squishItem(target, 1.32, 0.7);
-      SFX.playBoing(imp.depth);
-    } else {
-      this.squishItem(target, 1.2, 0.82);
-      SFX.playBoing(imp.depth);
-    }
-    target.castFlash = 0.36;
-    if (target.softBody && imp.srcX !== undefined) {
-      target.softBody.applyDirectionalWave(center.x - imp.srcX, center.y - imp.srcY, rig === "pudding" ? 145 : rig === "rigid" ? 35 : 95);
-    }
-
-    if (this.waveRings.length < 6) {
-      this.waveRings.push({
-        x: center.x, y: center.y, r: 8, maxR: this.cellSize * (rig === "pudding" ? 0.82 : 0.56),
-        color: rig === "rigid" ? "#9edbff" : rig === "pudding" ? "#f5d061" : "#fff6dc",
-        life: 0.24, maxLife: 0.24
-      });
-    }
-
-    if (target.def.category === "active") {
-      const gain = (rig === "pudding" ? 0.2 : 0.14) * imp.power * boboBoost;
-      target.charge = Math.min(1.0, target.charge + gain);
-    }
-
-    if (target.def.isBubble) {
-      target.bubbleCharge = (target.bubbleCharge || 0) + 1;
-      if (target.bubbleCharge >= 4) {
-        target.bubbleCharge = 0;
-        if (this.callbacks.onBubbleBurst) this.callbacks.onBubbleBurst();
-        this.spawnSparkles(center.x, center.y, "#e4b3ff", 10);
-      }
-    }
-
-    // Only Pudding (soft) bounces ripple one more hop outward (max 2 hops total -> clean & readable!)
-    if (imp.depth >= 2 || imp.power < 0.38 || rig !== "pudding") return;
-    const adj = this.getAdjacentItems(target).filter(nb => nb.def.isSlime && !nb.isFallen && nb.deflateTimer <= 0 && (!imp.visited || !imp.visited.has(nb.uid)));
-    for (const nb of adj) {
-      if (this.impulseQueue.length >= 14) break;
-      this.impulseQueue.push({ delay: 0.1, targetUid: nb.uid, power: imp.power * 0.7, depth: imp.depth + 1, visited: imp.visited });
-    }
+  processImpulse() {
+    // Deprecated in v10.0 (Jelly Ripple Resonance removed in favor of direct Adjacent Passive Auras).
   }
 
   evaluateBoard(metaBonuses = {}, activeCore = null) {
@@ -1023,7 +987,9 @@ class BoardEngine {
           const nx = cx + ox, ny = cy + oy;
           const nb = this.getItemAtCell(nx, ny, item.uid);
           if (!nb || !nb.def.isSlime) continue;
-          const react = this.getColorBleedReaction(item.def.element, nb.def.element);
+          const elA = item.def.isRainbow ? "rainbow" : item.def.element;
+          const elB = nb.def.isRainbow ? "rainbow" : nb.def.element;
+          const react = this.getColorBleedReaction(elA, elB);
           if (!react) continue;
           const ek = `${cx},${cy}-${nx},${ny}`;
           if (seenEdge.has(ek)) continue;
@@ -1171,16 +1137,33 @@ class BoardEngine {
         const shinyDmg = item.isShiny ? 0.25 : 0;
         const shinyHp = item.isShiny ? 0.20 : 0;
 
+        // v10.0 Direct Adjacent Passive Auras (Pudding +20% Haste, Rainbow +12% Haste, Swallowed Gear +18% Haste)
+        const auraMult = 1 + (hero?.id === "hero_bobo" ? 0.30 : 0) + (core?.auraBoost || 0) + (equip.auraBoost || 0) + (meta.synergyPower || 0) * 0.45;
+        let adjAuraHaste = 0;
+        let adjMetalCount = 0;
+        let adjBubbleCount = 0;
+        for (const nb of adj) {
+          if (nb.def?.adjHasteBonus) adjAuraHaste += nb.def.adjHasteBonus * auraMult;
+          if (nb.def?.adjShieldOnCast) adjMetalCount++;
+          if (nb.def?.isBubble) adjBubbleCount++;
+        }
+        adjAuraHaste = Math.min(0.85, adjAuraHaste);
+        const gearHaste = (item.swallowed || []).filter(id => id === "item_gear").length * 0.18;
+
         const totalMult = (1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus + fullBellyDmg + shinyDmg) * gemDmgMult * (tierCfg.dmgMult || 1.0);
-        const cd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.78 : item.volume === 2 ? 0.9 : 1.0) * gemCdMult;
+        const baseCd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.84 : item.volume === 2 ? 0.92 : 1.0) * gemCdMult;
+        const cd = baseCd / (1 + adjAuraHaste + gearHaste + (core?.baseHaste || 0));
         const slimeHpMult = (1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + blockHpBonus + cardLvBonus * 0.5 + shinyHp) * (tierCfg.hpMult || 1.0);
         const maxHp = Math.round(((item.def.baseHp || 75) * (0.72 + item.volume * 0.14) + (onStamina ? 20 : 0)) * slimeHpMult);
 
-        // v8.5 Determine effective attackStyle (melee majority; stretching into beam or slotting ranged morph gems converts reach!)
+        // v8.5 & v10.0 Determine effective attackStyle & Anti-Air capability
         const rangedMorphSet = ["meteor", "boomerang", "spiral", "beam_conv", "turret", "mine"];
+        const antiAirMorphSet = ["homing", "meteor", "beam_conv", "turret", "orbit", "spiral"];
         const hasRangedMorph = [...morphs].some(m => rangedMorphSet.includes(m));
+        const hasAntiAirMorph = [...morphs].some(m => antiAirMorphSet.includes(m));
         const baseStyle = item.def.attackStyle || "melee";
         const effectiveAttackStyle = (baseStyle === "ranged" || item.shapeInfo.type === "beam" || hasRangedMorph) ? "ranged" : "melee";
+        const canHitAir = Boolean(item.def.canHitAir || effectiveAttackStyle === "ranged" || hasAntiAirMorph || item.def.isRainbow);
 
         item.computed = {
           finalDamage: Math.max(4, Math.round((item.def.damage || 12) * volScale * totalMult)),
@@ -1190,6 +1173,10 @@ class BoardEngine {
           cooldown: Math.max(0.55, cd),
           attackStyle: effectiveAttackStyle,
           baseAttackStyle: baseStyle,
+          canHitAir,
+          adjAuraHaste,
+          adjMetalCount,
+          adjBubbleCount,
           meleeRange: item.def.meleeRange || 64,
           shapeType: item.shapeInfo.type,
           pressure: item.pressure,
@@ -1231,7 +1218,17 @@ class BoardEngine {
     const fixedCells = bagBody && bagBody.shapeCells ? bagBody.shapeCells : null;
     const tempItem = (isBag || isTool)
       ? { uid: -1, def: shopItem, relCells: shopItem.cells.map(p => [...p]), rot: 0, sx: 1, sy: 1, tilt: 0, swallowed: [] }
-      : this.createItemInstance(shopItem.id, 0, 0, fixedCells, { isShiny: Boolean(bagBody && bagBody.isShiny), tier: bagBody ? (bagBody.tier || 1) : 1 });
+      : this.createItemInstance(shopItem.id, 0, 0, fixedCells, {
+          isShiny: Boolean(bagBody && bagBody.isShiny),
+          tier: bagBody ? (bagBody.tier || 1) : 1,
+          swallowed: bagBody?.swallowed ? [...bagBody.swallowed] : [],
+          isHybrid: Boolean(bagBody?.isHybrid),
+          evolvedRecipeId: bagBody?.evolvedRecipeId || null,
+          evolvedName: bagBody?.evolvedName || null,
+          evolvedIcon: bagBody?.evolvedIcon || null,
+          secondColor: bagBody?.secondColor || null,
+          secondElement: bagBody?.secondElement || null
+        });
 
     this.dragging = {
       item: tempItem, isFromShop: true, shopIndex, bagBody, isBag, isTool, isTouch, squishVariant: 0,
@@ -1493,6 +1490,16 @@ class BoardEngine {
       return;
     }
 
+    // v10.0 Check if released onto a compatible slime/gem INSIDE the Gravity Bag (In-Bag Synthesis / Swallow)!
+    if (clientX !== null && clientY !== null && this.callbacks.onDropToGravityBagTarget && this.callbacks.onDropToGravityBagTarget(d, clientX, clientY)) {
+      if (!d.isFromShop) {
+        this.evaluateBoard();
+        if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+      }
+      clearDrag();
+      return;
+    }
+
     const plan = this.getDragTargetPlacement(d);
 
     if (plan) {
@@ -1554,7 +1561,7 @@ class BoardEngine {
       if (!d.isFromShop) {
         const rect = this.canvas.getBoundingClientRect();
         const dropY = d.rawMouseY !== undefined ? d.rawMouseY : my;
-        if (dropY > rect.height - 4 && this.callbacks.onDropToGravityBag && !d.item.isHybrid && (!d.item.swallowed || d.item.swallowed.length === 0)) {
+        if (dropY > rect.height - 4 && this.callbacks.onDropToGravityBag) {
           this.callbacks.onDropToGravityBag(d.item);
           this.evaluateBoard();
           if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
@@ -2237,7 +2244,15 @@ class BoardEngine {
     const cellSet = new Set(cells.map(([dx, dy]) => `${dx},${dy}`));
     const cornerRad = isSlime ? (item.effectiveRigidity === "rigid" ? 9 : 16) : 9;
 
-    if (item.secondColor) {
+    if (item.def.isRainbow) {
+      const shift = (this.time * 0.45) % 1;
+      const grad = ctx.createLinearGradient(-cs, -cs, cs, cs);
+      grad.addColorStop(0, `hsl(${(shift * 360) % 360}, 92%, 70%)`);
+      grad.addColorStop(0.33, `hsl(${(shift * 360 + 110) % 360}, 92%, 68%)`);
+      grad.addColorStop(0.66, `hsl(${(shift * 360 + 220) % 360}, 92%, 72%)`);
+      grad.addColorStop(1, `hsl(${(shift * 360 + 320) % 360}, 92%, 72%)`);
+      ctx.fillStyle = grad;
+    } else if (item.secondColor) {
       const grad = ctx.createLinearGradient(-cs, -cs, cs, cs);
       grad.addColorStop(0, item.def.color);
       grad.addColorStop(1, item.secondColor);
@@ -2387,13 +2402,33 @@ class BoardEngine {
         ctx.restore();
       }
 
-      // B5: Shiny Slime Sparkling Gold Star Badge!
-      if (item.isShiny) {
+      // B5: Shiny Slime Sparkling Gold Star Badge & Rainbow Mythic Crest!
+      if (item.def.isRainbow) {
+        const spBob = Math.sin(this.time * 6.5 + item.jigglePhase) * 2.2;
+        ctx.font = "13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("🌈", hrx + cs - 10, hry + 9 + spBob);
+      } else if (item.isShiny) {
         const spBob = Math.sin(this.time * 6 + item.jigglePhase) * 2;
         ctx.font = "13px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText("✨", hrx + cs - 9, hry + 9 + spBob);
+      }
+
+      // v10.0 Diegetic Bubble Charge Pips (shows 0/3..2/3 progress on adjacent-cast Bubble Slime!)
+      if (!isFloating && item.def.isBubble) {
+        const thresh = item.def.adjBubbleThreshold || 3;
+        const cur = item.bubbleCharge || 0;
+        for (let pi = 0; pi < thresh; pi++) {
+          const px = faceX + (pi - (thresh - 1) * 0.5) * 8;
+          const py = hry + cs - 9;
+          ctx.fillStyle = pi < cur ? "#fff3a6" : "rgba(60, 35, 78, 0.35)";
+          ctx.beginPath();
+          ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // Last-Wave MVP Golden Crown (pure diegetic attribution, zero text wall!)
