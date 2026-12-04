@@ -431,8 +431,85 @@
     shouldPulseSwallow: () => getOnboardingCue() === "swallow" && !board.items.some(it => it.def.swallowable)
   });
 
+  const ENEMY_HOVER_TIPS = {
+    goblin: "輕巧快速的雜兵前鋒，成群結隊湧向我方陣地。",
+    bat: "高速突襲的空中魔物，擅長繞過前排干擾後排。",
+    shroom_brute: "中型重擊手：蓄力畫出紅圈施放『孢子重砸』，點擊草地插旗拉開即可完美閃避！",
+    knight: "中型鐵盾前排：定期舉盾獲得『60% 減傷』姿態，可用元素異常或繞背集火！",
+    mage: "後排法師：召喚紅色落雷法陣並為隊友施加護盾，務必插旗避開落雷紅圈！",
+    elite_slime_guard: "大型精英衝鋒手：直線鎖定猛撞！閃開衝撞將令牠撞牆暈眩 1.8 秒（受擊 +35%）！",
+    golem: "巨型岩石守衛：自帶厚重岩殼護盾！擊破護盾會觸發 1.6 秒『💫 碎甲破綻』任你反打！",
+    boss_king_slime: "巨型頭目：躍起施放『泰山壓頂』紅圈巨砸！閃出紅圈後大王將扁成煎餅暈眩 1.6 秒！",
+    boss_dragon: "巨龍頭目：施放熔岩吐息與隕石雨，半血張開龍鱗護盾；擊破護盾可觸發 2.2 秒重創破綻！",
+    boss_frost_dragon: "雙龍頭目：施放寒霜吐息與冰隕雨，半血張開寒冰龍鱗護盾；破盾後觸發 2.2 秒破防暈眩！",
+    mimic: "罕見逃跑寶箱怪！趁牠溜出戰場前擊破即可爆出大量金幣與免費史萊姆蛋！"
+  };
+
+  function handleBattleEntityHover(hit, cx, cy) {
+    if (!hit) { hideTooltip(); return; }
+    if (hit.type === "enemy" && hit.ref) {
+      const en = hit.ref;
+      const affixLabel = en.affix === "armored" ? "🛡️ 堅韌詞綴" : en.affix === "grievous" ? "🩸 裂傷詞綴" : en.affix === "frenzied" ? "⚡ 狂怒詞綴" : "";
+      const liveDmg = Math.round((en.def?.dmg || 0) * (battle.difficulty?.dmgMult || 1) * (battle.activeEventMod?.enemyDmgMult || 1));
+      const chips = [
+        `❤ ${Math.max(0, Math.ceil(en.hp))} / ${Math.ceil(en.maxHp)}`,
+        `⚔ 攻 ${liveDmg}`
+      ];
+      if ((en.shield || 0) > 0) chips.push(`🛡 護盾 ${Math.ceil(en.shield)}`);
+      if ((en.staggerTimer || 0) > 0) chips.push(`💫 破綻暈眩 (+35%受擊)`);
+      if ((en.shieldStanceTimer || 0) > 0) chips.push(`🛡 舉盾減傷 60%`);
+      if (affixLabel) chips.push(affixLabel);
+      showTooltip({
+        id: `live_enemy_${en.kind}`,
+        kind: en.kind,
+        demoKind: `monster_${en.kind}`,
+        name: `${en.def?.isBoss ? "👑 " : en.def?.elite ? "⭐ " : ""}${en.def?.name || en.kind}`,
+        color: en.def?.color,
+        accent: en.def?.accent,
+        customChips: chips,
+        desc: ENEMY_HOVER_TIPS[en.kind] || "戰場魔物：點擊草地插旗靈活走位閃避紅圈招式！"
+      }, null, cx, cy);
+      return;
+    }
+    if (hit.type === "companion" && hit.ref?.item) {
+      const c = hit.ref;
+      const item = c.item;
+      const extraChips = c.dead ? ["💤 倒地復活中（插旗靠近加速）"] : [`❤ 戰場 ${Math.max(0, Math.ceil(c.hp))} / ${Math.ceil(c.maxHp)}`];
+      showTooltip({ ...item.def, customChips: extraChips }, item, cx, cy);
+      return;
+    }
+    if (hit.type === "hero") {
+      const hero = getActiveHero();
+      const chips = [
+        `❤ ${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}`,
+        `⚔ 普攻 ${battle.hero.baseAtk}`,
+        `⭐ 覺醒 ${Math.round(battle.hero.awakening || 0)}%`
+      ];
+      if (battle.hero.shield > 0) chips.splice(1, 0, `🛡 護盾 ${Math.ceil(battle.hero.shield)}`);
+      if ((battle.dodgeFrenzyTimer || 0) > 0) chips.push("✨ 完美閃避反打中!");
+      showTooltip({
+        ...hero,
+        demoKind: hero.id,
+        name: `${hero.icon} ${hero.name} · ${hero.title}`,
+        customChips: chips,
+        desc: hero.battleRule
+      }, null, cx, cy);
+      return;
+    }
+    if (hit.type === "base") {
+      showTooltip({
+        id: "live_sanctuary_base",
+        demoKind: "mode_defense",
+        name: "🌳 史萊姆聖樹基地",
+        customChips: [`❤ ${Math.max(0, Math.ceil(battle.base.hp))} / ${battle.base.maxHp}`],
+        desc: "聖樹防衛模式核心據點！若被魔物攻破歸零將直接戰敗，可點擊聖樹旁插旗召回全隊協防。"
+      }, null, cx, cy);
+    }
+  }
+
   const battle = new BattleEngine(document.getElementById("battle-canvas"), board, {
     getHero: getActiveHero,
+    onHoverEntity: handleBattleEntityHover,
     onFieldGold: (amt) => { state.gold += amt; refreshUI(); },
     onFieldSlimeDrop: (def, shapeCells) => {
       gravityBag.dropItems([{ def, free: true, earned: true, shapeCells }]);
@@ -515,6 +592,7 @@
     state.rerollCountThisWave = 0;
     state.pityCounter = 0;
     state.shopMode = "items";
+    hideTooltip();
     if (chestStage && chestStage.isOpen()) chestStage.close();
 
     // v8.0 Progressive Growing Board: starts compact at 3x2 (6 tiles) + meta extraSlots!
@@ -621,7 +699,7 @@
     if (elPityBadge) {
       const dots = state.pityCounter >= 2 ? "✨" : "●".repeat(state.pityCounter) + "○".repeat(3 - state.pityCounter);
       elPityBadge.textContent = dots;
-      elPityBadge.title = `保底 ${state.pityCounter}/3（稀有率 ${Math.round(getRareChance() * 100)}%）`;
+      elPityBadge.removeAttribute("title");
       elPityBadge.classList.toggle("ready", state.pityCounter >= 2);
     }
 
@@ -675,7 +753,7 @@
     btnReroll.disabled = battle.inBattle || maxedReroll;
     btnBuyBag.textContent = state.shopMode === "bags" ? "🧺" : "🎒";
     btnBuyBag.classList.toggle("hidden", getUnlockedStage() < 2);
-    btnBuyBag.title = state.shopMode === "bags" ? "返回重力行囊" : "購買擴張格數";
+    btnBuyBag.removeAttribute("title");
     const mStart = document.getElementById("btn-mobile-start-wave");
     if (mStart) mStart.textContent = `▶ 第${state.waveIndex + 1}波`;
   }
@@ -725,24 +803,28 @@
 
   function bindHoverDemo(el, getDef, getInst = null) {
     if (!el) return;
+    el.removeAttribute("title");
     el.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "touch") return;
       const def = typeof getDef === "function" ? getDef() : getDef;
       if (!def) return;
       const inst = typeof getInst === "function" ? getInst() : getInst;
       showTooltip(def, inst, e.clientX, e.clientY);
     });
     el.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
       const def = typeof getDef === "function" ? getDef() : getDef;
       if (!def) return;
       const inst = typeof getInst === "function" ? getInst() : getInst;
       showTooltip(def, inst, e.clientX, e.clientY);
     });
     el.addEventListener("pointerleave", () => hideTooltip());
+    el.addEventListener("click", () => hideTooltip());
   }
 
   function showTooltip(def, instance, cx, cy) {
     if (!def || !elTooltip) { hideTooltip(); return; }
-    const chips = [];
+    const chips = Array.isArray(def.customChips) ? [...def.customChips] : [];
     const tier = instance?.tier || 1;
     if (tier >= 3) chips.push("👑 3階王族");
     else if (tier === 2) chips.push("★ 2階");
@@ -967,6 +1049,7 @@
         <button type="button" class="btn btn-primary btn-mini" style="width:100%">免費領取</button>
       `;
       card.addEventListener("click", () => {
+        hideTooltip();
         modalMilestone.classList.add("hidden");
         state.shopMode = "items";
         if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
@@ -976,6 +1059,7 @@
         showWaveBanner(`🎁 「${def.name}」已跌入重力背包！`, "normal");
         refreshUI();
       });
+      bindHoverDemo(card, def);
       wrap.appendChild(card);
     });
     modalMilestone.classList.remove("hidden");
@@ -1003,12 +1087,30 @@
         <button type="button" class="btn btn-primary" style="width:100%">領取穩健祝福 🛡️</button>
       </div>
     `;
-    wrap.querySelector("#ev-pick-risk").addEventListener("click", () => {
+    const riskCard = wrap.querySelector("#ev-pick-risk");
+    const safeCard = wrap.querySelector("#ev-pick-safe");
+    bindHoverDemo(riskCard, {
+      id: `trial_risk_${ev.id || ev.title}`,
+      demoKind: "hud_trial_risk",
+      name: `🔥 ${ev.risk.label}`,
+      customChips: ["高風險", "豐厚金幣與結晶"],
+      desc: ev.risk.effectText
+    });
+    bindHoverDemo(safeCard, {
+      id: `trial_safe_${ev.id || ev.title}`,
+      demoKind: "hud_trial_safe",
+      name: `🛡️ ${ev.safe.label}`,
+      customChips: ["穩健防禦", "護盾／回復"],
+      desc: ev.safe.effectText
+    });
+    riskCard.addEventListener("click", () => {
+      hideTooltip();
       modalTrialEvent.classList.add("hidden");
       SFX.playSynthesize();
       onChosen(ev.risk);
     });
-    wrap.querySelector("#ev-pick-safe").addEventListener("click", () => {
+    safeCard.addEventListener("click", () => {
+      hideTooltip();
       modalTrialEvent.classList.add("hidden");
       SFX.playPurr();
       onChosen(ev.safe);
@@ -1108,7 +1210,16 @@
           SFX.playSynthesize();
           showWaveBanner("🍪 獲得「曲奇壓模」與 +2 金幣！", "normal");
         }
+        hideTooltip();
         refreshUI();
+      });
+      const encDemo = enc.id === "enc_smith" ? "ui_synthesize" : enc.id === "enc_gem_dealer" ? "gem_boomerang" : "tool_mold";
+      bindHoverDemo(card, {
+        id: enc.id,
+        demoKind: encDemo,
+        name: `${enc.icon} ${enc.title}`,
+        customChips: ["波間免費奇遇"],
+        desc: enc.desc
       });
       wrap.appendChild(card);
     });
@@ -1285,7 +1396,7 @@
       if (elProgFill) elProgFill.style.width = "100%";
     }
     elCore.textContent = `${hero.icon} ${core.icon}`;
-    elCore.title = `${hero.name} · ${core.name}`;
+    elCore.removeAttribute("title");
     elGold.textContent = `💰 ${state.gold}`;
     elCrystal.textContent = `💎 ${state.save.crystals}`;
     elSlotsCounter.textContent = `${board.getUnlockedCount()} / ${GAME_DATA.GRID_COLS * GAME_DATA.GRID_ROWS} 格`;
@@ -1357,6 +1468,13 @@
         SFX.playRotate();
         renderModeChoices();
       });
+      bindHoverDemo(card, {
+        ...mode,
+        demoKind: `mode_${mode.id}`,
+        name: `${mode.icon} ${mode.name}`,
+        customChips: [`共 ${mode.maxWaves} 波`, `結晶 ×${mode.crystalMult}`, unlocked ? "✓ 已解鎖" : "🔒 未解鎖"],
+        desc: unlocked ? mode.desc : `解鎖條件：${mode.unlockText}（${mode.desc}）`
+      });
       wrap.appendChild(card);
     });
   }
@@ -1421,7 +1539,6 @@
           <strong>${curEq ? `${curEq.name} Lv.${curLv}` : "尚未獲得（完成 1 場掉落）"}</strong>
         </div>
       `;
-      btn.title = curEq ? `${curEq.desc}（點擊切換此部位裝備）` : "完成一場冒險即可隨機獲得主角永久裝備！";
       btn.addEventListener("click", () => {
         if (ownedForSlot.length === 0) { SFX.playShiver(); return; }
         const curIdx = ownedForSlot.findIndex(e => e.id === curId);
@@ -1431,6 +1548,21 @@
         SFX.playRotate();
         renderHeroEquipmentRow();
       });
+      bindHoverDemo(btn, () => curEq
+        ? {
+            ...curEq,
+            demoKind: "hud_equip",
+            name: `${curEq.icon} ${curEq.name} (Lv.${curLv})`,
+            customChips: [s.label, `${curEq.rarity.toUpperCase()}`, ownedForSlot.length > 1 ? "點擊切換同部位裝備" : "永久加成"],
+            desc: curEq.desc
+          }
+        : {
+            id: `empty_slot_${s.key}`,
+            demoKind: "hud_equip",
+            name: `${s.emptyIcon} ${s.label}（空）`,
+            customChips: ["尚未穿戴裝備"],
+            desc: "完成一場冒險或點擊上方「⚒️ 鍛造裝備」即可獲得永久穿戴的主角裝備！"
+          });
       wrap.appendChild(btn);
     });
   }
@@ -1471,7 +1603,7 @@
       const req = tabReq[btn.dataset.campTab] || 0;
       const locked = stage < req;
       btn.classList.toggle("locked", locked);
-      btn.title = locked ? `推進至第 ${req} 章（通關第 ${req * 2} 波）解鎖` : "";
+      btn.removeAttribute("title");
     });
     const cProg = document.getElementById("camp-progress-sub");
     if (cProg) {
@@ -1506,6 +1638,7 @@
       }
     }
     if (chestStage && chestStage.isOpen()) chestStage.close();
+    hideTooltip();
     document.body.classList.add("in-camp");
     battle.inBattle = false;
     battle.paused = false;
@@ -1543,6 +1676,13 @@
         state.selectedDifficultyId = d.id;
         SFX.playRotate();
         renderDifficultyChoices();
+      });
+      bindHoverDemo(btn, {
+        ...d,
+        demoKind: `diff_${d.id}`,
+        name: `${d.icon} 難度：${d.name}`,
+        customChips: [`敵血 ×${d.hpMult}`, `敵攻 ×${d.dmgMult}`, `結晶 ×${d.crystalMult}`, unlocked ? "✓ 已解鎖" : `🔒 第 ${req} 章解鎖`],
+        desc: unlocked ? d.desc : `推進至第 ${req} 章（通關第 ${req * 2} 波）或於設定開啟「全機制沙盒」解鎖。${d.desc}`
       });
       wrap.appendChild(btn);
     });
@@ -1729,6 +1869,18 @@
       el.style.left = `${node.x}%`; el.style.top = `${node.y}%`;
       el.innerHTML = `<span class="tree-node-icon">${node.icon}</span><span class="tree-node-lvl">${lv}/${node.maxLevel}</span><span class="tree-node-name">${node.name}</span>`;
       el.addEventListener("click", () => { selectedTalentId = node.id; SFX.playRotate(); renderUpgradeTree(); });
+      const nodeCost = node.baseCost + lv * node.stepCost;
+      bindHoverDemo(el, {
+        ...node,
+        demoKind: "hud_talent",
+        name: `${node.icon} ${node.name}`,
+        customChips: [
+          branchNames[node.branch] || "天賦",
+          `Lv.${lv} / ${node.maxLevel}`,
+          isMax ? "✨ 已滿級" : !reqMet ? "🔒 需先點亮前置" : `升級需 ${nodeCost}💎`
+        ],
+        desc: node.desc
+      });
       nodesWrap.appendChild(el);
     });
 
@@ -1859,6 +2011,7 @@
   const campNavBtns = document.querySelectorAll("[data-camp-tab]");
   const campTabReq = { home: 0, codex: 0, talents: 1, heroes: 2, deck: 3 };
   function switchCampTab(target, silent = false) {
+    hideTooltip();
     const req = campTabReq[target] || 0;
     if (!silent && getUnlockedStage() < req) {
       SFX.playShiver();
@@ -2011,27 +2164,188 @@
     }
   });
 
-  // v8.6 Micro-Tutorial Hover Animations on key Action Buttons!
+  // v8.6 + v8.8 Universal Hover Demo Animations across ALL Action Buttons, HUD Gauges & Camp Controls!
   bindHoverDemo(document.getElementById("battle-rally-hint"), {
     demoKind: "ui_rally",
     name: "🚩 戰場插旗與完美閃避",
+    customChips: ["點擊草地插旗", "+25% 衝刺", "✨ 完美閃避 +22%充能"],
     desc: "點擊草地插旗即獲 +25% 戰術衝刺！在怪物紅圈引爆前靠插旗及時撤出，將觸發「✨ 完美閃避」令全隊 2.2 秒充能加速 +22% 反打！"
   });
   bindHoverDemo(document.getElementById("btn-rotate"), {
     demoKind: "ui_rotate",
     name: "↻ 旋轉與塑形 (快捷鍵 R)",
+    customChips: ["快捷鍵 R", "靈活卡位"],
     desc: "拖曳或選取多格史萊姆／裝備時點擊旋轉，靈活貼合棋盤空位；把 4 格史萊姆壓成 1×4 長條更可變身為穿透雷射光柱！"
   });
   bindHoverDemo(document.getElementById("btn-spit"), {
     demoKind: "ui_spit",
     name: "🫧 吐出肚內裝備",
+    customChips: ["無損重配", "零佔格插槽"],
     desc: "選取肚裡裝有武器、食物或寶石的史萊姆後點擊，即可將裝備重新吐回棋盤空位，自由重新搭配！"
   });
   bindHoverDemo(document.getElementById("btn-synthesize"), {
     demoKind: "ui_synthesize",
     name: "✨ 史萊姆雙色合成進化",
+    customChips: ["相鄰配方進化", "同款免費升階"],
     desc: "當相鄰兩隻史萊姆符合隱藏配方（或兩隻同種同階直接拖曳重疊）即可搓合升級為更強大的 2 階／3 階王族形態！"
   });
+
+  // In-Game HUD Gauges & Prep/Battle Buttons
+  bindHoverDemo(document.getElementById("hero-diegetic-badge"), () => {
+    const hero = getActiveHero();
+    const chips = [`❤ ${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}`, `⚔ 英雄普攻 ${battle.hero.baseAtk}`];
+    if (battle.hero.shield > 0) chips.splice(1, 0, `🛡 護盾 ${Math.ceil(battle.hero.shield)}`);
+    return {
+      id: "hud_hero_hp",
+      demoKind: "hud_hp",
+      name: `❤️ 英雄生命與護盾（${hero.name}）`,
+      customChips: chips,
+      desc: "英雄生命歸零即結束本局！過波自動小幅休整回復，鐵盾或金屬史萊姆可在開戰時疊加護盾吸收傷害。"
+    };
+  });
+  bindHoverDemo(document.querySelector(".sb-star-gauge"), () => {
+    const pct = Math.round(battle.hero.awakening || 0);
+    const over = (battle.hero.overdriveTimer || 0) > 0;
+    return {
+      id: "hud_hero_awake",
+      demoKind: "hud_awakening",
+      name: "⭐ 英雄覺醒過載能量",
+      customChips: [over ? "🔥 覺醒過載啟動中!" : `累積 ${pct}% / 100%`, "全隊加速與爆發"],
+      desc: "史萊姆施法與擊敗魔物會持續注入覺醒星能；蓄滿 100% 自動進入過載爆發，全隊攻速與充能大幅躍升！"
+    };
+  });
+  bindHoverDemo(document.getElementById("gold-indicator"), () => ({
+    id: "hud_gold_pill",
+    demoKind: "hud_gold",
+    name: `💰 冒險金幣（持有 ${state.gold}）`,
+    customChips: [`本次重抽 ${getRerollCost()}💰`, `剩餘重抽 ${Math.max(0, getMaxRerollsThisWave() - state.rerollCountThisWave)} 次`],
+    desc: "用於購買行囊新戰利品、重抽補給或進行雙色合成！通關波次與擊殺寶箱怪可獲得豐厚金幣。"
+  }));
+  bindHoverDemo(document.getElementById("stage-progress-pill"), () => {
+    const waveDef = GAME_DATA.WAVES[state.waveIndex] || GAME_DATA.WAVES[0];
+    const primaryEnemy = waveDef.enemies?.find(e => GAME_DATA.ENEMIES[e.kind]?.isBoss)
+      || waveDef.enemies?.find(e => GAME_DATA.ENEMIES[e.kind]?.elite)
+      || waveDef.enemies?.[0];
+    const roster = (waveDef.enemies || []).map(e => `${GAME_DATA.ENEMIES[e.kind]?.name || e.kind}×${e.count}`).join("、");
+    return {
+      id: `hud_wave_${waveDef.wave}`,
+      demoKind: primaryEnemy ? `monster_${primaryEnemy.kind}` : `mode_${getActiveMode().id}`,
+      name: `${waveDef.title}`,
+      customChips: [`通關 +${waveDef.reward}💰`, waveDef.type === "boss" ? "👑 頭目戰" : waveDef.type === "trial" ? "⚖️ 審判波" : "⚔️ 冒險波"],
+      desc: `本波登場魔物：${roster}。點擊草地可隨時插旗拉走位、躲紅圈反打！`
+    };
+  });
+  bindHoverDemo(document.getElementById("slots-counter"), () => {
+    const unlocked = board.getUnlockedCount();
+    const total = GAME_DATA.GRID_COLS * GAME_DATA.GRID_ROWS;
+    return {
+      id: "hud_slots_chip",
+      demoKind: "hud_slots",
+      name: `🌱 動態成長棋盤（${unlocked} / ${total} 格）`,
+      customChips: [unlocked < total ? "每波自動長大 +2 格" : "已完全擴張!", `留白空格 ${board.boardStats?.emptyCount || 0} 格`],
+      desc: "棋盤從 3×2 迷你盆栽起步，每通關 1 波邊緣會自動長出 +2 格新泥土，亦可購買擴張容器袋自由延伸擺陣！"
+    };
+  });
+  bindHoverDemo(document.getElementById("pity-badge"), () => ({
+    id: "hud_pity_chip",
+    demoKind: "hud_pity",
+    name: "✨ 稀有保底計數器",
+    customChips: [`進度 ${state.pityCounter} / 3`, `當前稀有率 ${Math.round(getRareChance() * 100)}%`],
+    desc: "每重抽補給達第 3 次（✨ 亮燈）必定空投稀有史萊姆、質變寶石或手術耗材，絕不空手而歸！"
+  }));
+  bindHoverDemo(document.getElementById("btn-reroll"), () => {
+    const left = Math.max(0, getMaxRerollsThisWave() - state.rerollCountThisWave);
+    return {
+      id: "hud_reroll_btn",
+      demoKind: "hud_reroll",
+      name: "🎲 重抽行囊補給",
+      customChips: [left > 0 ? `花費 ${getRerollCost()}💰` : "本波重抽已達上限", `本波剩餘 ${left} 次`],
+      desc: "替換目前尚未購買的行囊貨品並推進稀有保底進度（每波限重抽 1～2 次，確保經濟稀缺與決策張力）。"
+    };
+  });
+  bindHoverDemo(document.getElementById("btn-buy-bag"), () => ({
+    id: "hud_bag_btn",
+    demoKind: "bag_container",
+    name: state.shopMode === "bags" ? "🧺 返回重力行囊" : "🎒 購買棋盤擴張格數",
+    customChips: [state.shopMode === "bags" ? "切回道具行囊" : "手動拓寬 7×6 邊界"],
+    desc: "切換檢視「擴張容器袋」，拖曳至鎖定的棕色泥土格即可立即開墾更多擺陣空間！"
+  }));
+  bindHoverDemo(document.getElementById("btn-sell"), () => {
+    const sel = board.items.find(it => it.uid === board.selectedUid);
+    const refund = sel ? Math.max(1, Math.floor((sel.def.price || 4) * 0.5)) : null;
+    return {
+      id: "hud_sell_btn",
+      demoKind: "hud_sell",
+      name: sel ? `💰 出售「${sel.evolvedName || sel.def.name}」` : "💰 出售選中棋子",
+      customChips: [refund ? `回收 +${refund}💰` : "請先點選棋盤上的史萊姆"],
+      desc: "將不再需要的已購買史萊姆或裝備賣回換取金幣（備戰期間亦可直接拖回行囊暫存或回收）。"
+    };
+  });
+  bindHoverDemo(document.getElementById("btn-speed"), () => ({
+    id: "hud_speed_btn",
+    demoKind: "hud_speed",
+    name: `⚡ 戰鬥倍速切換（目前 ${battle.speedMult}x）`,
+    customChips: ["支援 1x / 2x / 4x", "隨時可切回 1x 精細走位"],
+    desc: "快速切換戰鬥流逝速度！面對頭目紅圈大招時，建議切回 1x 精準點擊草地插旗觸發「✨ 完美閃避」。"
+  }));
+  bindHoverDemo(document.getElementById("btn-start-wave"), () => {
+    const waveDef = GAME_DATA.WAVES[state.waveIndex] || GAME_DATA.WAVES[0];
+    const primaryEnemy = waveDef.enemies?.find(e => GAME_DATA.ENEMIES[e.kind]?.isBoss)
+      || waveDef.enemies?.find(e => GAME_DATA.ENEMIES[e.kind]?.elite)
+      || waveDef.enemies?.[0];
+    return {
+      id: `hud_start_w${waveDef.wave}`,
+      demoKind: primaryEnemy ? `monster_${primaryEnemy.kind}` : "ui_rally",
+      name: battle.inBattle ? "⚔️ 戰鬥進行中" : `⚔️ 出戰：${waveDef.title}`,
+      customChips: [`通關獎勵 +${waveDef.reward}💰`, waveDef.milestone ? "🎁 過波開補給玩具!" : "🌱 過波棋盤 +2 格"],
+      desc: battle.inBattle
+        ? "點擊上方草地插旗即可引導英雄與史萊姆衝刺閃避紅圈！"
+        : "確認棋盤擺陣後點擊開戰！過波將自動成長 +2 格棋盤並進入下一次補給。"
+    };
+  });
+  bindHoverDemo(document.getElementById("core-indicator"), () => getActiveCore());
+
+  // Camp Hub Hero Spotlight, Forge, Booster Pack & 5 Navigation Tabs
+  bindHoverDemo(document.querySelector(".camp-hero-stage"), () => getActiveHero());
+  bindHoverDemo(document.getElementById("btn-forge-equip"), () => ({
+    id: "hud_forge_btn",
+    demoKind: "hud_equip",
+    name: "⚒️ 鍛造主角永久裝備 (20💎)",
+    customChips: [`持有 ${state.save.crystals}💎`, "重複鍛造自動升等"],
+    desc: "消耗 20 顆史萊姆結晶鍛造隨機武器／護甲／飾品，為全場所有冒險提供永久數值與開局護盾加成！"
+  }));
+  bindHoverDemo(document.getElementById("btn-open-pack"), () => ({
+    id: "hud_pack_btn",
+    demoKind: "hud_pack",
+    name: "🎁 開啟史萊姆驚喜卡包 (15💎)",
+    customChips: [`持有 ${state.save.crystals}💎`, "優先解鎖新卡／自動強化 +10%"],
+    desc: "優先解鎖商店未解鎖的稀有史萊姆與質變寶石；若抽中已解鎖卡片則永久強化該卡等級（每級威力 +10%）！"
+  }));
+  const campTabMeta = {
+    home: { demoKind: "mode_standard", name: "⚔️ 冒險主頁", desc: "挑選難度與冒險模式，一鍵出發展開史萊姆拼圖防衛戰！" },
+    heroes: { demoKind: "hero_green", name: "🧢 勇者與永久裝備", desc: "切換擁有專屬棋盤與戰場規則的出戰英雄，並鍛造／穿戴永久裝備！" },
+    talents: { demoKind: "hud_talent", name: "🌳 星象天賦樹", desc: "注入冒險獲得的史萊姆結晶，永久點亮經濟、勇者防衛與星象共鳴三大天賦分支！" },
+    deck: { demoKind: "hud_pack", name: "🃏 卡池抽包與強化", desc: "開啟驚喜卡包解鎖新卡片進商店池，或消耗結晶永久強化喜愛的史萊姆與寶石！" },
+    codex: { demoKind: "mech_bleed", name: "📖 史萊姆編年史", desc: "隨時查閱全部物品、隱藏進化配方、物理機制百科與各波魔物圖鑑（支援 Hover 動態示範）！" }
+  };
+  campNavBtns.forEach(btn => {
+    const tabKey = btn.dataset.campTab;
+    bindHoverDemo(btn, () => {
+      const req = campTabReq[tabKey] || 0;
+      const locked = getUnlockedStage() < req;
+      const meta = campTabMeta[tabKey] || { demoKind: "generic_pulse", name: tabKey, desc: "" };
+      return {
+        id: `camp_tab_${tabKey}_${locked ? "l" : "u"}`,
+        demoKind: meta.demoKind,
+        name: locked ? `🔒 ${meta.name}` : meta.name,
+        customChips: locked ? [`需第 ${req} 章（通關第 ${req * 2} 波）解鎖`] : ["點擊切換分頁"],
+        desc: locked
+          ? `通關第 ${req * 2} 波（或於右上角 ⚙️ 開啟「全機制沙盒」）即可立即開放！${meta.desc}`
+          : meta.desc
+      };
+    });
+  });
+
   const btnCodex = document.getElementById("btn-codex");
   if (btnCodex) btnCodex.addEventListener("click", () => codex.toggle());
 

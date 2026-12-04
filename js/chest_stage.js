@@ -273,10 +273,54 @@ class ChestStageController {
       </div>
     `;
 
-    // Bind actor poke (for Pinata chest)
+    const attachToyHover = (el, def) => {
+      if (!el || !this.opts.onShowTooltip) return;
+      el.addEventListener("pointerenter", (e) => {
+        if (e.pointerType === "touch") return;
+        this.opts.onShowTooltip(def, false, e.clientX, e.clientY);
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "touch") return;
+        this.opts.onShowTooltip(def, false, e.clientX, e.clientY);
+      });
+      el.addEventListener("pointerleave", () => {
+        if (this.opts.onHideTooltip) this.opts.onHideTooltip();
+      });
+    };
+
+    // Bind actor poke (for Pinata chest) + hover info on all 3 toys
     const actorBtn = this.root.querySelector("#toy-actor-btn");
-    if (actorBtn && this.toyKind === "pinata" && !this.opened) {
-      actorBtn.addEventListener("click", () => this.onPokePinata(actorBtn));
+    if (actorBtn) {
+      const toyDef = this.toyKind === "pot"
+        ? {
+            demoKind: "hud_chest_toy",
+            icon: "🍲",
+            name: "🍲 營火奶油湯鍋",
+            customChips: [this.spiceUsed ? "✨ 已升級黃金湯底" : "可加料升級"],
+            desc: "從上方 3 顆浮動氣泡挑選 1 件戰利品帶走；也可先花 2 金幣加香料將湯底升級為高稀有池！"
+          }
+        : this.toyKind === "mimic"
+          ? {
+              demoKind: "hud_chest_toy",
+              icon: "👅",
+              name: "👅 友善貪食寶箱怪",
+              customChips: [`剩餘換貨 ${this.swapsLeft} 次`],
+              desc: "不合心意嗎？餵牠 2 金幣就能吐出一批全新的高稀有氣泡戰利品（每場最多換貨 2 次）！"
+            }
+          : {
+              demoKind: "hud_chest_toy",
+              icon: "🎪",
+              name: "🎪 透明玻璃扭蛋罐",
+              customChips: [this.opened ? "已擠爆開獎" : `還需連戳 ${Math.max(1, this.tapsNeeded - this.taps)} 下`, "35% 黃金爆擊"],
+              desc: "連續戳 3 下搖晃扭蛋罐擠爆開獎！第 3 下有 35% 機率觸發「👑 黃金扭蛋爆擊」直接升級珍品池！"
+            };
+      attachToyHover(actorBtn, toyDef);
+      if (this.toyKind === "pinata" && !this.opened) {
+        actorBtn.addEventListener("click", () => {
+          if (this.opts.onHideTooltip) this.opts.onHideTooltip();
+          this.onPokePinata(actorBtn);
+        });
+      }
     }
 
     // Bind bubble picks + hover tooltips
@@ -285,9 +329,11 @@ class ChestStageController {
       const entry = this.picks[idx];
       if (!entry) return;
       btn.addEventListener("pointerenter", (e) => {
+        if (e.pointerType === "touch") return;
         if (this.opts.onShowTooltip) this.opts.onShowTooltip(entry.def, entry.isShiny, e.clientX, e.clientY);
       });
       btn.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "touch") return;
         if (this.opts.onShowTooltip) this.opts.onShowTooltip(entry.def, entry.isShiny, e.clientX, e.clientY);
       });
       btn.addEventListener("pointerleave", () => {
@@ -299,7 +345,15 @@ class ChestStageController {
     // Bind Spice Upgrade (Campfire Pot)
     const spiceBtn = this.root.querySelector("#toy-action-spice");
     if (spiceBtn) {
+      attachToyHover(spiceBtn, {
+        demoKind: "hud_chest_toy",
+        icon: "🌶️",
+        name: "🌶️ 加香料升級湯底 (2💰)",
+        customChips: ["必含稀有／質變寶石", "45% 閃光機率"],
+        desc: "投入秘製香料讓奶油湯鍋變身黃金鍋！立即重骰 3 顆氣泡並大幅拉升稀有與閃光機率。"
+      });
       spiceBtn.addEventListener("click", () => {
+        if (this.opts.onHideTooltip) this.opts.onHideTooltip();
         if (!this.opts.spendGold || !this.opts.spendGold(2)) {
           if (window.SFX) SFX.playShiver();
           return;
@@ -314,7 +368,15 @@ class ChestStageController {
     // Bind Mimic Feed-to-Swap
     const swapBtn = this.root.querySelector("#toy-action-swap");
     if (swapBtn) {
+      attachToyHover(swapBtn, {
+        demoKind: "hud_chest_toy",
+        icon: "🪙",
+        name: "🪙 餵食 2💰 換一批寶物",
+        customChips: [`剩餘 ${this.swapsLeft} 次`, "提升稀有率"],
+        desc: "餵食 2 金幣讓友善寶箱怪吞回目前氣泡，立刻吐出 3 顆更稀有的全新戰利品！"
+      });
       swapBtn.addEventListener("click", () => {
+        if (this.opts.onHideTooltip) this.opts.onHideTooltip();
         if (this.swapsLeft <= 0 || !this.opts.spendGold || !this.opts.spendGold(2)) {
           if (window.SFX) SFX.playShiver();
           return;
@@ -329,7 +391,14 @@ class ChestStageController {
     // Bind Skip for +2 Gold
     const skipBtn = this.root.querySelector("#toy-skip-btn");
     if (skipBtn) {
+      attachToyHover(skipBtn, {
+        demoKind: "hud_gold",
+        name: "💰 改領 +2 金幣",
+        customChips: ["放棄本次選品", "立即 +2💰"],
+        desc: "若氣泡內沒有想要的棋子，可改領 +2 金幣直接存錢，留待下次重抽或合成進化！"
+      });
       skipBtn.addEventListener("click", () => {
+        if (this.opts.onHideTooltip) this.opts.onHideTooltip();
         if (this.opts.onSkipGold) this.opts.onSkipGold(2);
         this.close();
       });
