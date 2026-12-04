@@ -1701,3 +1701,50 @@ body.in-camp .camp-dockable .camp-hide-close {
     filter: brightness(1.04);
   }
 }
+
+/* ================================================================
+   v8.9 Camp Actionable Red-Dot Badges, Locked Heroes & Loot Comet
+   ================================================================ */
+.camp-nav-btn { position: relative; }
+.camp-nav-dot {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f0544f;
+  border: 2px solid #fff7e6;
+  box-shadow: 0 0 0 2px rgba(240, 84, 79, 0.28);
+  pointer-events: none;
+  animation: campDotPulse 1.8s ease-in-out infinite;
+}
+@keyframes campDotPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.22); }
+}
+
+.hero-card.locked {
+  opacity: 0.62;
+  filter: grayscale(0.35);
+  border-style: dashed;
+}
+
+.loot-comet-orb {
+  position: fixed;
+  z-index: 9500;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  border: 2.5px solid #fff8dc;
+  box-shadow: 0 0 14px rgba(255, 224, 102, 0.9), 0 4px 10px rgba(48, 28, 12, 0.35);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.loot-comet-orb.shiny {
+  box-shadow: 0 0 22px #ffe46b, 0 0 8px #ffffff;
+}

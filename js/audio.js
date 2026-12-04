@@ -332,6 +332,72 @@ class SoundEngine {
     if (tier >= 3) this.vibrate([18, 20, 26]);
   }
 
+  playChestTap(step = 1) {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const base = 260 + Math.min(4, step) * 85;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.48, now + 0.09);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+    this.vibrate(10);
+  }
+
+  playChestUpgrade() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i >= 3 ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(f, now + i * 0.055);
+      gain.gain.setValueAtTime(0.11, now + i * 0.055);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.28);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + i * 0.055);
+      osc.stop(now + i * 0.055 + 0.3);
+    });
+    this.vibrate([14, 20, 22]);
+  }
+
+  playChestBurst() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Cork pop sweep
+    const pop = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    pop.type = "sine";
+    pop.frequency.setValueAtTime(190, now);
+    pop.frequency.exponentialRampToValueAtTime(760, now + 0.08);
+    popGain.gain.setValueAtTime(0.15, now);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    pop.connect(popGain).connect(ctx.destination);
+    pop.start(now);
+    pop.stop(now + 0.12);
+    // Sparkle scatter chime
+    [659.25, 987.77, 1318.51].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(f, now + 0.06 + i * 0.045);
+      gain.gain.setValueAtTime(0.095, now + 0.06 + i * 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06 + i * 0.045 + 0.24);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + 0.06 + i * 0.045);
+      osc.stop(now + 0.06 + i * 0.045 + 0.26);
+    });
+    this.vibrate([16, 18, 12]);
+  }
+
   playVictoryFanfare() {
     const ctx = this.ensure();
     if (!ctx) return;

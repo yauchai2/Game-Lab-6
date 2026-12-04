@@ -176,6 +176,9 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
   let peakImpulseQueue = 0;
   let waveStartSimSec = 0;
   let simSec = 0;
+  const activeEnemySpawns = new Map();
+  const ttkSamples = { small: [], medium: [], large: [], boss_king: [], boss_dragon: [] };
+  let lastWaveTimer = 0;
 
   function logBug(type, severity, message, extra = {}) {
     const key = `${type}|${waveIndex}|${message.slice(0, 60)}`;
@@ -357,6 +360,8 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
       startCurrentWave: () => {
         if (!battle.inBattle) {
           waveStartSimSec = simSec;
+          activeEnemySpawns.clear();
+          lastWaveTimer = 0;
           const wd = GAME_DATA.WAVES[waveIndex];
           const evMod = wd.trialEvent ? GAME_DATA.TRIAL_EVENTS[0].safe : null;
           battle.startWave(wd, 100 + meta.heroHp, meta.startShield, meta.agilityMult, evMod);
@@ -378,6 +383,40 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
       board.update(dt);
       gravityBag.update(dt);
       battle.update(dt);
+
+      // v8.9 Real 1x Battle-Time TTK & Simultaneous Enemy Density Telemetry
+      if (battle.inBattle) {
+        const bt = battle.waveTimer || 0;
+        lastWaveTimer = bt;
+        if (battle.enemies.length > peakEnemies) peakEnemies = battle.enemies.length;
+        const aliveSet = new Set(battle.enemies);
+        for (const e of battle.enemies) {
+          if (!activeEnemySpawns.has(e)) {
+            const tier = e.kind === "boss_king_slime"
+              ? "boss_king"
+              : e.def?.isBoss
+                ? "boss_dragon"
+                : (e.def?.sizeTier || "small");
+            activeEnemySpawns.set(e, { bornAt: bt, tier });
+          }
+        }
+        for (const [e, info] of activeEnemySpawns.entries()) {
+          if (!aliveSet.has(e)) {
+            if (e.hp <= 0 && ttkSamples[info.tier]) {
+              ttkSamples[info.tier].push(Math.max(0.05, Number((bt - info.bornAt).toFixed(2))));
+            }
+            activeEnemySpawns.delete(e);
+          }
+        }
+      } else if (activeEnemySpawns.size > 0) {
+        // Wave just ended (cleared or stopped) -> record final killed enemies cleanly
+        for (const [e, info] of activeEnemySpawns.entries()) {
+          if (e.hp <= 0 && ttkSamples[info.tier]) {
+            ttkSamples[info.tier].push(Math.max(0.05, Number((Math.max(lastWaveTimer, info.bornAt) - info.bornAt).toFixed(2))));
+          }
+        }
+        activeEnemySpawns.clear();
+      }
 
       // Periodic deep invariant & perf watchdog (every 15 ticks = 0.5s)
       if (steps % 15 === 0) {
@@ -469,6 +508,15 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
     }
   }
 
+  const avgArr = (arr) => arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2)) : null;
+  const ttkByTier = {
+    small: avgArr(ttkSamples.small),
+    medium: avgArr(ttkSamples.medium),
+    large: avgArr(ttkSamples.large),
+    boss_king: avgArr(ttkSamples.boss_king),
+    boss_dragon: avgArr(ttkSamples.boss_dragon)
+  };
+
   return {
     record: {
       ts: new Date().toISOString(),
@@ -486,6 +534,7 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
       kills: battle?.killsThisRun || 0,
       waveDurations,
       avgWaveSec: waveDurations.length ? Number((waveDurations.reduce((a, b) => a + b, 0) / waveDurations.length).toFixed(1)) : 0,
+      ttkByTier,
       wallSlams: rs.wallSlams || 0,
       ailments: rs.ailments || 0,
       mimicsKilled: rs.mimicsKilled || 0,
@@ -596,13 +645,36 @@ function generateMarkdownReport(records, bugs, elapsedSec) {
     }
   }
 
-  // Check mechanics engagement
+  // Check mechanics engagement & TTK telemetry
   const avgWallSlams = records.reduce((a, r) => a + r.wallSlams, 0) / Math.max(1, total);
   const avgAilments = records.reduce((a, r) => a + r.ailments, 0) / Math.max(1, total);
   const avgMimics = records.reduce((a, r) => a + r.mimicsKilled, 0) / Math.max(1, total);
   const maxProj = Math.max(0, ...records.map(r => r.peakProjectiles));
   const maxPart = Math.max(0, ...records.map(r => r.peakParticles));
   const maxEnem = Math.max(0, ...records.map(r => r.peakEnemies));
+  const avgPeakEnem = records.reduce((a, r) => a + (r.peakEnemies || 0), 0) / Math.max(1, total);
+
+  const tierKeys = [
+    { key: "small", label: "小型怪（哥布林／小蝠）" },
+    { key: "medium", label: "中型怪（紅菇／騎士／術士）" },
+    { key: "large", label: "大型精英（重甲衛士／巨像）" },
+    { key: "boss_king", label: "中繼 Boss（史萊姆大王）" },
+    { key: "boss_dragon", label: "終極 Boss（熔岩／極寒魔龍）" }
+  ];
+  const ttkSummary = {};
+  for (const t of tierKeys) {
+    const vals = records.map(r => r.ttkByTier?.[t.key]).filter(v => typeof v === "number" && Number.isFinite(v));
+    ttkSummary[t.key] = {
+      n: vals.length,
+      avg: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null
+    };
+  }
+  if (ttkSummary.small.avg !== null && ttkSummary.small.avg < 1.2) {
+    findings.push(`- **[TTK] 小型怪擊殺過快**：平均存活僅 ${ttkSummary.small.avg.toFixed(2)}s（有秒怪風險）。`);
+  }
+  if (ttkSummary.boss_king.avg !== null && ttkSummary.boss_king.avg < 10) {
+    findings.push(`- **[TTK] 史萊姆大王擊殺過快**：平均存活僅 ${ttkSummary.boss_king.avg.toFixed(1)}s。`);
+  }
 
   if (maxProj > 200 || maxPart > 400) {
     findings.push(`- **[PERF] 實體尖峰偏高**：最高投射物 ${maxProj}、最高粒子 ${maxPart}，手機端可能掉幀。`);
@@ -653,13 +725,22 @@ function generateMarkdownReport(records, bugs, elapsedSec) {
       `| \`${id}\` | ${s.runs} | ${((s.wins / s.runs) * 100).toFixed(1)}% | ${Math.round(s.totalDmg / s.runs)} |`
     ),
     ``,
-    `## 6. 機制觸發與效能尖峰`,
+    `## 6. 單位存活時間（TTK）與戰場密度遙測`,
+    `| 魔物分級 | 有效樣本局數 | 平均存活時間 (1x TTK) |`,
+    `|---|---:|---:|`,
+    ...tierKeys.map(t => {
+      const s = ttkSummary[t.key];
+      return `| ${t.label} | ${s.n} | ${s.avg !== null ? `${s.avg.toFixed(2)}s` : "-"} |`;
+    }),
+    `- 平均同場敵人峰值：**${avgPeakEnem.toFixed(1)}** 隻 ｜ 最高峰值：**${maxEnem}** 隻`,
+    ``,
+    `## 7. 機制觸發與效能尖峰`,
     `- 場均撞牆（Wall-Slam）：**${avgWallSlams.toFixed(1)}** 次`,
     `- 場均元素異常狀態觸發：**${avgAilments.toFixed(1)}** 次`,
     `- 場均黃金寶箱怪擊殺：**${avgMimics.toFixed(2)}** 隻`,
     `- 實體尖峰：投射物 **${maxProj}** ｜ 粒子 **${maxPart}** ｜ 同場敵人 **${maxEnem}**`,
     ``,
-    `## 7. 異常與 Bug 清單`,
+    `## 8. 異常與 Bug 清單`,
     ...(bugsByType.size === 0
       ? [`✅ 本次測試期間未偵測到任何崩潰、NaN、卡死或數值異常。`]
       : [...bugsByType.entries()].map(([k, info]) =>

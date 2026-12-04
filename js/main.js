@@ -164,9 +164,17 @@
     return false;
   }
 
+  function isHeroUnlocked(hero) {
+    if (!hero) return false;
+    return Boolean(state.save.unlockAllOverride) || getUnlockedStage() >= (hero.unlockStage || 0);
+  }
   function getActiveDifficulty() { return (GAME_DATA.DIFFICULTIES || []).find(d => d.id === state.selectedDifficultyId) || { id: "normal", name: "普通", icon: "🌿", hpMult: 1.0, dmgMult: 1.0, spdMult: 1.0, crystalMult: 1.0 }; }
   function getActiveMode() { return GAME_DATA.MODES.find(m => m.id === state.selectedModeId) || GAME_DATA.MODES[0]; }
-  function getActiveHero() { return GAME_DATA.HEROES.find(h => h.id === state.selectedHeroId) || GAME_DATA.HEROES[0]; }
+  function getActiveHero() {
+    const found = GAME_DATA.HEROES.find(h => h.id === state.selectedHeroId);
+    if (found && isHeroUnlocked(found)) return found;
+    return GAME_DATA.HEROES.find(h => isHeroUnlocked(h)) || GAME_DATA.HEROES[0];
+  }
   function getActiveCore() { return GAME_DATA.CORES.find(c => c.id === state.selectedCoreId) || GAME_DATA.CORES[0]; }
   function isCardUnlocked(def) { return !def.lockable || state.save.unlockedCards.includes(def.id) || state.save.unlockAllOverride; }
   function getCardLevel(defId) { return Math.max(1, Number(state.save.cardLevels[defId] || 1)); }
@@ -520,6 +528,43 @@
     onDefeat: (reason) => handleRunEnd(false, reason)
   });
 
+  // v8.9 Lightweight star-comet arc from popped Supply Chest bubble -> Gravity Bag!
+  function spawnLootComet(originRect, def, isShiny = false) {
+    if (!originRect || !elGravityBagWrap || typeof document === "undefined") return;
+    const targetRect = elGravityBagWrap.getBoundingClientRect();
+    if (!targetRect || targetRect.width <= 0) return;
+    const sx = originRect.left + originRect.width * 0.5;
+    const sy = originRect.top + originRect.height * 0.5;
+    const tx = targetRect.left + targetRect.width * 0.5;
+    const ty = targetRect.top + targetRect.height * 0.45;
+    const mx = (sx + tx) * 0.5;
+    const my = Math.min(sy, ty) - 54;
+
+    const orb = document.createElement("div");
+    orb.className = `loot-comet-orb${isShiny ? " shiny" : ""}`;
+    orb.style.background = def?.color || "#ffd447";
+    orb.style.left = `${sx}px`;
+    orb.style.top = `${sy}px`;
+    orb.textContent = isShiny ? "✨" : "⭐";
+    document.body.appendChild(orb);
+
+    const start = performance.now();
+    const dur = 340;
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / dur);
+      const u = 1 - t;
+      const x = u * u * sx + 2 * u * t * mx + t * t * tx;
+      const y = u * u * sy + 2 * u * t * my + t * t * ty;
+      orb.style.left = `${x}px`;
+      orb.style.top = `${y}px`;
+      orb.style.transform = `translate(-50%, -50%) scale(${1.15 - t * 0.45}) rotate(${t * 360}deg)`;
+      orb.style.opacity = t > 0.8 ? String(Math.max(0, (1 - t) * 5)) : "1";
+      if (t < 1) requestAnimationFrame(step);
+      else orb.remove();
+    };
+    requestAnimationFrame(step);
+  }
+
   // v8.0 Zero-Blocking Storybook Supply Chest Toys (lives strictly inside #battle-pane!)
   const chestStage = typeof ChestStageController !== "undefined"
     ? new ChestStageController(document.getElementById("chest-stage-overlay"), {
@@ -536,13 +581,15 @@
         onShowTooltip: (def, isShiny, cx, cy) => showTooltip(def, isShiny ? { def, isShiny: true, tier: 1 } : null, cx, cy),
         onHideTooltip: () => hideTooltip(),
         onResizeNeeded: () => { if (typeof scheduleAllResizes === "function") scheduleAllResizes(); },
-        onClaim: (chosen, bonusGold) => {
+        onClaim: (chosen, bonusGold, originRect = null) => {
           state.shopMode = "items";
           if (elGravityBagWrap) elGravityBagWrap.classList.remove("hidden");
           elShopTray.classList.add("hidden");
+          spawnLootComet(originRect, chosen.def, Boolean(chosen.isShiny));
           gravityBag.dropItems([{ def: chosen.def, free: true, earned: true, isShiny: Boolean(chosen.isShiny) }]);
           if (bonusGold > 0) state.gold += bonusGold;
-          SFX.playSynthesize();
+          if (SFX.playChestBurst) SFX.playChestBurst();
+          else SFX.playSynthesize();
           const coinTxt = bonusGold > 0 ? `（餘下氣泡化作 +${bonusGold}💰）` : "";
           showWaveBanner(`🎁 「${chosen.isShiny ? "✨ " : ""}${chosen.def.name}」已飛入行囊${coinTxt}！`, "trial");
           refreshUI();
@@ -1443,6 +1490,7 @@
     document.getElementById("tree-crystal-count").textContent = state.save.crystals;
     const deckCrys = document.getElementById("deck-crystal-count");
     if (deckCrys) deckCrys.textContent = state.save.crystals;
+    syncCampActionDots();
   }
 
   // === Start Altar Renderers ===
@@ -1482,20 +1530,39 @@
   function renderHeroChoices() {
     const wrap = document.getElementById("hero-choices");
     if (!wrap) return;
+    if (!isHeroUnlocked(GAME_DATA.HEROES.find(h => h.id === state.selectedHeroId))) {
+      state.selectedHeroId = (GAME_DATA.HEROES.find(h => isHeroUnlocked(h)) || GAME_DATA.HEROES[0]).id;
+    }
     wrap.innerHTML = "";
     GAME_DATA.HEROES.forEach(hero => {
+      const unlocked = isHeroUnlocked(hero);
       const card = document.createElement("div");
-      card.className = `hero-card${hero.id === state.selectedHeroId ? " selected" : ""}`;
+      card.className = `hero-card${hero.id === state.selectedHeroId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
       card.innerHTML = `
         <div class="hero-card-head">
-          <div class="hero-card-icon" style="background:${hero.color}">${hero.icon}</div>
-          <div><h4>${hero.name}</h4><small>${hero.title}</small></div>
+          <div class="hero-card-icon" style="background:${hero.color}">${unlocked ? hero.icon : "🔒"}</div>
+          <div>
+            <h4>${hero.name}</h4>
+            <small>${unlocked ? hero.title : (hero.unlockHint || `第 ${hero.unlockStage || 0} 章解鎖`)}</small>
+          </div>
         </div>
         <p><b>棋盤：</b>${hero.boardRule}</p>
         <p><b>戰場：</b>${hero.battleRule}</p>
       `;
-      card.addEventListener("click", () => { state.selectedHeroId = hero.id; SFX.playRotate(); renderHeroChoices(); });
-      bindHoverDemo(card, hero);
+      card.addEventListener("click", () => {
+        if (!unlocked) { SFX.playShiver(); return; }
+        state.selectedHeroId = hero.id;
+        SFX.playRotate();
+        renderHeroChoices();
+      });
+      bindHoverDemo(card, unlocked
+        ? hero
+        : {
+            ...hero,
+            name: `🔒 ${hero.name}（未解鎖）`,
+            customChips: [hero.unlockHint || `第 ${hero.unlockStage || 0} 章解鎖`],
+            desc: `${hero.unlockHint || ""}｜棋盤：${hero.boardRule} 戰場：${hero.battleRule}`
+          });
       wrap.appendChild(card);
     });
     // Sync Camp Home Hero Spotlight Banner
@@ -1596,6 +1663,40 @@
     });
   }
 
+  function syncCampActionDots() {
+    const btns = document.querySelectorAll("[data-camp-tab]");
+    if (!btns || btns.length === 0) return;
+    const stage = getUnlockedStage();
+    const crys = state.save.crystals || 0;
+    const canForge = stage >= 2 && crys >= 20;
+    const canTalent = stage >= 1 && (GAME_DATA.META_UPGRADES || []).some(node => {
+      const lv = state.save.upgrades[node.id] || 0;
+      return lv < node.maxLevel && isNodeUnlocked(node) && crys >= (node.baseCost + lv * node.stepCost);
+    });
+    const canDeck = stage >= 3 && (
+      crys >= 15 ||
+      Object.values(GAME_DATA.ITEMS || {}).some(def => {
+        if (def.category === "tool" || !isCardUnlocked(def)) return false;
+        const lv = getCardLevel(def.id);
+        return lv < 5 && crys >= (10 + lv * 6);
+      })
+    );
+    const dotMap = { heroes: canForge, talents: canTalent, deck: canDeck };
+    btns.forEach(btn => {
+      const tab = btn.dataset.campTab;
+      const show = Boolean(dotMap[tab]);
+      let dot = btn.querySelector(".camp-nav-dot");
+      if (show && !dot) {
+        dot = document.createElement("span");
+        dot.className = "camp-nav-dot";
+        dot.setAttribute("aria-hidden", "true");
+        btn.appendChild(dot);
+      } else if (!show && dot) {
+        dot.remove();
+      }
+    });
+  }
+
   function syncCampStageLocks() {
     const stage = getUnlockedStage();
     const tabReq = { home: 0, codex: 0, talents: 1, heroes: 2, deck: 3 };
@@ -1605,6 +1706,7 @@
       btn.classList.toggle("locked", locked);
       btn.removeAttribute("title");
     });
+    syncCampActionDots();
     const cProg = document.getElementById("camp-progress-sub");
     if (cProg) {
       const stInfo = (GAME_DATA.PROGRESSIVE_STAGES || [])[stage];
@@ -2075,6 +2177,7 @@
     syncSandboxToggleUI();
     renderDifficultyChoices();
     renderModeChoices();
+    renderHeroChoices();
     board.evaluateBoard();
     refreshUI();
     SFX.playSynthesize();

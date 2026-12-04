@@ -5,11 +5,12 @@ window.GAME_DATA = {
   GRID_COLS: 7,
   GRID_ROWS: 6,
 
-  // 3 階難度選擇（v8.7 長節奏 45–65s 有來有往＋完美閃避反打校準）
+  // === [SECTION: DIFFICULTIES_AND_MODES — Owner: data / core] ===
+  // 3 階難度選擇（v8.9 120 局 TTK 遙測與四主角平衡校準）
   DIFFICULTIES: [
-    { id: "normal", name: "普通", icon: "🌿", hpMult: 1.14, dmgMult: 0.28, spdMult: 0.94, spawnRateMult: 0.94, atkSpeedMult: 0.94, crystalMult: 1.0, desc: "標準長節奏有來有往：45–65 秒陣線拉扯、紅圈預警與完美閃避反打" },
-    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.36, dmgMult: 0.36, spdMult: 1.01, spawnRateMult: 1.01, atkSpeedMult: 1.01, crystalMult: 1.5, desc: "高壓硬核交戰：厚實精英詞綴與重傷考驗，結晶 ×1.5" },
-    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.62, dmgMult: 0.46, spdMult: 1.08, spawnRateMult: 1.07, atkSpeedMult: 1.08, crystalMult: 2.2, desc: "極限煉獄：考驗精準插旗閃避與陣型極致構築，結晶 ×2.2" }
+    { id: "normal", name: "普通", icon: "🌿", hpMult: 0.88, dmgMult: 0.20, spdMult: 0.94, spawnRateMult: 0.94, atkSpeedMult: 0.94, crystalMult: 1.0, desc: "標準長節奏有來有往：45–65 秒陣線拉扯、紅圈預警與完美閃避反打" },
+    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.14, dmgMult: 0.28, spdMult: 1.01, spawnRateMult: 1.01, atkSpeedMult: 1.01, crystalMult: 1.5, desc: "高壓硬核交戰：厚實精英詞綴與重傷考驗，結晶 ×1.5" },
+    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.32, dmgMult: 0.34, spdMult: 1.08, spawnRateMult: 1.07, atkSpeedMult: 1.08, crystalMult: 2.2, desc: "極限煉獄：考驗精準插旗閃避與陣型極致構築，結晶 ×2.2" }
   ],
 
   // 4 種隨進度開放的遊戲模式（不同勝負規則）
@@ -56,6 +57,7 @@ window.GAME_DATA = {
     }
   ],
 
+  // === [SECTION: HEROES_CORES_EQUIPMENT — Owner: data / core] ===
   // 4 位可選繪本主角
   HEROES: [
     {
@@ -67,7 +69,9 @@ window.GAME_DATA = {
       tunic: "#4da2e8",
       boardRule: "透明史萊姆吞噬武器或裝備後，額外獲得 +20% 附魔傷害。",
       battleRule: "吞噬同步：史萊姆肚內吞了劍，主角即獲得對應元素附魔劍！",
-      starterItem: "item_sword"
+      starterItem: "item_sword",
+      unlockStage: 0,
+      unlockHint: "初始解鎖"
     },
     {
       id: "hero_bobo",
@@ -78,7 +82,9 @@ window.GAME_DATA = {
       tunic: "#e88b5a",
       boardRule: "擴張容器多送 1 格；全體史萊姆震動傳導充能額外 +25%、史萊姆最大生命 +25%。",
       battleRule: "每 6 秒吹果凍口哨令全場史萊姆暴走加速並回復 15% 生命；每隻史萊姆分擔 8% 傷害。",
-      starterItem: "slime_pudding"
+      starterItem: "slime_pudding",
+      unlockStage: 2,
+      unlockHint: "推進至第 2 章（通關第 4 波）解鎖"
     },
     {
       id: "hero_ding",
@@ -89,7 +95,9 @@ window.GAME_DATA = {
       tunic: "#8e6cc4",
       boardRule: "硬質道具與金屬反彈壁對相鄰史萊姆施加的壓力值翻倍（傷害飆升！）。",
       battleRule: "走位時自動在身後埋設高壓發條地雷，炸傷追擊敵人。",
-      starterItem: "slime_metal"
+      starterItem: "slime_metal",
+      unlockStage: 4,
+      unlockHint: "推進至第 4 章（首次擊敗第 8 波熔岩魔龍）解鎖"
     },
     {
       id: "hero_dango",
@@ -100,7 +108,9 @@ window.GAME_DATA = {
       tunic: "#f2c14e",
       boardRule: "所有史萊姆的「吞噬胃容量」+1 格，食物觸發冷卻縮短 25%。",
       battleRule: "每 5.5 秒拋出「飯糰誘餌」吸引四面八方魔物聚成一團！",
-      starterItem: "item_onigiri"
+      starterItem: "item_onigiri",
+      unlockStage: 4,
+      unlockHint: "推進至第 4 章（首次擊敗第 8 波熔岩魔龍）解鎖"
     }
   ],
 
@@ -257,6 +267,7 @@ window.GAME_DATA = {
     }
   },
 
+  // === [SECTION: ITEMS_AND_CONTAINERS — Owner: data / core] ===
   // 背包容器
   CONTAINERS: [
     {
@@ -339,10 +350,10 @@ window.GAME_DATA = {
       accent: "#dff6ff",
       cells: [[0, 0], [1, 0], [0, 1], [1, 1]],
       cooldown: 2.45,
-      damage: 13,
+      damage: 16,
       projectiles: 2,
       slow: 0.35,
-      aoe: 40,
+      aoe: 42,
       desc: "【🏹 遠程冰錐·4格】保持後排距離射出寒冰彈幕減緩敵群，掩護前排近戰同伴！"
     },
     slime_acid_4: {
@@ -419,7 +430,7 @@ window.GAME_DATA = {
       attackStyle: "melee",
       meleeRange: 108,
       volume: 2,
-      baseHp: 118,
+      baseHp: 136,
       baseRigidity: "jelly",
       element: "volt",
       rarity: "common",
@@ -427,8 +438,8 @@ window.GAME_DATA = {
       color: "#f59d38",
       accent: "#ffebc2",
       cells: [[0, 0], [1, 0]],
-      cooldown: 2.0,
-      damage: 15,
+      cooldown: 1.85,
+      damage: 21,
       projectiles: 1,
       bounces: 3,
       desc: "【⚔️ 近戰肉彈衝鋒·2格】直接將自身縮成彈珠猛撞進敵群，連續彈撞多隻魔物再彈性折返！"
@@ -1129,6 +1140,7 @@ window.GAME_DATA = {
   },
 
   // 12 波次設計（v7.2 四級體型層次：W1 即見中型頭目、W2 見大型精英、W4 巨型史萊姆大王中繼 Boss！）
+  // === [SECTION: WAVES_ENEMIES_BIOMES — Owner: data / core] ===
   WAVES: [
     { wave: 1, title: "第 1 波 · 草原初遇", type: "normal", reward: 4, enemies: [{ kind: "goblin", count: 8, interval: 1.3 }, { kind: "shroom_brute", count: 2, interval: 4.0 }] },
     { wave: 2, title: "第 2 波 · 丘陵巡邏隊", type: "normal", reward: 5, milestone: true, enemies: [{ kind: "goblin", count: 6, interval: 1.15 }, { kind: "bat", count: 5, interval: 1.35 }, { kind: "shroom_brute", count: 2, interval: 3.0 }, { kind: "elite_slime_guard", count: 1, interval: 5.0 }] },
@@ -1228,6 +1240,7 @@ window.GAME_DATA = {
   ],
 
   // 局外永久星象天賦樹
+  // === [SECTION: META_AND_RECIPES — Owner: data / core] ===
   META_UPGRADES: [
     { id: "root_pact", name: "史萊姆契約", icon: "🫧", branch: "root", x: 50, y: 84, requires: [], desc: "起源天賦：英雄基礎生命 +15、初始金幣 +2。點亮後解鎖三大分支。", maxLevel: 1, baseCost: 10, stepCost: 0 },
     { id: "start_gold", name: "冒險者錢袋", icon: "💰", branch: "econ", x: 20, y: 60, requires: ["root_pact"], desc: "每局初始金幣 +3。", maxLevel: 4, baseCost: 15, stepCost: 15 },
@@ -1435,6 +1448,7 @@ window.GAME_DATA = {
     }
   ],
 
+  // === [SECTION: MECHANICS_AND_STAGES — Owner: data / core] ===
   // 編年史：核心物理機制百科資料 (v4.0 去UI極簡繪本版)
   MECHANICS_GUIDE: [
     {
@@ -1586,6 +1600,18 @@ window.GAME_DATA = {
         "跨局 5 階段漸進開放：初遇草地 → 第 1 章（吞噬與合成＋天賦）→ 第 2 章（波紋共振＋高壓爆漿＋勇者與核心）→ 第 3 章（輔助寶石＋卡池＋困難）→ 第 4 章（形態質變寶石＋留白風道＋手術耗材＋夢魘雙龍）。設定頁可隨時切換「全機制解放」。",
         "零遮擋繪本補給玩具：通關補給直接於上方戰場草地演出（不遮擋下方棋盤），輪替「🎪 透明玻璃扭蛋罐（連戳 3 下搖爆＋黃金扭蛋爆擊）」、「🍲 營火奶油湯鍋（木勺撈寶＋加香料試手氣）」與「👅 友善貪食寶箱怪（餵 2 金換貨）」。",
         "嚴格稀缺經濟：取消 0 金免費重抽（最低 2 金、每波限重抽 1～2 次）且未購商店貨不可回收變現，讓每件寶物都珍貴有感。"
+      ]
+    },
+    {
+      id: "mech_hover_demos",
+      icon: "🎞️",
+      title: "全域動態懸停示範與戰場即時檢視（v8.6–v8.9）",
+      tag: "視覺教學",
+      summary: "幾乎所有卡片、道具、質變寶石、狀態條與戰場活體單位皆支援滑鼠懸停（手機為輕點迷你卡），即時播放循環手繪小動畫示範效果與招式破綻！",
+      details: [
+        "戰場即時檢視：將滑鼠移到戰場上的 Boss、魔物、史萊姆同伴、主角或聖樹基地，腳下會亮起金色虛線光環並即時顯示剩餘生命、實際攻防、護盾、破綻暈眩與該魔物的紅圈招式動畫。",
+        "全域介面覆蓋：棋盤、重力行囊、補給玩具氣泡、局內所有狀態列與按鈕、營地模式／難度／勇者／裝備／天賦節點／卡池，以及《史萊姆編年史》4 大分頁均內建對應示範動畫。",
+        "紅圈流汗預警與營地提示紅點：英雄或史萊姆站在怪物紅圈預警內未衝刺閃避時，頭頂會冒冷汗與『!』抖動提醒插旗；營地分頁在結晶足夠強化或鍛造時會亮起紅點提示。"
       ]
     }
   ],

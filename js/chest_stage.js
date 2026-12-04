@@ -339,7 +339,7 @@ class ChestStageController {
       btn.addEventListener("pointerleave", () => {
         if (this.opts.onHideTooltip) this.opts.onHideTooltip();
       });
-      btn.addEventListener("click", () => this.onPickBubble(idx));
+      btn.addEventListener("click", () => this.onPickBubble(idx, btn));
     });
 
     // Bind Spice Upgrade (Campfire Pot)
@@ -360,7 +360,7 @@ class ChestStageController {
         }
         this.spiceUsed = true;
         this.picks = this.rollLootChoices(true);
-        if (window.SFX) SFX.playSynthesize();
+        if (window.SFX) (SFX.playChestUpgrade ? SFX.playChestUpgrade() : SFX.playSynthesize());
         this.render();
       });
     }
@@ -420,27 +420,28 @@ class ChestStageController {
         this.taps = 0;
         this.tapsNeeded = 2;
         this.picks = this.rollLootChoices(true);
-        if (window.SFX) SFX.playSynthesize();
+        if (window.SFX) (SFX.playChestUpgrade ? SFX.playChestUpgrade() : SFX.playSynthesize());
         this.render();
         return;
       }
       // 💥 POP OPEN!
       this.opened = true;
-      if (window.SFX) SFX.playSynthesize();
+      if (window.SFX) (SFX.playChestBurst ? SFX.playChestBurst() : SFX.playSynthesize());
       this.render();
       return;
     }
-    if (window.SFX) SFX.playBoing(1 + this.taps * 0.25);
+    if (window.SFX) (SFX.playChestTap ? SFX.playChestTap(this.taps) : SFX.playBoing(1 + this.taps * 0.25));
     this.render();
   }
 
-  onPickBubble(idx) {
+  onPickBubble(idx, btnEl = null) {
     const chosen = this.picks[idx];
     if (!chosen) return;
     if (this.opts.onHideTooltip) this.opts.onHideTooltip();
-    const bonusGold = Math.max(0, this.picks.length - 1); // Other 2 bubbles pop into +1💰 each (+2💰 total, or +1💰)
+    const originRect = btnEl && btnEl.getBoundingClientRect ? btnEl.getBoundingClientRect() : null;
+    const bonusGold = Math.max(0, this.picks.length - 1);
     const spareCoins = Math.min(1, bonusGold); // Keep economy scarce: unpicked bubbles pop into +1💰 tidy consolation coin!
-    if (this.opts.onClaim) this.opts.onClaim(chosen, spareCoins);
+    if (this.opts.onClaim) this.opts.onClaim(chosen, spareCoins, originRect);
     this.close();
   }
 }
