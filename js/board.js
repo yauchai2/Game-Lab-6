@@ -343,6 +343,8 @@ class BoardEngine {
       relCells,
       volume,
       tier,
+      pumpLevel: Math.max(0, Number(options.pumpLevel || 0) || 0),
+      pumpSafeUsed: Boolean(options.pumpSafeUsed || false),
       secondColor: options.secondColor || null,
       secondElement: options.secondElement || null,
       isHybrid: Boolean(options.isHybrid),
@@ -627,6 +629,8 @@ class BoardEngine {
     const newTier = Math.max(1, Math.min(3, mergeInfo.nextTier || 2));
     target.tier = newTier;
     target.isShiny = Boolean(target.isShiny || src.isShiny);
+    target.pumpLevel = Math.max(target.pumpLevel || 0, src.pumpLevel || 0);
+    target.pumpSafeUsed = Boolean(target.pumpSafeUsed && src.pumpSafeUsed);
 
     if (mergeInfo.recipe) {
       const recipe = mergeInfo.recipe;
@@ -795,6 +799,62 @@ class BoardEngine {
     return this.tryFuseSlime(pair.itemA);
   }
 
+  pumpSelected(spendGoldFn) {
+    if (this.selectedUid == null || (this.callbacks.isLocked && this.callbacks.isLocked())) return { ok: false, reason: "locked" };
+    const item = this.items.find(i => i.uid === this.selectedUid);
+    if (!item || !item.def?.isSlime || item.def.category !== "active") return { ok: false, reason: "invalid" };
+    const cfg = GAME_DATA.PUMP_CONFIG;
+    if (!cfg) return { ok: false, reason: "no_cfg" };
+    const curLv = item.pumpLevel || 0;
+    if (curLv >= cfg.maxLevel) return { ok: false, reason: "maxed", item };
+    const cost = cfg.getCost(curLv);
+    if (typeof spendGoldFn === "function" && !spendGoldFn(cost)) return { ok: false, reason: "gold", cost, item };
+
+    const getCardLv = this.callbacks.getCardLevel || (() => 1);
+    const cardLv = getCardLv(item.defId);
+    const chance = cfg.getSuccessChance(curLv);
+    const pos = this.getItemCenterPx(item);
+
+    if (Math.random() < chance) {
+      const jump = cardLv >= 5 && Math.random() < cfg.lv5JumpChance && curLv + 2 <= cfg.maxLevel;
+      const delta = jump ? 2 : 1;
+      item.pumpLevel = Math.min(cfg.maxLevel, curLv + delta);
+      this.squishItem(item, 1.38, 0.7);
+      this.spawnSparkles(pos.x, pos.y, jump ? "#ffe066" : "#ff99b8", jump ? 22 : 12);
+      if (SFX.playPumpInflate) SFX.playPumpInflate(item.pumpLevel, jump);
+      else SFX.playSynthesize();
+      this.evaluateBoard();
+      if (this.callbacks.onSelect) this.callbacks.onSelect(item);
+      if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+      return { ok: true, outcome: jump ? "jump" : "up", level: item.pumpLevel, cost, item };
+    }
+
+    // Failure: 50% harmless hiss vs 50% Over-Pop!
+    if (Math.random() < cfg.burstOnFailChance) {
+      if (cardLv >= 3 && !item.pumpSafeUsed) {
+        item.pumpSafeUsed = true;
+        item.pumpLevel = Math.max(0, curLv - 1);
+        this.squishItem(item, 1.22, 0.82);
+        this.spawnSparkles(pos.x, pos.y, "#7ce8ff", 16);
+        SFX.playClang();
+        this.evaluateBoard();
+        if (this.callbacks.onSelect) this.callbacks.onSelect(item);
+        if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+        return { ok: true, outcome: "protected", level: item.pumpLevel, cost, item };
+      }
+      item.pumpLevel = 0;
+      this.triggerDeflate(item, 1.4);
+      this.evaluateBoard();
+      if (this.callbacks.onSelect) this.callbacks.onSelect(item);
+      if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+      return { ok: true, outcome: "burst", level: 0, cost, item };
+    }
+
+    this.squishItem(item, 0.88, 1.14);
+    SFX.playShiver();
+    return { ok: true, outcome: "hiss", level: curLv, cost, item };
+  }
+
   spitSelectedItem() {
     if (this.selectedUid == null) return false;
     const slime = this.items.find(i => i.uid === this.selectedUid);
@@ -888,11 +948,14 @@ class BoardEngine {
     const auraMult = 1 + (hero?.id === "hero_bobo" ? 0.30 : 0) + (core?.auraBoost || 0) + (equip.auraBoost || 0);
     const adj = this.getAdjacentItems(sourceItem);
 
+    const getCardLv = this.callbacks.getCardLevel || (() => 1);
     for (const nb of adj) {
       if (!nb.def?.isSlime || nb.isFallen) continue;
       const nbCenter = this.getItemCenterPx(nb);
+      const nbLv = getCardLv(nb.defId);
       if (nb.def.adjShieldOnCast) {
-        const shieldGain = Math.max(1, Math.round(nb.def.adjShieldOnCast * auraMult));
+        const baseSh = nb.def.adjShieldOnCast + (nbLv >= 3 ? 2 : 0) + (nbLv >= 5 ? 2 : 0);
+        const shieldGain = Math.max(1, Math.round(baseSh * auraMult));
         this.squishItem(nb, 1.08, 0.92);
         nb.castFlash = 0.32;
         SFX.playClang();
@@ -900,14 +963,14 @@ class BoardEngine {
         this.spawnSparkles(nbCenter.x, nbCenter.y, "#cceeff", 4);
       }
       if (nb.def.isBubble) {
-        const threshold = nb.def.adjBubbleThreshold || 3;
+        const threshold = nbLv >= 3 ? Math.max(2, (nb.def.adjBubbleThreshold || 3) - 1) : (nb.def.adjBubbleThreshold || 3);
         nb.bubbleCharge = (nb.bubbleCharge || 0) + 1;
         this.squishItem(nb, 1.24, 0.8);
         nb.castFlash = 0.34;
         if (nb.bubbleCharge >= threshold) {
           nb.bubbleCharge = 0;
-          if (this.callbacks.onBubbleBurst) this.callbacks.onBubbleBurst();
-          this.spawnSparkles(nbCenter.x, nbCenter.y, "#e4b3ff", 12);
+          if (this.callbacks.onBubbleBurst) this.callbacks.onBubbleBurst(nbLv >= 5);
+          this.spawnSparkles(nbCenter.x, nbCenter.y, "#e4b3ff", nbLv >= 5 ? 18 : 12);
         }
       }
     }
@@ -1137,22 +1200,70 @@ class BoardEngine {
         const shinyDmg = item.isShiny ? 0.25 : 0;
         const shinyHp = item.isShiny ? 0.20 : 0;
 
-        // v10.0 Direct Adjacent Passive Auras (Pudding +20% Haste, Rainbow +12% Haste, Swallowed Gear +18% Haste)
+        // v10.0 Direct Adjacent Passive Auras + v11.5 Support Lv.3/Lv.5 Milestones
         const auraMult = 1 + (hero?.id === "hero_bobo" ? 0.30 : 0) + (core?.auraBoost || 0) + (equip.auraBoost || 0) + (meta.synergyPower || 0) * 0.45;
         let adjAuraHaste = 0;
         let adjMetalCount = 0;
         let adjBubbleCount = 0;
+        let deflateMult = 1.0;
+        let adjMetalPressBonus = 0;
         for (const nb of adj) {
-          if (nb.def?.adjHasteBonus) adjAuraHaste += nb.def.adjHasteBonus * auraMult;
-          if (nb.def?.adjShieldOnCast) adjMetalCount++;
+          const nbLv = getCardLv(nb.defId);
+          if (nb.def?.adjHasteBonus) {
+            let h = nb.def.adjHasteBonus;
+            if (nb.defId === "slime_pudding" && nbLv >= 5) h = 0.30;
+            else if (nb.defId === "slime_rainbow_1" && nbLv >= 3) h = 0.20;
+            adjAuraHaste += h * auraMult;
+          }
+          if (nb.defId === "slime_pudding" && nbLv >= 3) deflateMult = Math.min(deflateMult, 0.65);
+          if (nb.def?.adjShieldOnCast) {
+            adjMetalCount++;
+            if (nbLv >= 5) adjMetalPressBonus += 0.15;
+          }
           if (nb.def?.isBubble) adjBubbleCount++;
         }
-        adjAuraHaste = Math.min(0.85, adjAuraHaste);
+        adjAuraHaste = Math.min(0.95, adjAuraHaste);
         const gearHaste = (item.swallowed || []).filter(id => id === "item_gear").length * 0.18;
 
-        const totalMult = (1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus + fullBellyDmg + shinyDmg) * gemDmgMult * (tierCfg.dmgMult || 1.0);
-        const baseCd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.84 : item.volume === 2 ? 0.92 : 1.0) * gemCdMult;
-        const cd = baseCd / (1 + adjAuraHaste + gearHaste + (core?.baseHaste || 0));
+        // v11.5 Card Lv.3 / Lv.5 Mechanical Milestones + Jelly Pump Multiplier!
+        let msDmg = 0, msAoeMult = 1.0, msProj = 0, msChains = 0, msBounces = 0, msHeal = 0, msSlow = 0, msCdMult = 1.0, msKbMult = 1.0;
+        let msCastShield = 0, msGroundingDur = 3.5, msAcidVuln = 0.25, msHasLavaPool = false, msBleedMult = 1.0;
+        let msFrozenCrit = 0, msShieldBreak = false, msPinballNova = false, msTeamCharge = 0, msEmptyHaste = 0;
+        if (cardLv >= 3) {
+          if (item.defId === "slime_fire_4") { msHasLavaPool = true; }
+          else if (item.defId === "slime_frost_4") { msAoeMult *= 1.25; msGroundingDur = 5.0; }
+          else if (item.defId === "slime_acid_4") { msAcidVuln = 0.40; msDmg += 0.25; }
+          else if (item.defId === "slime_vortex_4") { msAoeMult *= 1.30; msGroundingDur = 5.0; }
+          else if (item.defId === "slime_orbit_2") { msProj += 1; }
+          else if (item.defId === "slime_pinball_2") { msBounces += 2; msKbMult *= 1.35; }
+          else if (item.defId === "slime_leaf_2") { msHeal += Math.round((item.def.heal || 10) * 0.25); msCastShield += 8; }
+          else if (item.defId === "slime_volt_1") { msChains += 2; }
+          else if (item.defId === "slime_cloud_2") { msEmptyHaste = Math.min(12, emptyUnlockedCount) * 0.05; }
+          else if (item.defId === "slime_rainbow_1") { msChains += 2; }
+          else if (item.defId === "slime_honey_2") { msAoeMult *= 1.25; msSlow += 0.12; msHeal += 4; }
+          else if (item.defId === "slime_magma_3") { msAoeMult *= 1.30; msKbMult *= 1.30; msShieldBreak = true; }
+          else if (item.defId === "slime_crystal_2") { msBounces += 2; }
+        }
+        if (cardLv >= 5) {
+          if (item.defId === "slime_fire_4") { msProj += 1; msBleedMult = 1.35; }
+          else if (item.defId === "slime_frost_4") { msProj += 1; msFrozenCrit = 0.25; }
+          else if (item.defId === "slime_acid_4") { msAoeMult *= 1.30; msHeal += 8; }
+          else if (item.defId === "slime_vortex_4") { msDmg += 0.30; msShieldBreak = true; }
+          else if (item.defId === "slime_orbit_2") { msCastShield += 6; }
+          else if (item.defId === "slime_pinball_2") { msBounces += 1; msPinballNova = true; }
+          else if (item.defId === "slime_leaf_2") { msTeamCharge = 0.12; }
+          else if (item.defId === "slime_volt_1") { msCastShield += 5; msCdMult *= 0.88; }
+          else if (item.defId === "slime_cloud_2") { msProj += 1; }
+          else if (item.defId === "slime_rainbow_1") { msProj += 1; msHeal += (item.def.heal || 6); msBleedMult = 1.45; }
+          else if (item.defId === "slime_honey_2") { msHeal += 6; msCastShield += 5; }
+          else if (item.defId === "slime_magma_3") { msProj += 2; }
+          else if (item.defId === "slime_crystal_2") { msProj += 1; }
+        }
+
+        const pumpDmgMult = 1 + (item.pumpLevel || 0) * (GAME_DATA.PUMP_CONFIG?.dmgPerLevel || 0.18);
+        const totalMult = (1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + adjMetalPressBonus + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus + fullBellyDmg + shinyDmg + msDmg) * gemDmgMult * (tierCfg.dmgMult || 1.0) * pumpDmgMult;
+        const baseCd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.84 : item.volume === 2 ? 0.92 : 1.0) * gemCdMult * msCdMult;
+        const cd = baseCd / (1 + adjAuraHaste + gearHaste + msEmptyHaste + (core?.baseHaste || 0));
         const slimeHpMult = (1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + blockHpBonus + cardLvBonus * 0.5 + shinyHp) * (tierCfg.hpMult || 1.0);
         const maxHp = Math.round(((item.def.baseHp || 75) * (0.72 + item.volume * 0.14) + (onStamina ? 20 : 0)) * slimeHpMult);
 
@@ -1170,7 +1281,18 @@ class BoardEngine {
           maxHp,
           cardLv,
           tier: item.tier || 1,
-          cooldown: Math.max(0.55, cd),
+          pumpLevel: item.pumpLevel || 0,
+          deflateMult,
+          castShield: msCastShield,
+          groundingDur: msGroundingDur,
+          acidVuln: msAcidVuln,
+          hasLavaPool: msHasLavaPool,
+          bleedMult: msBleedMult,
+          frozenCrit: msFrozenCrit,
+          shieldBreak: msShieldBreak,
+          pinballNova: msPinballNova,
+          teamCharge: msTeamCharge,
+          cooldown: Math.max(0.50, cd),
           attackStyle: effectiveAttackStyle,
           baseAttackStyle: baseStyle,
           canHitAir,
@@ -1180,13 +1302,13 @@ class BoardEngine {
           meleeRange: item.def.meleeRange || 64,
           shapeType: item.shapeInfo.type,
           pressure: item.pressure,
-          projectiles: (item.def.projectiles || 1) + (tierCfg.extraProj || 0) + (morphs.has("split") ? 2 + ((morphTiers.get("split") || 1) - 1) : 0) + bleedProj,
-          aoe: Math.round(((item.def.aoe || 40) + cloudAoeBonus) * (item.shapeInfo.type === "block" ? 1.25 : 0.8 + item.volume * 0.1) * evoAoeMult * gemAoeMult),
-          slow: Math.max(evoSlow, bleedSlow, (item.def.slow || 0) + (core?.frostSlowBonus && item.def.element === "frost" ? core.frostSlowBonus : 0)),
-          chains: (item.def.chains || 0) + evoChains + bleedChains + (morphs.has("chain") ? 2 + ((morphTiers.get("chain") || 1) - 1) : 0),
-          bounces: (item.def.bounces || 0) + (morphs.has("bounce") ? 4 + ((morphTiers.get("bounce") || 1) - 1) * 2 : 0) + (morphs.has("chain") ? 2 : 0),
-          kbMult: (morphs.has("heavy_kb") ? 2.2 * getGemCfg("heavy_kb").gemPowerMult : 1.0) * (item.isFullBelly ? 1.45 : 1.0),
-          heal: (item.def.heal || 0) + swHeal + evoHeal + bleedHeal,
+          projectiles: (item.def.projectiles || 1) + (tierCfg.extraProj || 0) + (morphs.has("split") ? 2 + ((morphTiers.get("split") || 1) - 1) : 0) + bleedProj + msProj,
+          aoe: Math.round(((item.def.aoe || 40) + cloudAoeBonus) * (item.shapeInfo.type === "block" ? 1.25 : 0.8 + item.volume * 0.1) * evoAoeMult * gemAoeMult * msAoeMult),
+          slow: Math.min(0.82, Math.max(evoSlow, bleedSlow, (item.def.slow || 0) + (core?.frostSlowBonus && item.def.element === "frost" ? core.frostSlowBonus : 0)) + msSlow),
+          chains: (item.def.chains || 0) + evoChains + bleedChains + msChains + (morphs.has("chain") ? 2 + ((morphTiers.get("chain") || 1) - 1) : 0),
+          bounces: (item.def.bounces || 0) + msBounces + (morphs.has("bounce") ? 4 + ((morphTiers.get("bounce") || 1) - 1) * 2 : 0) + (morphs.has("chain") ? 2 : 0),
+          kbMult: (morphs.has("heavy_kb") ? 2.2 * getGemCfg("heavy_kb").gemPowerMult : 1.0) * (item.isFullBelly ? 1.45 : 1.0) * msKbMult,
+          heal: (item.def.heal || 0) + swHeal + evoHeal + bleedHeal + msHeal,
           crit: 0.08 + cloverCrit + swCrit,
           hasSword,
           bleedKinds: item.bleedKinds,
@@ -2233,7 +2355,10 @@ class BoardEngine {
     ctx.save();
     ctx.translate(centerX + shiverX, centerY + bobY + (isDeflated ? 6 : 0));
     ctx.rotate(item.tilt || 0);
-    ctx.scale(item.sx * breathX, item.sy * breathY);
+    const pumpSwell = (!isFloating && isSlime && !isDeflated && (item.pumpLevel || 0) > 0)
+      ? (1 + Math.min(0.14, item.pumpLevel * 0.02))
+      : 1;
+    ctx.scale(item.sx * breathX * pumpSwell, item.sy * breathY * pumpSwell);
     if (!isFloating && item.isFallen) ctx.globalAlpha = 0.45;
 
     ctx.shadowColor = isFloating ? "rgba(68, 49, 35, 0.28)" : "rgba(68, 49, 35, 0.14)";
@@ -2417,9 +2542,10 @@ class BoardEngine {
         ctx.fillText("✨", hrx + cs - 9, hry + 9 + spBob);
       }
 
-      // v10.0 Diegetic Bubble Charge Pips (shows 0/3..2/3 progress on adjacent-cast Bubble Slime!)
+      // v10.0 Diegetic Bubble Charge Pips (reflects Lv.3 fast-charge threshold 2 vs 3!)
       if (!isFloating && item.def.isBubble) {
-        const thresh = item.def.adjBubbleThreshold || 3;
+        const bLv = this.callbacks.getCardLevel ? this.callbacks.getCardLevel(item.defId) : 1;
+        const thresh = bLv >= 3 ? Math.max(2, (item.def.adjBubbleThreshold || 3) - 1) : (item.def.adjBubbleThreshold || 3);
         const cur = item.bubbleCharge || 0;
         for (let pi = 0; pi < thresh; pi++) {
           const px = faceX + (pi - (thresh - 1) * 0.5) * 8;
@@ -2429,6 +2555,40 @@ class BoardEngine {
           ctx.arc(px, py, 2.8, 0, Math.PI * 2);
           ctx.fill();
         }
+      }
+
+      // v11.5 Diegetic Card Mastery Halo (Lv.3 soft gold sparkle / Lv.5 storybook star crest)
+      if (!isFloating && !item.isFallen && !isDeflated) {
+        const mLv = this.callbacks.getCardLevel ? this.callbacks.getCardLevel(item.defId) : 1;
+        if (mLv >= 5) {
+          const haloBob = Math.sin(this.time * 4.5 + item.jigglePhase) * 1.5;
+          ctx.fillStyle = "#ffe66d";
+          ctx.strokeStyle = "#8a5308";
+          ctx.lineWidth = 1.4;
+          ctx.font = "900 11px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.strokeText("✦", faceX, hry + 9 + haloBob);
+          ctx.fillText("✦", faceX, hry + 9 + haloBob);
+        }
+      }
+
+      // v11.5 Diegetic Jelly Pump Balloon Badge (+1..+8)
+      if (!isFloating && (item.pumpLevel || 0) > 0) {
+        const pl = item.pumpLevel;
+        const px = hrx + cs - 25;
+        const py = hry + cs - 16;
+        ctx.fillStyle = pl >= 5 ? "rgba(186, 48, 36, 0.94)" : "rgba(74, 46, 20, 0.88)";
+        ctx.strokeStyle = pl >= 5 ? "#ffe066" : "#ff9fb6";
+        ctx.lineWidth = 1.3;
+        this.roundRect(ctx, px, py, 22, 13, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = pl >= 5 ? "#fff08a" : "#fff5f7";
+        ctx.font = "900 9px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`+${pl}`, px + 11, py + 6.8);
       }
 
       // Last-Wave MVP Golden Crown (pure diegetic attribution, zero text wall!)

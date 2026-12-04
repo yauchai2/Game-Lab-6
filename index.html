@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <title>史萊姆拼圖防衛戰 — 極簡繪本版 v11.0</title>
+  <title>史萊姆拼圖防衛戰 — 極簡繪本版 v11.5</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='26' fill='%23ff7a59'/><circle cx='23' cy='28' r='5' fill='%23fff'/><circle cx='41' cy='28' r='5' fill='%23fff'/><circle cx='24' cy='28' r='2.5' fill='%23332211'/><circle cx='42' cy='28' r='2.5' fill='%23332211'/></svg>" />
-  <link rel="stylesheet" href="styles.css?v=11.0.0" />
+  <link rel="stylesheet" href="styles.css?v=11.5.0" />
 </head>
 <body class="portrait-storybook in-camp">
   <div id="app" class="storybook-shell">
@@ -22,7 +22,7 @@
         <span class="drawer-title only-in-camp">⚙️ 營地設定</span>
         <span class="pill pill-core only-in-run" id="core-indicator" title="目前主角與核心">🧢 🔥</span>
         <span class="pill pill-crystal only-in-run" id="crystal-indicator">💎 0</span>
-        <span class="drawer-ver">v11.0</span>
+        <span class="drawer-ver">v11.5</span>
       </div>
       <div class="drawer-btn-grid">
         <button id="btn-resume-battle" type="button" class="btn btn-primary only-in-run" style="grid-column:1/-1;">▶ 繼續冒險</button>
@@ -127,9 +127,11 @@
           <div class="sb-board-caps">
             <span id="slots-counter" class="sb-slot-chip">6 / 12 格</span>
             <span id="slimes-cap-counter" class="sb-slot-chip sb-slime-cap-chip">🫧 1 / 2 隻</span>
+            <button id="btn-stardust-gacha" type="button" class="sb-slot-chip sb-stardust-chip hidden" title="使用幸運星屑扭蛋（不消耗金幣）">⭐ 0 扭蛋</button>
           </div>
-          <!-- v11.0 情境工具列：僅於選中棋盤棋子時顯示，平時完全隱藏！ -->
+          <!-- v11.5 情境工具列：僅於選中棋盤棋子時顯示，平時完全隱藏！ -->
           <div id="board-context-actions" class="sb-board-mini-btns hidden">
+            <button id="btn-pump" type="button" class="sb-mini-chip pump hidden" title="果凍打氣強化（每級 +18% 傷害，失敗機率爆氣歸零）">🎈 打氣</button>
             <button id="btn-rotate" type="button" class="sb-mini-chip" title="旋轉選中史萊姆 (R)">⟳ 旋轉</button>
             <button id="btn-spit" type="button" class="sb-mini-chip hidden" title="吐出肚內裝備">🫧 吐出</button>
             <button id="btn-sell" type="button" class="sb-mini-chip danger" title="出售選中史萊姆">💰 出售</button>
@@ -176,6 +178,7 @@
           <div id="mini-sheet-chips" class="mini-sheet-chips"></div>
         </div>
         <div class="mini-sheet-actions">
+          <button id="mini-btn-pump" type="button" class="btn btn-gold btn-mini hidden" title="果凍打氣強化">🎈</button>
           <button id="mini-btn-morph" type="button" class="btn btn-soft btn-mini">⟳</button>
           <button id="mini-btn-spit" type="button" class="btn btn-soft btn-mini hidden">🫧</button>
           <button id="mini-btn-sell" type="button" class="btn btn-danger btn-mini">💰</button>
@@ -195,7 +198,7 @@
             <span class="camp-logo">🫧</span>
             <div>
               <strong>史萊姆拼圖防衛戰</strong>
-              <small id="camp-progress-sub">冒險營地 · v11.0</small>
+              <small id="camp-progress-sub">冒險營地 · v11.5</small>
             </div>
           </div>
           <div class="camp-top-right">
@@ -425,6 +428,35 @@
       </div>
     </div>
 
+    <!-- 頁面 9C：v11.5 ⭐ 幸運星屑雙幣扭蛋彈窗（不耗金幣！） -->
+    <div id="modal-stardust" class="modal-backdrop hidden">
+      <div class="modal-card modal-stardust-card">
+        <div class="modal-header-row">
+          <div>
+            <div class="modal-kicker">STAR DUST ROULETTE · DUAL CURRENCY</div>
+            <h2>⭐ 幸運星屑扭蛋</h2>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="pill pill-stardust">⭐ <span id="stardust-modal-count">0</span></div>
+            <button id="btn-close-stardust" type="button" class="btn btn-soft btn-mini">✕</button>
+          </div>
+        </div>
+        <p class="modal-desc">擊殺精英／頭目、完美閃避或無傷過波獲得星屑，可於備戰期放心轉蛋，絕不消耗金幣！</p>
+        <div class="stardust-grid">
+          <button id="btn-stardust-roll-1" type="button" class="stardust-tier-btn">
+            <span class="sd-ico">🌟</span>
+            <strong>輕抽（1⭐）</strong>
+            <div class="sd-odds">55% 稀有2格/寶石 · 25% 免費背包 · 20% 3💰</div>
+          </button>
+          <button id="btn-stardust-roll-2" type="button" class="stardust-tier-btn premium">
+            <span class="sd-ico">💫</span>
+            <strong>豪賭（2⭐）</strong>
+            <div class="sd-odds">30% 1格史詩/質變 · 20% 直出 ★2階 · 50% 稀有/背包</div>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- 頁面 10：戰後結算頁 -->
     <div id="modal-gameover" class="modal-backdrop hidden">
       <div class="modal-card modal-gameover-card">
@@ -477,6 +509,7 @@
         </div>
         <div class="debug-btn-grid" style="margin-top:6px;">
           <button id="dbg-add-gold" type="button" class="btn btn-warm btn-mini">+20 金幣</button>
+          <button id="dbg-add-stardust" type="button" class="btn btn-gold btn-mini">+3⭐ 星屑</button>
           <button id="dbg-add-crystal" type="button" class="btn btn-soft btn-mini">+50 結晶</button>
           <button id="dbg-heal-hero" type="button" class="btn btn-soft btn-mini">補滿生命與護盾</button>
           <button id="dbg-full-awakening" type="button" class="btn btn-gold btn-mini">⚡ 瞬間滿覺醒</button>
@@ -523,18 +556,18 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-  <script src="js/phaser_fx.js?v=11.0.0"></script>
-  <script src="js/audio.js?v=11.0.0"></script>
-  <script src="js/data.js?v=11.0.0"></script>
-  <script src="js/physics.js?v=11.0.0"></script>
-  <script src="js/board.js?v=11.0.0"></script>
-  <script src="js/battle.js?v=11.0.0"></script>
-  <script src="js/codex.js?v=11.0.0"></script>
-  <script src="js/gravity_bag.js?v=11.0.0"></script>
-  <script src="js/chest_stage.js?v=11.0.0"></script>
-  <script src="js/gacha_anim.js?v=11.0.0"></script>
-  <script src="js/tooltip_demo.js?v=11.0.0"></script>
-  <script src="js/debug_ai.js?v=11.0.0"></script>
-  <script src="js/main.js?v=11.0.0"></script>
+  <script src="js/phaser_fx.js?v=11.5.0"></script>
+  <script src="js/audio.js?v=11.5.0"></script>
+  <script src="js/data.js?v=11.5.0"></script>
+  <script src="js/physics.js?v=11.5.0"></script>
+  <script src="js/board.js?v=11.5.0"></script>
+  <script src="js/battle.js?v=11.5.0"></script>
+  <script src="js/codex.js?v=11.5.0"></script>
+  <script src="js/gravity_bag.js?v=11.5.0"></script>
+  <script src="js/chest_stage.js?v=11.5.0"></script>
+  <script src="js/gacha_anim.js?v=11.5.0"></script>
+  <script src="js/tooltip_demo.js?v=11.5.0"></script>
+  <script src="js/debug_ai.js?v=11.5.0"></script>
+  <script src="js/main.js?v=11.5.0"></script>
 </body>
 </html>

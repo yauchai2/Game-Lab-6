@@ -277,6 +277,56 @@ class SoundEngine {
     osc.stop(now + 0.23);
   }
 
+  playPumpInflate(level = 1, isJump = false) {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const baseFreq = 260 + Math.min(8, level) * 52;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq * 0.72, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.38, now + 0.11);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.15, now + 0.17);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.2);
+
+    if (isJump) {
+      [783.99, 1046.5, 1318.5].forEach((f, i) => {
+        const o2 = ctx.createOscillator();
+        const g2 = ctx.createGain();
+        o2.type = "triangle";
+        o2.frequency.setValueAtTime(f, now + 0.07 + i * 0.045);
+        g2.gain.setValueAtTime(0.09, now + 0.07 + i * 0.045);
+        g2.gain.exponentialRampToValueAtTime(0.001, now + 0.22 + i * 0.045);
+        o2.connect(g2).connect(ctx.destination);
+        o2.start(now + 0.07 + i * 0.045);
+        o2.stop(now + 0.23 + i * 0.045);
+      });
+    }
+  }
+
+  playStarDust() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [880, 1174.66, 1567.98].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(f, now + i * 0.05);
+      gain.gain.setValueAtTime(0.085, now + i * 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.18);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + i * 0.05);
+      osc.stop(now + i * 0.05 + 0.19);
+    });
+  }
+
   playRotate() {
     const ctx = this.ensure();
     if (!ctx) return;

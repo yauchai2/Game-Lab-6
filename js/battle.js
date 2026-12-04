@@ -511,12 +511,14 @@ class BattleEngine {
     });
   }
 
-  triggerBubbleBurst() {
-    this.healHero(12);
-    this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 138, color: "#d48cff", life: 0.4, maxLife: 0.4 });
+  triggerBubbleBurst(isLv5 = false) {
+    this.healHero(isLv5 ? 20 : 12);
+    if (isLv5) this.hero.grievousTimer = 0;
+    this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: isLv5 ? 168 : 138, color: "#d48cff", life: 0.4, maxLife: 0.4 });
+    const burstDmg = isLv5 ? 45 : 32;
     for (const e of [...this.enemies]) {
-      if (Math.hypot(e.x - this.hero.x, e.y - this.hero.y) <= 150) {
-        this.damageEnemy(e, 32, true, "#f0c4ff");
+      if (Math.hypot(e.x - this.hero.x, e.y - this.hero.y) <= (isLv5 ? 175 : 150)) {
+        this.damageEnemy(e, burstDmg, true, "#f0c4ff");
       }
     }
     SFX.playSynthesize();
@@ -958,8 +960,36 @@ class BattleEngine {
       }
     }
 
+    // v11.5 Card Lv.3 / Lv.5 Cast-Trigger Passives (Shield, Team Charge, Lava Pool, Pinball Shockwave)
+    if (c.castShield > 0) {
+      this.hero.shield += c.castShield;
+    }
+    if (c.teamCharge > 0 && this.board?.items) {
+      for (const ally of this.board.items) {
+        if (ally.def?.category === "active" && !ally.isFallen && !(ally.deflateTimer > 0) && ally.uid !== item.uid) {
+          ally.charge = Math.min(0.98, (ally.charge || 0) + c.teamCharge);
+        }
+      }
+    }
+    if (c.hasLavaPool && this.groundZones.length < 10) {
+      this.groundZones.push({
+        x: target.x, y: target.y, radius: Math.max(46, (c.aoe || 52) * 0.85),
+        dmg: Math.max(6, Math.round(dmgVal * 0.32)), tickTimer: 0.25, life: 3.0, maxLife: 3.0,
+        color: "#ff6b35"
+      });
+    }
+    if (c.pinballNova) {
+      this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 74, color: "#ffe066", life: 0.3, maxLife: 0.3 });
+      for (const e of [...this.enemies]) {
+        if (Math.hypot(e.x - target.x, e.y - target.y) <= 76) {
+          this.damageEnemy(e, Math.round(dmgVal * 0.35), false, "#ffe066", true);
+        }
+      }
+    }
+
     // Idea B: Watercolor Color-Bleed Adjacency Reactions (Dedicated Battlefield VFX + Micro-SFX)
     const bleeds = c.bleedKinds || [];
+    const bleedDmgBase = Math.round(dmgVal * (c.bleedMult || 1.0));
     const canSpawnFx = this.effects.length < 140;
     if (bleeds.includes("steam")) {
       if (SFX.playBleed) SFX.playBleed("steam");
@@ -980,7 +1010,7 @@ class BattleEngine {
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - target.x, e.y - target.y) <= 95) {
           e.slowTimer = Math.max(e.slowTimer, 2.0); e.slowFactor = Math.max(e.slowFactor, 0.36);
-          this.damageEnemy(e, Math.round(dmgVal * 0.26), false, "#e8f8ff", true);
+          this.damageEnemy(e, Math.round(bleedDmgBase * 0.26), false, "#e8f8ff", true);
         }
       }
     }
@@ -1109,7 +1139,8 @@ class BattleEngine {
       this.screenShake = 6;
       if (window.PhaserFX) window.PhaserFX.emitMegaBurst(sx, sy, item.def.color);
       const tierCfg = (GAME_DATA.TIER_CONFIG && GAME_DATA.TIER_CONFIG[item.tier || 1]) || { deflateDur: 2.0 };
-      if (this.board.triggerDeflate) this.board.triggerDeflate(item, tierCfg.deflateDur || 2.0);
+      const finalDeflateDur = Math.max(0.65, (tierCfg.deflateDur || 2.0) * (c.deflateMult || 1.0));
+      if (this.board.triggerDeflate) this.board.triggerDeflate(item, finalDeflateDur);
       this.effects.push({ type: "ring", x: sx, y: sy, radius: 118, color: item.def.color, life: 0.42, maxLife: 0.42 });
       this.effects.push({ type: "ring", x: sx, y: sy, radius: 74, color: "#fff3c4", life: 0.3, maxLife: 0.3 });
       if (canSpawnFx) {
@@ -1981,7 +2012,8 @@ class BattleEngine {
       this.dodgeFrenzyTimer = 2.2;
       this.perfectDodgesThisRun = (this.perfectDodgesThisRun || 0) + 1;
       this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 46, color: "#ffe570", life: 0.35, maxLife: 0.35 });
-      this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 38, text: "✨ 完美閃避！", color: "#ffe570", scale: 1.15, life: 0.95 });
+      this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 38, text: "✨ 完美閃避！+1⭐", color: "#ffe570", scale: 1.15, life: 0.95 });
+      if (this.callbacks.onEarnStarDust) this.callbacks.onEarnStarDust(1, "dodge", this.hero.x, this.hero.y);
       if (SFX.playPurr) SFX.playPurr();
     }
     if (this.base.active && Math.hypot(this.base.x - x, this.base.y - y) <= radius + 28) {
@@ -2873,6 +2905,13 @@ class BattleEngine {
         if (window.PhaserFX) {
           if (enemy.def.isMimic) window.PhaserFX.emitMimicJackpot(enemy.x, enemy.y);
           else window.PhaserFX.emitKillPop(enemy.x, enemy.y, enemy.def.color, Boolean(enemy.def.isBoss));
+        }
+        if (enemy.def.isBoss && this.callbacks.onEarnStarDust) {
+          this.callbacks.onEarnStarDust(2, "boss", enemy.x, enemy.y);
+          this.floatingNums.push({ x: enemy.x, y: enemy.y - 34, text: "+2⭐ 星屑", color: "#ffe66d", scale: 1.18, life: 1.1 });
+        } else if (enemy.def.elite && this.callbacks.onEarnStarDust) {
+          this.callbacks.onEarnStarDust(1, "elite", enemy.x, enemy.y);
+          this.floatingNums.push({ x: enemy.x, y: enemy.y - 28, text: "+1⭐ 星屑", color: "#ffe66d", scale: 1.08, life: 0.95 });
         }
         if (enemy.def.isMimic) {
           if (this.runStats) this.runStats.mimicsKilled++;
