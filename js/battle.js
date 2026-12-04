@@ -1378,43 +1378,55 @@ class BattleEngine {
     this.hero.classAbilityTimer -= dt;
     if (this.hero.classAbilityTimer > 0) return;
     if (heroDef.id === "hero_bobo") {
-      this.hero.classAbilityTimer = 5.6;
-      this.hero.whistleBuffTimer = 2.8;
-      this.hero.shield = Math.min(36, this.hero.shield + 6);
+      this.hero.classAbilityTimer = 6.0;
+      this.hero.whistleBuffTimer = 2.6;
+      this.hero.shield = Math.min(32, this.hero.shield + 4);
       for (const c of this.companions) {
-        if (!c.dead) c.hp = Math.min(c.maxHp, c.hp + Math.round(c.maxHp * 0.18));
+        if (!c.dead) c.hp = Math.min(c.maxHp, c.hp + Math.round(c.maxHp * 0.15));
       }
       this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 95, color: "#7fe0ff", life: 0.4, maxLife: 0.4 });
       this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 38, text: "🎵 果凍口哨！", color: "#9ee8ff", scale: 1.05, life: 0.9 });
       SFX.playPurr();
     } else if (heroDef.id === "hero_green") {
-      this.hero.classAbilityTimer = 5.2;
+      this.hero.classAbilityTimer = 4.6;
       const target = this.findNearestEnemy(this.hero.x, this.hero.y);
-      const dmg = 12 + Math.round(this.hero.baseAtk * 0.9);
+      const dmg = 16 + Math.round(this.hero.baseAtk * 1.05);
       const elem = this.board.boardStats?.heroEnchantElement || "leaf";
+      this.hero.shield = Math.min(34, this.hero.shield + 5);
+      this.healHero(4);
       if (target) {
         const ang = Math.atan2(target.y - this.hero.y, target.x - this.hero.x);
         this.projectiles.push({
           x: this.hero.x, y: this.hero.y,
           vx: Math.cos(ang) * 320, vy: Math.sin(ang) * 320,
-          dmg, crit: 0.12, aoe: 34, slow: 0, pierceLeft: 1, bouncesLeft: 0, homing: false, knockback: 95,
-          markVuln: 2.6, element: elem, color: "#69db7c", accent: "#d8f5a2", radius: 9, life: 0.85,
+          dmg, crit: 0.14, aoe: 38, slow: 0, pierceLeft: 2, bouncesLeft: 0, homing: false, knockback: 95,
+          markVuln: 2.8, element: elem, color: "#69db7c", accent: "#d8f5a2", radius: 9.5, life: 0.9,
           hitSet: new Set(), sourceUid: null
         });
       }
       this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 44, color: "#69db7c", life: 0.28, maxLife: 0.28 });
       SFX.playCast(elem);
     } else if (heroDef.id === "hero_ding") {
-      this.hero.classAbilityTimer = 3.8;
-      this.mines.push({ x: this.hero.x, y: this.hero.y, dmg: 26 + Math.round(this.hero.baseAtk * 1.0), life: 10.0 });
-      this.hero.shield = Math.min(36, this.hero.shield + 5);
+      this.hero.classAbilityTimer = 3.5;
+      const target = this.findNearestEnemy(this.hero.x, this.hero.y);
+      const mx = target ? this.hero.x + Math.max(-56, Math.min(56, (target.x - this.hero.x) * 0.55)) : this.hero.x;
+      const my = target ? this.hero.y + Math.max(-38, Math.min(38, (target.y - this.hero.y) * 0.55)) : this.hero.y;
+      this.mines.push({ x: mx, y: my, dmg: 36 + Math.round(this.hero.baseAtk * 1.2), life: 11.0 });
+      this.hero.shield = Math.min(48, this.hero.shield + 11);
+      for (const c of this.companions) {
+        if (!c.dead) c.hp = Math.min(c.maxHp, c.hp + 8);
+      }
       SFX.playRotate();
     } else if (heroDef.id === "hero_dango") {
-      this.hero.classAbilityTimer = 6.8;
+      this.hero.classAbilityTimer = 5.6;
       const target = this.findNearestEnemy(this.hero.x, this.hero.y);
       const tx = target ? (this.hero.x + target.x) * 0.5 : this.width * 0.5;
       const ty = target ? (this.hero.y + target.y) * 0.5 : this.height * 0.5;
-      this.decoys.push({ x: tx, y: ty, hp: 75, maxHp: 75, life: 2.2 });
+      this.decoys.push({ x: tx, y: ty, hp: 96, maxHp: 96, life: 2.6 });
+      this.healHero(6);
+      for (const c of this.companions) {
+        if (!c.dead) c.hp = Math.min(c.maxHp, c.hp + 10);
+      }
       this.floatingNums.push({ x: tx, y: ty - 20, text: "🍙 飯糰誘餌！", color: "#fff0c2", scale: 1.0, life: 0.85 });
       SFX.playDrop(true, false);
     } else {
@@ -1886,7 +1898,7 @@ class BattleEngine {
   applyTelegraphHitCircle(x, y, radius, dmg, color, slowSec = 0) {
     const heroDef = this.getHeroDef();
     const livingComps = this.companions.filter(c => !c.dead);
-    const boboMit = heroDef.id === "hero_bobo" ? Math.min(0.4, livingComps.length * 0.08) : 0;
+    const boboMit = heroDef.id === "hero_bobo" ? Math.min(0.28, livingComps.length * 0.06) : 0;
     this.effects.push({ type: "ring", x, y, radius, color: color || "#ff785a", life: 0.38, maxLife: 0.38 });
     this.screenShake = Math.max(this.screenShake, radius >= 75 ? 6 : 3.5);
     const heroDist = Math.hypot(this.hero.x - x, this.hero.y - y);
@@ -1943,7 +1955,7 @@ class BattleEngine {
             const hitW = (tg.width || 54) * 0.5;
             const heroDef = this.getHeroDef();
             const livingComps = this.companions.filter(c => !c.dead);
-            const boboMit = heroDef.id === "hero_bobo" ? Math.min(0.4, livingComps.length * 0.08) : 0;
+            const boboMit = heroDef.id === "hero_bobo" ? Math.min(0.28, livingComps.length * 0.06) : 0;
             if (this.pointToSegmentDist(this.hero.x, this.hero.y, tg.x, tg.y, ex, ey) <= hitW + 14) {
               this.damageHero(Math.max(1, Math.round(tg.dmg * (1 - boboMit))));
             }
@@ -1982,7 +1994,7 @@ class BattleEngine {
     const decoy = this.decoys[0] || null;
     const heroDef = this.getHeroDef();
     const livingComps = this.companions.filter(c => !c.dead);
-    const boboMit = heroDef.id === "hero_bobo" ? Math.min(0.42, livingComps.length * 0.08) : 0;
+    const boboMit = heroDef.id === "hero_bobo" ? Math.min(0.28, livingComps.length * 0.06) : 0;
     const wNum = this.currentWaveDef ? this.currentWaveDef.wave : 1;
     const waveSpdScale = Math.min(1.36, 1 + (wNum - 1) * 0.028);
     const waveDmgScale = 1 + (wNum - 1) * 0.055;
@@ -3340,8 +3352,10 @@ class BattleEngine {
     const h = this.hero, heroDef = this.getHeroDef(), stats = this.board.boardStats || {};
     const moving = Math.hypot(h.vx, h.vy) > 12;
     const bob = Math.abs(Math.sin(this.time * (moving ? 11 : 4.5))) * (moving ? 5 : 2.2);
+    const inDanger = this.inBattle && this.isPointInTelegraph(h.x, h.y);
+    const shiverX = (inDanger && this.rallySprintTimer <= 0) ? Math.sin(this.time * 48) * 1.9 : 0;
 
-    ctx.save(); ctx.translate(h.x, h.y - bob);
+    ctx.save(); ctx.translate(h.x + shiverX, h.y - bob);
     if (h.awakening > 15 || h.overdriveTimer > 0) {
       const ratio = h.overdriveTimer > 0 ? 1 : h.awakening / 100;
       ctx.strokeStyle = `rgba(255, 224, 92, ${0.25 + ratio * 0.7})`; ctx.lineWidth = h.overdriveTimer > 0 ? 5 : 2.5;
@@ -3367,8 +3381,8 @@ class BattleEngine {
     ctx.fillStyle = "#7a4a24"; ctx.fillRect(-6, -2, 12, 4); ctx.restore();
     ctx.restore();
 
-    // Diegetic Danger Sweat Drop when hero stands inside an active enemy telegraph!
-    if (this.inBattle && this.isPointInTelegraph(h.x, h.y)) {
+    // Diegetic Danger Sweat Drop + pulsing "!" when hero stands inside an active enemy telegraph!
+    if (inDanger) {
       ctx.save();
       const swY = h.y - bob - 38 + ((this.time * 22) % 8);
       ctx.fillStyle = "#66d4ff";
@@ -3378,6 +3392,15 @@ class BattleEngine {
       ctx.quadraticCurveTo(h.x + 20, swY + 2, h.x + 14, swY + 5);
       ctx.quadraticCurveTo(h.x + 8, swY + 2, h.x + 14, swY - 6);
       ctx.fill(); ctx.stroke();
+      if (this.rallySprintTimer <= 0) {
+        const pulse = 0.85 + 0.2 * Math.sin(this.time * 18);
+        ctx.font = `900 ${Math.round(14 * pulse)}px sans-serif`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.strokeStyle = "#5c1a12"; ctx.lineWidth = 3;
+        ctx.strokeText("!", h.x - 14, h.y - bob - 38);
+        ctx.fillStyle = "#ffe066";
+        ctx.fillText("!", h.x - 14, h.y - bob - 38);
+      }
       ctx.restore();
     }
   }
@@ -3397,8 +3420,10 @@ class BattleEngine {
     const moving = Math.hypot(c.vx, c.vy) > 10;
     const bounce = Math.abs(Math.sin(this.time * (moving ? 9.5 : 4.8) + c.bouncePhase));
     const pop = (1 + c.castPop * 0.35) * (this.hero.whistleBuffTimer > 0 ? 1.24 : 1.0);
+    const slimeInDanger = this.inBattle && this.isPointInTelegraph(c.x, c.y);
+    const slimeShiver = (slimeInDanger && this.rallySprintTimer <= 0) ? Math.sin(this.time * 46 + c.bouncePhase) * 1.5 : 0;
 
-    ctx.save(); ctx.translate(c.x, c.y - bounce * (moving ? 10 : 6));
+    ctx.save(); ctx.translate(c.x + slimeShiver, c.y - bounce * (moving ? 10 : 6));
     ctx.fillStyle = "rgba(68, 49, 35, 0.18)"; ctx.beginPath(); ctx.ellipse(0, 12 + bounce * 6, 14 * sz, 5, 0, 0, Math.PI * 2); ctx.fill();
     ctx.save();
     ctx.scale(c.facing * (1 + bounce * 0.1) * pop * sz, (1 - bounce * 0.1) * (2 - pop * 0.85) * sz);
@@ -3424,6 +3449,15 @@ class BattleEngine {
       ctx.fillRect(-bw / 2, -22 * sz, bw, 4);
       ctx.fillStyle = c.hp / c.maxHp < 0.35 ? "#ff6b57" : "#8be068";
       ctx.fillRect(-bw / 2, -22 * sz, Math.max(0, bw * (c.hp / c.maxHp)), 4);
+    }
+    if (slimeInDanger) {
+      const sy = -18 * sz + ((this.time * 18) % 6);
+      ctx.fillStyle = "#66d4ff"; ctx.strokeStyle = "#2b6aa8"; ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(11 * sz, sy - 4);
+      ctx.quadraticCurveTo(15 * sz, sy + 1, 11 * sz, sy + 3.5);
+      ctx.quadraticCurveTo(7 * sz, sy + 1, 11 * sz, sy - 4);
+      ctx.fill(); ctx.stroke();
     }
     ctx.restore();
   }

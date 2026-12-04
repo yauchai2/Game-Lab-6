@@ -120,7 +120,7 @@ class AutoTestBot {
       this.prepStepsThisWave = 0;
     }
     this.prepStepsThisWave = (this.prepStepsThisWave || 0) + 1;
-    if (this.prepStepsThisWave >= 24) {
+    if (this.prepStepsThisWave >= 14) {
       this.api.startCurrentWave();
       return;
     }

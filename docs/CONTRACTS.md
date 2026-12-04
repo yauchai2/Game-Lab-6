@@ -1,4 +1,4 @@
-# 📜 Game-Lab-6 全域介面與資料契約手冊（`docs/CONTRACTS.md`）
+# 📜 Game-Lab-6 全域介面與資料契約手冊（`docs/CONTRACTS.md` · v8.9）
 
 > **所有協作 Agent 必讀**：跨模組溝通一律以此文件為準。修改任何公開欄位、Callback 簽名或存檔結構前，必須由 Coordinator 先更新本文件再平行開工。
 
@@ -9,15 +9,17 @@
 嚴格載入順序不可更動：
 0. `phaser@3.87.0` (CDN) → `window.Phaser`
 1. `js/phaser_fx.js` → `window.PhaserFX`（無網路或 Headless Node 環境自動降級為 no-op）
-2. `js/audio.js` → `window.SFX`
-2. `js/data.js` → `window.GAME_DATA`
-3. `js/physics.js` → `window.Physics2D` (`SpatialHash`, `ArenaPhysics`, `SoftBodyMesh`)
-4. `js/board.js` → `window.BoardEngine`
-5. `js/gravity_bag.js` → `window.GravityBagEngine`
+2. `js/audio.js` → `window.SFX`（含 `playChestTap(step)`、`playChestUpgrade()`、`playChestBurst()`）
+3. `js/data.js` → `window.GAME_DATA`（含 `HEROES[].unlockStage`、`ITEMS[].unlockStage/minWave`、`PROGRESSIVE_STAGES`）
+4. `js/physics.js` → `window.Physics2D` (`SpatialHash`, `ArenaPhysics`, `SoftBodyMesh`)
+5. `js/board.js` → `window.BoardEngine`
 6. `js/battle.js` → `window.BattleEngine`
 7. `js/codex.js` → `window.CodexController`
-8. `js/debug_ai.js` → `window.AutoTestBot`
-9. `js/main.js` → IIFE 主控層（無全域匯出）
+8. `js/gravity_bag.js` → `window.GravityBagEngine`
+9. `js/chest_stage.js` → `window.ChestStageController`
+10. `js/tooltip_demo.js` → `window.TooltipDemoEngine`
+11. `js/debug_ai.js` → `window.AutoTestBot`
+12. `js/main.js` → IIFE 主控層（無全域匯出）
 
 ---
 
@@ -101,7 +103,7 @@ interface EnemyAilments {
 
 ### 2.5 存檔格式 `localStorage["slime_grid_proto_v4"]`
 - 新增欄位**必須**同時加入 `defaultSave` 並在 `loadSave()` 提供向下相容預設值。
-- 禁止變更既有機制鍵名：`crystals`, `upgrades`, `progress`, `unlockedCards`, `cardLevels`, `ownedEquipment`, `equipped`, `discoveredRecipes`, `discoveredShapes`, `codexSpoilerMode`。
+- 禁止變更既有機制鍵名：`crystals`, `upgrades`, `progress`, `unlockedCards`, `cardLevels`, `ownedEquipment`, `equipped`, `discoveredRecipes`, `discoveredShapes`, `codexSpoilerMode`, `metaStage`, `unlockAllOverride`。
 
 ---
 
@@ -110,13 +112,14 @@ interface EnemyAilments {
 ### `BattleEngine` Callbacks
 - `getHero(): HeroDef`
 - `getCore(): CoreDef`
+- `onHoverEntity(hit: { type: "enemy" | "companion" | "hero" | "base", ref: object } | null, clientX?: number, clientY?: number): void`
 - `onFieldGold(amount: number): void`
 - `onFieldSlimeDrop(def: GameItemDef, shapeCells: [number, number][]): void`
 - `onWaveCleared(eventMod: object | null): void`
 - `onDefeat(reason: "hero" | "base" | "timeout"): void` *(注意：不是 `onHeroDefeated`)*
 
 ### `BoardEngine` Callbacks
-- `getCore()`, `getHero()`, `getMetaBonuses()`, `getEquipmentBonuses()`, `getCardLevel(defId)`
+- `getCore()`, `getHero()`, `getMetaBonuses()`, `getEquipmentBonuses()`, `getCardLevel(defId)`, `getUnlockedStage()`
 - `isLocked(): boolean`
 - `onBoardChanged()`, `onSelect(item)`, `onHover(item, cx, cy)`
 - `onShopPurchase(shopIndex, price, bagBody): boolean`
@@ -128,10 +131,21 @@ interface EnemyAilments {
 - `rollShapeCells(def): [number, number][]`
 - `onHover(body, cx, cy)`, `onGrab(body, cx, cy, isTouch)`, `onTapBody(body)`, `onSellBody(body)`
 
+### `ChestStageController` Callbacks（`js/chest_stage.js`）
+- `getUnlockedStage(): number`, `getGold(): number`, `spendGold(amt): boolean`
+- `getLootPool(upgraded: boolean): GameItemDef[]`, `renderMiniPolyominoSVG(def): string`
+- `onShowTooltip(def, isShiny, cx, cy)`, `onHideTooltip()`, `onResizeNeeded()`
+- `onClaim(chosen: { def, isShiny }, bonusGold: number, originRect?: DOMRect | null): void`
+- `onSkipGold(amt: number): void`
+
+### `TooltipDemoEngine` API（`js/tooltip_demo.js`）
+- `attach(canvasEl: HTMLCanvasElement, def: object, instance?: object | null): void`
+- `stop(): void`（必須在隱藏 `#tooltip` 或切換頁面／彈窗時呼叫，防止殘留 rAF）
+
 ---
 
 ## 4. 不可破壞的品質門禁指標（Quality Invariants）
 1. **零語法錯誤**：全部 `js/*.js`、`tools/*.js` 通過 `node --check`。
 2. **零嚴重執行期異常**：`ai_playtest_harness.js` 產出 `0` 筆 `RUNTIME_CRASH`、`NAN_*`、`WAVE_STALL`、`INVALID_GOLD`。
-3. **硬核平衡紅線**：`standard | hard | MetaLv.0` AI 勝率 **≤ 50%**；單波均時（1x）介於 **60s – 115s**。
-4. **語言規範**：所有遊戲內 UI／編年史／彈窗文字一律使用**正式繁體中文書面語**。
+3. **硬核平衡紅線**：`standard | hard | MetaLv.0` AI 勝率 **≤ 50%**；單波均時（1x）介於 **38s – 78s**；小怪 TTK **≥ 1.2s**、史萊姆大王 TTK **≥ 10s**；4 主角勝率差 **≤ 20%**。
+4. **語言規範**：所有遊戲內 UI／編年史／彈窗文字一律使用**正式繁體中文書面語**，且嚴禁出現任何外部參考遊戲名稱。

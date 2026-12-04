@@ -306,7 +306,8 @@ class CodexController {
       mech_support_gems: "gem_boomerang",
       mech_ailments: "mech_ailments",
       mech_back_and_forth: "ui_rally",
-      mech_meta: "mech_growing_board"
+      mech_meta: "mech_growing_board",
+      mech_hover_demos: "monster_boss_king_slime"
     };
     const enemyTips = {
       goblin: "輕巧快速的前鋒雜兵，成群衝向我方前排。",
