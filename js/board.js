@@ -395,7 +395,7 @@ class BoardEngine {
 
   canSwallow(slime, hardDef) {
     if (this.getUnlockedStage() < 1) return false;
-    if (!slime || !slime.def.isSlime || !hardDef.swallowable) return false;
+    if (!slime || !slime.def.isSlime || !hardDef.swallowable || hardDef.heroGear) return false;
     return slime.swallowed.length + (hardDef.volume || 1) <= this.getMaxStomach(slime);
   }
 
@@ -642,6 +642,15 @@ class BoardEngine {
       if (src.def?.element && src.def.element !== target.def?.element) {
         target.secondElement = src.def.element;
       }
+    } else if (target.def.isSlime && !target.evolvedRecipeId) {
+      const evo = GAME_DATA.EVOLUTION_TREES?.[target.defId]?.[newTier];
+      if (evo) {
+        target.evolvedName = evo.name;
+        target.evolvedIcon = evo.icon;
+        target.evoVisualStyle = evo.visualStyle;
+        target.evoColor = evo.color;
+        target.evoAccent = evo.accent;
+      }
     }
 
     if (target.def.isSlime) {
@@ -855,22 +864,46 @@ class BoardEngine {
     return { ok: true, outcome: "hiss", level: curLv, cost, item };
   }
 
+  extractSwallowedItem(slimeUid, swallowIdx, pickToHand = true) {
+    if (this.callbacks.isLocked && this.callbacks.isLocked()) return false;
+    const slime = this.items.find(i => i.uid === slimeUid);
+    if (!slime || !slime.swallowed || swallowIdx < 0 || swallowIdx >= slime.swallowed.length) return false;
+    const poppedId = slime.swallowed.splice(swallowIdx, 1)[0];
+    const poppedDef = GAME_DATA.ITEMS[poppedId];
+    if (!poppedDef) return false;
+    this.squishItem(slime, 1.32, 0.72);
+    const pos = this.getItemCenterPx(slime);
+    this.spawnSparkles(pos.x, pos.y, poppedDef.color || "#9ee8ff", 10);
+
+    // Try picking directly into user's hand (mouse) or gracefully returning to Gravity Bag (touch/fallback) — NEVER stuck!
+    const inst = this.createItemInstance(poppedId, slime.gx, slime.gy, poppedDef.cells);
+    if (pickToHand && !this.dragging) {
+      this.dragging = {
+        item: inst, isFromShop: false, isBag: false, isTool: false, isTouch: false,
+        stickToCursor: true, startedAt: performance.now(), squishVariant: 0,
+        origGx: -1, origGy: -1, origRelCells: poppedDef.cells.map(p => [...p]),
+        mouseX: this.mouseX || pos.x, mouseY: this.mouseY || pos.y, rawMouseY: this.mouseY || pos.y,
+        lastMouseX: this.mouseX || pos.x, lastMouseY: this.mouseY || pos.y, vx: 0, vy: 0
+      };
+      if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(this.dragging);
+      SFX.playPickup();
+    } else if (!this.tryAutoPlace(poppedId)) {
+      if (this.callbacks.onDropToGravityBag) this.callbacks.onDropToGravityBag(inst);
+      SFX.playDrop(false, false);
+    } else {
+      SFX.playDrop(false, false);
+    }
+    this.evaluateBoard();
+    if (this.callbacks.onSelect) this.callbacks.onSelect(slime);
+    if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+    return true;
+  }
+
   spitSelectedItem() {
     if (this.selectedUid == null) return false;
     const slime = this.items.find(i => i.uid === this.selectedUid);
     if (!slime || !slime.swallowed || slime.swallowed.length === 0) return false;
-    const poppedId = slime.swallowed[slime.swallowed.length - 1];
-    const placed = this.tryAutoPlace(poppedId);
-    if (placed) {
-      slime.swallowed.pop();
-      this.squishItem(slime, 1.3, 0.72);
-      SFX.playDrop(false, false);
-      this.evaluateBoard();
-      if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
-      return true;
-    }
-    SFX.playShiver();
-    return false;
+    return this.extractSwallowedItem(slime.uid, slime.swallowed.length - 1, false);
   }
 
   getAdjacentItems(item) {
@@ -993,6 +1026,14 @@ class BoardEngine {
     let heroShieldStart = equip.startShield || 0, staminaHpBonus = equip.maxHp || 0;
     let reflectProjectiles = Boolean(equip.reflectBonus);
     let heroEnchantElement = null;
+    // v12.0 Hero-Only Arsenal & Armor Loadout
+    const heroWeapons = [];
+    let heroHpBonus = 0, heroAspdBonus = 0, heroDmgReduction = 0, heroThorns = 0;
+    let heroTauntBonus = 0, heroRegenShield = 0, heroDodge = 0, teamGearHaste = 0;
+    let heroMagnet = false, heroWakeDeflate = 0, heroStun = 0;
+    const isGreenMaster = hero?.id === "hero_green";
+    const greenWeaponMult = isGreenMaster ? 1.25 : 1.0;
+    if (isGreenMaster) heroAspdBonus += 0.10;
 
     let emptyUnlockedCount = 0;
     for (let r = 0; r < this.rows; r++) {
@@ -1027,17 +1068,51 @@ class BoardEngine {
     for (const item of this.items) {
       if (item.def.luckBonus) cloverLuck += item.def.luckBonus;
       if (item.def.critAll) cloverCrit += item.def.critAll;
-      if (item.def.heroAtkBonus) heroAtkBonus += item.def.heroAtkBonus;
+      if (item.def.heroAtkBonus) heroAtkBonus += Math.round(item.def.heroAtkBonus * (item.def.gearSlot === "weapon" ? greenWeaponMult : 1));
       if (item.def.heroShieldStart) heroShieldStart += item.def.heroShieldStart;
+      if (item.def.heroHpBonus) heroHpBonus += item.def.heroHpBonus;
+      if (item.def.heroAspdBonus) heroAspdBonus += item.def.heroAspdBonus;
+      if (item.def.heroDmgReduction) heroDmgReduction += item.def.heroDmgReduction;
+      if (item.def.heroThorns) heroThorns += item.def.heroThorns;
+      if (item.def.heroTauntBonus) heroTauntBonus += item.def.heroTauntBonus;
+      if (item.def.heroRegenShield) heroRegenShield += item.def.heroRegenShield;
+      if (item.def.heroDodge) heroDodge += item.def.heroDodge;
+      if (item.def.teamHasteBonus) teamGearHaste += item.def.teamHasteBonus;
+      if (item.def.heroMagnet) heroMagnet = true;
+      if (item.def.heroWakeDeflate) heroWakeDeflate += item.def.heroWakeDeflate;
+      if (item.def.heroStun) heroStun = Math.max(heroStun, item.def.heroStun);
       if (item.def.reflectProjectiles) reflectProjectiles = true;
+      if (item.def.heroGear && item.def.gearSlot === "weapon") {
+        heroWeapons.push(item.def);
+      }
       for (const swId of item.swallowed) {
         const swDef = GAME_DATA.ITEMS[swId];
         if (!swDef) continue;
         if (swDef.luckBonus) cloverLuck += swDef.luckBonus;
         if (swDef.critAll) cloverCrit += swDef.critAll;
-        if (swDef.heroAtkBonus) { heroAtkBonus += swDef.heroAtkBonus; heroEnchantElement = item.def.element; }
       }
     }
+    staminaHpBonus += heroHpBonus;
+    heroDmgReduction = Math.min(0.55, heroDmgReduction);
+    heroDodge = Math.min(0.42, heroDodge);
+    const heroLoadout = {
+      weapons: heroWeapons,
+      rangedWeapon: heroWeapons.find(w => w.weaponStyle === "ranged") || null,
+      midWeapon: heroWeapons.find(w => w.weaponStyle === "mid") || null,
+      meleeWeapon: heroWeapons.find(w => w.weaponStyle === "melee") || null,
+      atkBonus: heroAtkBonus,
+      aspdBonus: heroAspdBonus,
+      dmgReduction: heroDmgReduction,
+      thorns: heroThorns,
+      tauntBonus: heroTauntBonus,
+      regenShield: heroRegenShield,
+      dodge: heroDodge,
+      magnet: heroMagnet,
+      wakeDeflate: heroWakeDeflate,
+      stun: heroStun,
+      reflectProjectiles,
+      teamHasteBonus: teamGearHaste
+    };
 
     // Idea B: Compute Watercolor Color-Bleed Seams along shared edges between touching Slimes!
     const seenEdge = new Set();
@@ -1191,8 +1266,18 @@ class BoardEngine {
         if (morphs.has("homing")) { const g = getGemCfg("homing"); gemDmgMult *= (1 - 0.10 * g.gemPenaltyMult); }
         if (morphs.has("haste")) { const g = getGemCfg("haste"); gemCdMult *= Math.max(0.55, 1 - 0.28 * g.gemPowerMult); gemDmgMult *= (1 - 0.15 * g.gemPenaltyMult); }
 
-        // v5.4 Tier Multiplier (1階 1.0x / 2階 1.65x / 3階王族 2.55x)
+        // v5.4 Tier Multiplier + v12.0 True Evolution Tree Transformative Upgrades!
         const tierCfg = (GAME_DATA.TIER_CONFIG && GAME_DATA.TIER_CONFIG[item.tier || 1]) || { dmgMult: 1.0, hpMult: 1.0, extraProj: 0 };
+        const evoStage = (!item.evolvedRecipeId && (item.tier || 1) >= 2) ? (GAME_DATA.EVOLUTION_TREES?.[item.defId]?.[item.tier] || null) : null;
+        if (evoStage) {
+          item.evolvedName = evoStage.name;
+          item.evolvedIcon = evoStage.icon;
+          item.evoVisualStyle = evoStage.visualStyle;
+          item.evoColor = evoStage.color;
+          item.evoAccent = evoStage.accent;
+        }
+        const effTierDmgMult = evoStage?.dmgMult || tierCfg.dmgMult || 1.0;
+        const effTierHpMult = evoStage?.hpMult || tierCfg.hpMult || 1.0;
 
         // A3: Full-Belly Overgrowth (吞滿 ≥ 2 件) & B5: Shiny Slime Mutation (閃光變異)
         item.isFullBelly = item.swallowed && item.swallowed.length >= 2;
@@ -1223,7 +1308,7 @@ class BoardEngine {
           if (nb.def?.isBubble) adjBubbleCount++;
         }
         adjAuraHaste = Math.min(0.95, adjAuraHaste);
-        const gearHaste = (item.swallowed || []).filter(id => id === "item_gear").length * 0.18;
+        const gearHaste = (item.swallowed || []).filter(id => id === "item_gear").length * 0.18 + teamGearHaste;
 
         // v11.5 Card Lv.3 / Lv.5 Mechanical Milestones + Jelly Pump Multiplier!
         let msDmg = 0, msAoeMult = 1.0, msProj = 0, msChains = 0, msBounces = 0, msHeal = 0, msSlow = 0, msCdMult = 1.0, msKbMult = 1.0;
@@ -1260,11 +1345,28 @@ class BoardEngine {
           else if (item.defId === "slime_crystal_2") { msProj += 1; }
         }
 
+        // Apply Evolution Stage mechanical breakthroughs
+        if (evoStage) {
+          if (evoStage.aoeMult) msAoeMult *= evoStage.aoeMult;
+          if (evoStage.projAdd) msProj += evoStage.projAdd;
+          if (evoStage.chainsAdd) msChains += evoStage.chainsAdd;
+          if (evoStage.bouncesAdd) msBounces += evoStage.bouncesAdd;
+          if (evoStage.healAdd) msHeal += evoStage.healAdd;
+          if (evoStage.slowAdd) msSlow += evoStage.slowAdd;
+          if (evoStage.castShield) msCastShield += evoStage.castShield;
+          if (evoStage.teamCharge) msTeamCharge += evoStage.teamCharge;
+          if (evoStage.groundingDur) msGroundingDur = Math.max(msGroundingDur, evoStage.groundingDur);
+          if (evoStage.acidVuln) msAcidVuln = Math.max(msAcidVuln, evoStage.acidVuln);
+          if (evoStage.lavaPool) msHasLavaPool = true;
+          if (evoStage.shieldBreak) msShieldBreak = true;
+          if (evoStage.pinballNova) msPinballNova = true;
+        }
+
         const pumpDmgMult = 1 + (item.pumpLevel || 0) * (GAME_DATA.PUMP_CONFIG?.dmgPerLevel || 0.18);
-        const totalMult = (1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + adjMetalPressBonus + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus + fullBellyDmg + shinyDmg + msDmg) * gemDmgMult * (tierCfg.dmgMult || 1.0) * pumpDmgMult;
+        const totalMult = (1.0 + (meta.synergyPower || 0) + (equip.slimeDmgPct || 0) + cardLvBonus + shapeDmgBonus + pressDmg + adjMetalPressBonus + hybridBonus + swDmg + evoDmg + chimeDmgBonus + cloudDmgBonus + bleedDmgBonus + fullBellyDmg + shinyDmg + msDmg) * gemDmgMult * effTierDmgMult * pumpDmgMult;
         const baseCd = (item.def.cooldown || 2.1) * (onHaste ? 0.8 : 1.0) * (1 - chimeHaste) * (item.volume <= 1 ? 0.84 : item.volume === 2 ? 0.92 : 1.0) * gemCdMult * msCdMult;
         const cd = baseCd / (1 + adjAuraHaste + gearHaste + msEmptyHaste + (core?.baseHaste || 0));
-        const slimeHpMult = (1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + blockHpBonus + cardLvBonus * 0.5 + shinyHp) * (tierCfg.hpMult || 1.0);
+        const slimeHpMult = (1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + blockHpBonus + cardLvBonus * 0.5 + shinyHp) * effTierHpMult;
         const maxHp = Math.round(((item.def.baseHp || 75) * (0.72 + item.volume * 0.14) + (onStamina ? 20 : 0)) * slimeHpMult);
 
         // v8.5 & v10.0 Determine effective attackStyle & Anti-Air capability
@@ -1292,6 +1394,14 @@ class BoardEngine {
           shieldBreak: msShieldBreak,
           pinballNova: msPinballNova,
           teamCharge: msTeamCharge,
+          evoStage,
+          tankDR: evoStage?.tankDR || 0,
+          thornsPct: evoStage?.thornsPct || 0,
+          evoStunDur: evoStage?.stunDur || 0,
+          evoMeteorCount: evoStage?.meteorCount || 0,
+          evoBlizzard: Boolean(evoStage?.blizzard),
+          evoShatterIce: Boolean(evoStage?.shatterIce),
+          evoReviveOnce: Boolean(evoStage?.reviveOnce),
           cooldown: Math.max(0.50, cd),
           attackStyle: effectiveAttackStyle,
           baseAttackStyle: baseStyle,
@@ -1302,7 +1412,7 @@ class BoardEngine {
           meleeRange: item.def.meleeRange || 64,
           shapeType: item.shapeInfo.type,
           pressure: item.pressure,
-          projectiles: (item.def.projectiles || 1) + (tierCfg.extraProj || 0) + (morphs.has("split") ? 2 + ((morphTiers.get("split") || 1) - 1) : 0) + bleedProj + msProj,
+          projectiles: (item.def.projectiles || 1) + (evoStage ? 0 : (tierCfg.extraProj || 0)) + (morphs.has("split") ? 2 + ((morphTiers.get("split") || 1) - 1) : 0) + bleedProj + msProj,
           aoe: Math.round(((item.def.aoe || 40) + cloudAoeBonus) * (item.shapeInfo.type === "block" ? 1.25 : 0.8 + item.volume * 0.1) * evoAoeMult * gemAoeMult * msAoeMult),
           slow: Math.min(0.82, Math.max(evoSlow, bleedSlow, (item.def.slow || 0) + (core?.frostSlowBonus && item.def.element === "frost" ? core.frostSlowBonus : 0)) + msSlow),
           chains: (item.def.chains || 0) + evoChains + bleedChains + msChains + (morphs.has("chain") ? 2 + ((morphTiers.get("chain") || 1) - 1) : 0),
@@ -1323,7 +1433,7 @@ class BoardEngine {
     this.availableRecipes = this.findAvailableRecipes();
     this.boardStats = {
       cloverLuck, cloverCrit, heroAtkBonus, heroShieldStart, staminaHpBonus,
-      reflectProjectiles, heroEnchantElement, emptyUnlockedCount,
+      reflectProjectiles, heroEnchantElement, emptyUnlockedCount, heroLoadout,
       availableRecipes: this.availableRecipes,
       activeSlimes: this.items.filter(i => i.def.category === "active"),
       foodItems: this.items.filter(i => i.def.subType === "food")
@@ -1443,7 +1553,10 @@ class BoardEngine {
       const mx = e.clientX - rect.left, my = e.clientY - rect.top;
       this.mouseX = mx; this.mouseY = my;
 
-      if (this.dragging && this.dragging.isFromShop) { this.finishDrop(mx, my + yOff, e.clientX, e.clientY); return; }
+      if (this.dragging && (this.dragging.isFromShop || this.dragging.stickToCursor)) {
+        this.finishDrop(mx, my + yOff, e.clientX, e.clientY);
+        return;
+      }
 
       const cx = Math.floor((mx - this.originX) / this.cellSize);
       const cy = Math.floor((my - this.originY) / this.cellSize);
@@ -1518,6 +1631,8 @@ class BoardEngine {
 
     window.addEventListener("pointerup", (e) => {
       if (!this.dragging) return;
+      // If item was just swapped/extracted into hand, keep it following cursor until next click!
+      if (this.dragging.stickToCursor && (performance.now() - (this.dragging.startedAt || 0)) < 220) return;
       const rect = this.canvas.getBoundingClientRect();
       const yOff = this.dragging.isTouch ? -52 : 0;
       const mx = e.clientX - rect.left, my = e.clientY - rect.top + yOff;
@@ -1569,11 +1684,6 @@ class BoardEngine {
     }
 
     if (d.item.def.isSlime) {
-      // Enforce deployed active slime cap when placing a NEW active slime from Shop / Gravity Bag
-      if (d.isFromShop && !this.canAddActiveSlime(d.item.def)) {
-        d.blockedReason = "slime_cap";
-        return null;
-      }
       // Fixed-Shape Lootable Slime: keeps its exact looted shape (R / ⟳ only rotates 90°!)
       const cells = d.item.relCells;
       const maxX = Math.max(...cells.map(p => p[0]));
@@ -1581,16 +1691,51 @@ class BoardEngine {
       const baseGx = Math.round((d.mouseX - this.originX) / this.cellSize - (maxX + 1) / 2);
       const baseGy = Math.round((d.mouseY - this.originY) / this.cellSize - (maxY + 1) / 2);
       const tries = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
-      for (const [ox, oy] of tries) {
-        if (this.canPlaceCells(baseGx + ox, baseGy + oy, cells)) {
-          return { mode: "place", gx: baseGx + ox, gy: baseGy + oy, relCells: cells.map(p => [...p]) };
+      if (!d.isFromShop || this.canAddActiveSlime(d.item.def)) {
+        for (const [ox, oy] of tries) {
+          if (this.canPlaceCells(baseGx + ox, baseGy + oy, cells)) {
+            return { mode: "place", gx: baseGx + ox, gy: baseGy + oy, relCells: cells.map(p => [...p]) };
+          }
         }
+      }
+      // v12.0 Swap-to-Hand: if overlapping exactly 1 non-mergeable item, swap it into hand!
+      const swapPlan = this.findSwapPlacement(d, baseGx, baseGy, cells);
+      if (swapPlan) return swapPlan;
+      if (d.isFromShop && !this.canAddActiveSlime(d.item.def)) {
+        d.blockedReason = "slime_cap";
       }
       return null;
     }
 
-    if (this.canPlaceCells(cx, cy, d.item.relCells)) return { mode: "place", gx: cx, gy: cy, relCells: d.item.relCells };
+    const cells = d.item.relCells;
+    const maxX = Math.max(...cells.map(p => p[0]));
+    const maxY = Math.max(...cells.map(p => p[1]));
+    const baseGx = cells.length > 1 ? Math.round((d.mouseX - this.originX) / this.cellSize - (maxX + 1) / 2) : cx;
+    const baseGy = cells.length > 1 ? Math.round((d.mouseY - this.originY) / this.cellSize - (maxY + 1) / 2) : cy;
+    if (this.canPlaceCells(baseGx, baseGy, cells)) return { mode: "place", gx: baseGx, gy: baseGy, relCells: cells.map(p => [...p]) };
+    if (this.canPlaceCells(cx, cy, cells)) return { mode: "place", gx: cx, gy: cy, relCells: cells.map(p => [...p]) };
+    const swapPlan = this.findSwapPlacement(d, baseGx, baseGy, cells) || this.findSwapPlacement(d, cx, cy, cells);
+    if (swapPlan) return swapPlan;
     return null;
+  }
+
+  // v12.0 Swap-to-Hand helper: finds if placing `d.item` overlaps exactly 1 existing board piece
+  findSwapPlacement(d, gx, gy, relCells) {
+    const overlaps = new Set();
+    for (const [dx, dy] of relCells) {
+      const tx = gx + dx, ty = gy + dy;
+      if (tx < 0 || tx >= this.cols || ty < 0 || ty >= this.rows) return null;
+      if (!this.grid[ty][tx].unlocked) return null;
+      const occ = this.getItemAtCell(tx, ty);
+      if (occ) overlaps.add(occ);
+    }
+    if (overlaps.size !== 1) return null;
+    const victim = [...overlaps][0];
+    // Respect active slime cap: swapping an active slime for another active slime keeps total unchanged!
+    if (d.isFromShop && d.item.def.category === "active" && !this.canAddActiveSlime(d.item.def) && victim.def.category !== "active") {
+      return null;
+    }
+    return { mode: "swap", gx, gy, relCells: relCells.map(p => [...p]), victim };
   }
 
   finishDrop(mx, my, clientX = null, clientY = null) {
@@ -1666,6 +1811,32 @@ class BoardEngine {
         if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
       } else if (plan.mode === "bag") {
         this.placeBag(d.item.def, plan.gx, plan.gy, plan.relCells);
+      } else if (plan.mode === "swap" && plan.victim) {
+        // v12.0 Swap-to-Hand: Place new item cleanly & immediately lift old item into player's hand!
+        const victim = plan.victim;
+        this.items = this.items.filter(i => i.uid !== victim.uid);
+        d.item.gx = plan.gx; d.item.gy = plan.gy; d.item.relCells = plan.relCells;
+        this.squishItem(d.item, 1.34, 0.68);
+        this.items.push(d.item);
+        this.selectedUid = d.item.uid;
+        this.evaluateBoard();
+        SFX.playDrop(false, false);
+        const center = this.getItemCenterPx(d.item);
+        this.spawnSparkles(center.x, center.y, "#ffe066", 12);
+        if (this.callbacks.onSelect) this.callbacks.onSelect(d.item);
+        if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+
+        // Pick up victim into hand seamlessly!
+        victim.sx = 0.84; victim.sy = 1.22;
+        this.dragging = {
+          item: victim, isFromShop: false, isBag: false, isTool: false, isTouch: Boolean(d.isTouch),
+          stickToCursor: true, startedAt: performance.now(), squishVariant: 0,
+          origGx: -1, origGy: -1, origRelCells: victim.relCells.map(p => [...p]),
+          mouseX: mx, mouseY: my, rawMouseY: my, lastMouseX: mx, lastMouseY: my, vx: 0, vy: 0
+        };
+        if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(this.dragging);
+        SFX.playPickup();
+        return;
       } else if (plan.mode === "place") {
         d.item.gx = plan.gx; d.item.gy = plan.gy; d.item.relCells = plan.relCells;
         this.squishItem(d.item, 1.34, 0.68);
@@ -1683,11 +1854,11 @@ class BoardEngine {
       if (!d.isFromShop) {
         const rect = this.canvas.getBoundingClientRect();
         const dropY = d.rawMouseY !== undefined ? d.rawMouseY : my;
-        if (dropY > rect.height - 4 && this.callbacks.onDropToGravityBag) {
+        if ((d.origGx < 0 || dropY > rect.height - 4) && this.callbacks.onDropToGravityBag) {
           this.callbacks.onDropToGravityBag(d.item);
           this.evaluateBoard();
           if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
-        } else {
+        } else if (d.origGx >= 0) {
           d.item.gx = d.origGx; d.item.gy = d.origGy; d.item.relCells = d.origRelCells;
           this.squishItem(d.item, 1.2, 0.82);
           this.items.push(d.item);
@@ -2026,6 +2197,26 @@ class BoardEngine {
           ctx.font = "900 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
           ctx.fillStyle = "#ffe680";
           ctx.fillText(pillLabel, pos.x, pos.y - this.cellSize * 0.64 - 1);
+          ctx.restore();
+        } else if (plan.mode === "swap") {
+          for (const [dx, dy] of plan.relCells) {
+            const x = this.originX + (plan.gx + dx) * this.cellSize + 3;
+            const y = this.originY + (plan.gy + dy) * this.cellSize + 3;
+            this.roundRect(ctx, x, y, this.cellSize - 6, this.cellSize - 6, 12);
+            ctx.fillStyle = "rgba(255, 206, 84, 0.42)";
+            ctx.fill();
+            ctx.strokeStyle = "#f2a922";
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          }
+          const pos = this.getItemCenterPx(plan.victim);
+          ctx.save();
+          ctx.fillStyle = "rgba(74, 46, 18, 0.92)";
+          this.roundRect(ctx, pos.x - 44, pos.y - this.cellSize * 0.58 - 10, 88, 20, 10);
+          ctx.fill();
+          ctx.font = "900 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = "#ffe680";
+          ctx.fillText("🔄 放手換位", pos.x, pos.y - this.cellSize * 0.58);
           ctx.restore();
         } else if (plan.mode === "swallow" || plan.mode === "cut" || plan.mode === "fuse" || plan.mode === "mold") {
           const pos = this.getItemCenterPx(plan.target);
@@ -2379,11 +2570,11 @@ class BoardEngine {
       ctx.fillStyle = grad;
     } else if (item.secondColor) {
       const grad = ctx.createLinearGradient(-cs, -cs, cs, cs);
-      grad.addColorStop(0, item.def.color);
+      grad.addColorStop(0, item.evoColor || item.def.color);
       grad.addColorStop(1, item.secondColor);
       ctx.fillStyle = grad;
     } else {
-      ctx.fillStyle = item.def.color;
+      ctx.fillStyle = item.evoColor || item.def.color;
     }
 
     // Translucent jelly body (Phase 3: True Soft-Body Spring Contour for placed Slimes!)
@@ -2591,6 +2782,11 @@ class BoardEngine {
         ctx.fillText(`+${pl}`, px + 11, py + 6.8);
       }
 
+      // v12.0 Hand-Drawn Evolution Tree Cosmetics (distinct T2 / T3 hats, horns, wings, shields & crowns!)
+      if (!isFloating && item.evoVisualStyle && typeof window.drawSlimeEvolutionAccessory === "function") {
+        window.drawSlimeEvolutionAccessory(ctx, item.evoVisualStyle, faceX, faceY, cs * 0.42, this.time, item.evoAccent || item.def.accent || "#ffe680");
+      }
+
       // Last-Wave MVP Golden Crown (pure diegetic attribution, zero text wall!)
       if (!isFloating && this.mvpUid === item.uid) {
         const crownBob = Math.sin(this.time * 5) * 2.2;
@@ -2601,8 +2797,10 @@ class BoardEngine {
       }
     } else {
       const iconMap = {
-        item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️",
-        item_clover: "🍀", item_shield: "🛡️", item_wind_chime: "🎐",
+        item_sword: "🗡️", item_bow: "🏹", item_crossbow: "🎯", item_staff: "🪄", item_chakram: "🪃",
+        item_greataxe: "🪓", item_halberd: "🔱", item_tuning_hammer: "🔔", item_magnet_glove: "🧲",
+        item_shield: "🛡️", item_tower_shield: "🏰", item_gummy_mail: "🧥", item_wind_boots: "🥾",
+        item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_wind_chime: "🎐",
         gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡",
         gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
         gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡",
@@ -2719,3 +2917,177 @@ class BoardEngine {
 }
 
 window.BoardEngine = BoardEngine;
+
+// v12.0 Shared Hand-Drawn Evolution Tree Cosmetics (renders on BOTH 7x6 Board & Live Battlefield!)
+window.drawSlimeEvolutionAccessory = function drawSlimeEvolutionAccessory(ctx, style, x, y, r, time = 0, accent = "#ffe680") {
+  if (!style) return;
+  ctx.save();
+  ctx.translate(x, y);
+  const bob = Math.sin(time * 4.5) * 1.4;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  const drawCrown = (cy, fill, stroke, spikes = 3) => {
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.55, cy);
+    ctx.lineTo(-r * 0.62, cy - r * 0.45);
+    ctx.lineTo(-r * 0.22, cy - r * 0.16);
+    if (spikes >= 3) {
+      ctx.lineTo(0, cy - r * 0.58);
+      ctx.lineTo(r * 0.22, cy - r * 0.16);
+    }
+    ctx.lineTo(r * 0.62, cy - r * 0.45);
+    ctx.lineTo(r * 0.55, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+
+  const drawWings = (fill, stroke) => {
+    const flap = Math.sin(time * 7.5) * 0.18;
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(dir * r * 0.78, -r * 0.08 + bob * 0.5);
+      ctx.scale(dir, 1);
+      ctx.rotate(flap);
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(r * 0.55, -r * 0.58, r * 0.78, -r * 0.15);
+      ctx.quadraticCurveTo(r * 0.52, r * 0.28, 0, r * 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  };
+
+  if (style === "horned_helm" || style === "obsidian_armor") {
+    ctx.fillStyle = style === "obsidian_armor" ? "#4a3b3b" : "#804030";
+    ctx.strokeStyle = "#3a2218";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.32, r * 0.62, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(dir * r * 0.44, -r * 0.55);
+      ctx.quadraticCurveTo(dir * r * 0.85, -r * 0.95, dir * r * 0.72, -r * 1.05);
+      ctx.quadraticCurveTo(dir * r * 0.45, -r * 0.78, dir * r * 0.26, -r * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (style === "flame_wings_crown" || style === "titan_halo") {
+    drawWings("rgba(255, 130, 56, 0.88)", "#7d2410");
+    drawCrown(-r * 0.62 + bob * 0.4, "#ffd447", "#8a4208", 3);
+  } else if (style === "ice_crown") {
+    drawCrown(-r * 0.58 + bob * 0.4, "#b8f2ff", "#2e6d9c", 3);
+  } else if (style === "frost_wings" || style === "storm_wings") {
+    drawWings(style === "frost_wings" ? "rgba(184, 242, 255, 0.88)" : "rgba(218, 240, 255, 0.9)", "#3578a8");
+    drawCrown(-r * 0.62 + bob * 0.4, "#e8fbff", "#2f6b96", 3);
+  } else if (style === "sun_halo" || style === "prism_halo") {
+    ctx.strokeStyle = style === "prism_halo" ? `hsl(${(time * 120) % 360}, 90%, 70%)` : "#ffd95a";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, -r * 0.76 + bob, r * 0.56, r * 0.18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (style === "alchemy_flask") {
+    ctx.fillStyle = "#c8ff78";
+    ctx.strokeStyle = "#3a6e1c";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(r * 0.55, -r * 0.48 + bob, r * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (style === "hydra_crown") {
+    drawCrown(-r * 0.56 + bob * 0.4, "#9ef048", "#2d6614", 3);
+  } else if (style === "flower_crown") {
+    const colors = ["#ff9ec4", "#ffe382", "#ffb8d6"];
+    for (let i = -1; i <= 1; i++) {
+      ctx.fillStyle = colors[i + 1];
+      ctx.strokeStyle = "#8a4a60";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(i * r * 0.36, -r * 0.62 + Math.abs(i) * 2 + bob * 0.3, r * 0.21, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (style === "world_tree") {
+    ctx.strokeStyle = "#7a5228";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.48); ctx.lineTo(0, -r * 0.92);
+    ctx.moveTo(0, -r * 0.70); ctx.lineTo(-r * 0.36, -r * 0.96);
+    ctx.moveTo(0, -r * 0.70); ctx.lineTo(r * 0.36, -r * 0.96);
+    ctx.stroke();
+    ctx.fillStyle = "#95f078";
+    ctx.beginPath();
+    ctx.arc(-r * 0.38, -r * 0.98, r * 0.18, 0, Math.PI * 2);
+    ctx.arc(r * 0.38, -r * 0.98, r * 0.18, 0, Math.PI * 2);
+    ctx.arc(0, -r * 1.04, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (style === "spike_helm" || style === "nova_star") {
+    ctx.fillStyle = style === "nova_star" ? "#ffe066" : "#d0dae6";
+    ctx.strokeStyle = "#4d3820";
+    ctx.lineWidth = 1.5;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * r * 0.36 - r * 0.14, -r * 0.52);
+      ctx.lineTo(i * r * 0.42, -r * 0.96);
+      ctx.lineTo(i * r * 0.36 + r * 0.14, -r * 0.52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (style === "tesla_rings" || style === "void_ring" || style === "prism_ring") {
+    ctx.strokeStyle = style === "tesla_rings" ? "#fff080" : style === "void_ring" ? "#d9a8ff" : "#e5d0ff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.12, r * 0.38, Math.sin(time * 2.5) * 0.25, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (style === "thunder_crown" || style === "nebula_crown" || style === "hex_halo") {
+    drawCrown(-r * 0.64 + bob * 0.5, style === "nebula_crown" ? "#b47fe8" : "#ffe066", "#4e2a70", 3);
+  } else if (style === "bear_ears") {
+    ctx.fillStyle = "#e6951e";
+    ctx.strokeStyle = "#6e4210";
+    ctx.lineWidth = 1.5;
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(dir * r * 0.56, -r * 0.58, r * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (style === "queen_bee") {
+    drawWings("rgba(255, 250, 224, 0.85)", "#8a6828");
+    drawCrown(-r * 0.62 + bob * 0.4, "#ffd447", "#7d4f08", 3);
+  } else if (style === "knight_shield" || style === "paladin_wings") {
+    if (style === "paladin_wings") drawWings("rgba(255, 246, 196, 0.9)", "#9c7018");
+    // Front shiny kite shield on the right side!
+    ctx.fillStyle = style === "paladin_wings" ? "#ffe680" : "#dbe6f2";
+    ctx.strokeStyle = "#4d5c6e";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.46, -r * 0.32);
+    ctx.lineTo(r * 0.94, -r * 0.22);
+    ctx.lineTo(r * 0.88, r * 0.36);
+    ctx.lineTo(r * 0.66, r * 0.54);
+    ctx.lineTo(r * 0.44, r * 0.34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (style === "paladin_wings") drawCrown(-r * 0.62 + bob * 0.4, "#ffd95a", "#8a5a08", 3);
+  } else if (style === "rainbow_seraph") {
+    drawWings(`hsla(${(time * 90) % 360}, 92%, 75%, 0.88)`, "#a83878");
+    drawCrown(-r * 0.66 + bob * 0.4, "#ffe66d", "#a83878", 3);
+  }
+  ctx.restore();
+};

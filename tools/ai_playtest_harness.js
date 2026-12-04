@@ -238,6 +238,7 @@ function runSingleSimulation(sandbox, cfg, runIndex) {
           const wantRare = Math.random() < rareChance;
           const weighted = pool.map(it => {
             let w = it.rarity === "epic" ? 0.22 : it.rarity === "rare" ? 0.58 : it.rarity === "uncommon" ? 1.0 : 1.55;
+            if (it.heroGear) w *= 0.42;
             if (wantRare && (it.rarity === "rare" || it.rarity === "epic")) w *= (it.rarity === "epic" ? 2.4 : 2.2);
             if (!wantRare && it.rarity === "common") w *= 1.5;
             if (core.bias?.element && it.element === core.bias.element) w *= core.bias.weightBonus;

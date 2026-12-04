@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <title>史萊姆拼圖防衛戰 — 極簡繪本版 v11.5</title>
+  <title>史萊姆拼圖防衛戰 — 戰術排陣版 v12.0</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='26' fill='%23ff7a59'/><circle cx='23' cy='28' r='5' fill='%23fff'/><circle cx='41' cy='28' r='5' fill='%23fff'/><circle cx='24' cy='28' r='2.5' fill='%23332211'/><circle cx='42' cy='28' r='2.5' fill='%23332211'/></svg>" />
-  <link rel="stylesheet" href="styles.css?v=11.5.0" />
+  <link rel="stylesheet" href="styles.css?v=12.0.0" />
 </head>
 <body class="portrait-storybook in-camp">
   <div id="app" class="storybook-shell">
@@ -22,7 +22,7 @@
         <span class="drawer-title only-in-camp">⚙️ 營地設定</span>
         <span class="pill pill-core only-in-run" id="core-indicator" title="目前主角與核心">🧢 🔥</span>
         <span class="pill pill-crystal only-in-run" id="crystal-indicator">💎 0</span>
-        <span class="drawer-ver">v11.5</span>
+        <span class="drawer-ver">v12.0</span>
       </div>
       <div class="drawer-btn-grid">
         <button id="btn-resume-battle" type="button" class="btn btn-primary only-in-run" style="grid-column:1/-1;">▶ 繼續冒險</button>
@@ -129,11 +129,11 @@
             <span id="slimes-cap-counter" class="sb-slot-chip sb-slime-cap-chip">🫧 1 / 2 隻</span>
             <button id="btn-stardust-gacha" type="button" class="sb-slot-chip sb-stardust-chip hidden" title="使用幸運星屑扭蛋（不消耗金幣）">⭐ 0 扭蛋</button>
           </div>
-          <!-- v11.5 情境工具列：僅於選中棋盤棋子時顯示，平時完全隱藏！ -->
+          <!-- v12.0 情境工具列：選中棋子時浮現，肚內物品直接列出可一鍵指定拎出！ -->
           <div id="board-context-actions" class="sb-board-mini-btns hidden">
+            <div id="belly-extract-pills" class="belly-extract-pills hidden"></div>
             <button id="btn-pump" type="button" class="sb-mini-chip pump hidden" title="果凍打氣強化（每級 +18% 傷害，失敗機率爆氣歸零）">🎈 打氣</button>
             <button id="btn-rotate" type="button" class="sb-mini-chip" title="旋轉選中史萊姆 (R)">⟳ 旋轉</button>
-            <button id="btn-spit" type="button" class="sb-mini-chip hidden" title="吐出肚內裝備">🫧 吐出</button>
             <button id="btn-sell" type="button" class="sb-mini-chip danger" title="出售選中史萊姆">💰 出售</button>
           </div>
         </div>
@@ -158,11 +158,8 @@
         </div>
       </aside>
 
-      <!-- 3B. 極簡戰鬥浮動微操列（移除笨重常駐文字框，僅留情境插旗取消＋倍速鈕！） -->
+      <!-- 3B. 極簡戰鬥倍速列（已徹底移除插旗，戰場直接拖曳排陣！） -->
       <aside id="battle-tactics-panel" class="sb-battle-tactics">
-        <button id="battle-rally-hint" type="button" class="sb-tactic-pill hidden" title="點擊取消戰場集結旗幟">
-          <span>🚩</span><strong id="tactic-rally-text">取消插旗</strong>
-        </button>
         <button id="btn-speed" type="button" class="sb-speed-cta" title="切換戰鬥倍速 (1 / 2 / 4)">⚡ 1x</button>
       </aside>
     </main>
@@ -198,7 +195,7 @@
             <span class="camp-logo">🫧</span>
             <div>
               <strong>史萊姆拼圖防衛戰</strong>
-              <small id="camp-progress-sub">冒險營地 · v11.5</small>
+              <small id="camp-progress-sub">冒險營地 · v12.0</small>
             </div>
           </div>
           <div class="camp-top-right">
@@ -556,18 +553,18 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-  <script src="js/phaser_fx.js?v=11.5.0"></script>
-  <script src="js/audio.js?v=11.5.0"></script>
-  <script src="js/data.js?v=11.5.0"></script>
-  <script src="js/physics.js?v=11.5.0"></script>
-  <script src="js/board.js?v=11.5.0"></script>
-  <script src="js/battle.js?v=11.5.0"></script>
-  <script src="js/codex.js?v=11.5.0"></script>
-  <script src="js/gravity_bag.js?v=11.5.0"></script>
-  <script src="js/chest_stage.js?v=11.5.0"></script>
-  <script src="js/gacha_anim.js?v=11.5.0"></script>
-  <script src="js/tooltip_demo.js?v=11.5.0"></script>
-  <script src="js/debug_ai.js?v=11.5.0"></script>
-  <script src="js/main.js?v=11.5.0"></script>
+  <script src="js/phaser_fx.js?v=12.0.0"></script>
+  <script src="js/audio.js?v=12.0.0"></script>
+  <script src="js/data.js?v=12.0.0"></script>
+  <script src="js/physics.js?v=12.0.0"></script>
+  <script src="js/board.js?v=12.0.0"></script>
+  <script src="js/battle.js?v=12.0.0"></script>
+  <script src="js/codex.js?v=12.0.0"></script>
+  <script src="js/gravity_bag.js?v=12.0.0"></script>
+  <script src="js/chest_stage.js?v=12.0.0"></script>
+  <script src="js/gacha_anim.js?v=12.0.0"></script>
+  <script src="js/tooltip_demo.js?v=12.0.0"></script>
+  <script src="js/debug_ai.js?v=12.0.0"></script>
+  <script src="js/main.js?v=12.0.0"></script>
 </body>
 </html>

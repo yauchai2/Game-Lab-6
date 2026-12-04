@@ -317,12 +317,12 @@ class CodexController {
       bat: "高速空中單位：會飄浮半空並定期俯衝落地；藍／黃／紫對空史萊姆享有 +25% 傷害加成！",
       hornet_sprite: "中型空中單位：盤旋射擊並施放『毒刺俯衝』紅圈，可用重力漩渦或冰凍直接擊墜！",
       wind_griffin: "大型空中精英：輪流施放『雙翼風刃』與『高空俯衝重擊』，閃開俯衝後會露出 1.6 秒落地破綻！",
-      shroom_brute: "中型近戰重擊手：蓄力畫出紅圈後施放『孢子重砸』，可點擊草地插旗拉開閃避！",
+      shroom_brute: "中型近戰重擊手：蓄力畫出紅圈施放『孢子重砸』，可拖曳硬坦頂前排或拉開後排避開！",
       knight: "中型鐵盾前排：定期舉盾進入『60% 減傷』防禦姿態，適合以範圍異常或破盾集火。",
       mage: "後排法師：召喚紅色落雷法陣並定期為友軍施加護盾，務必走位避開紅圈！",
       elite_slime_guard: "大型精英衝鋒手：蓄力鎖定直線猛撞！閃開衝撞後會撞牆進入 1.8 秒『💫 破綻暈眩（受擊 +35%）』！",
       golem: "巨型岩石守衛：自帶厚重岩殼護盾！擊破護盾瞬間觸發 1.6 秒『💫 碎甲破綻』任你集火！",
-      boss_king_slime: "第 4 波頭目：高高躍起施放『泰山壓頂』紅圈巨砸！點擊草地插旗閃出紅圈後，大王將扁成煎餅暈眩 1.6 秒！",
+      boss_king_slime: "第 4 波頭目：高高躍起施放『泰山壓頂』紅圈巨砸！落地後大王將扁成煎餅暈眩 1.6 秒！",
       boss_dragon: "第 8 / 12 波頭目：掃射熔岩吐息、召喚隕石雨，半血張開龍鱗護盾；破盾後觸發 2.2 秒『💫 破防暈眩』！",
       boss_frost_dragon: "第 12 波雙龍頭目：施放寒霜吐息與冰隕雨，半血張開寒冰龍鱗護盾，破盾可創造 2.2 秒重創窗口！",
       mimic: "會逃跑的寶藏奇遇魔物！在牠溜走前擊破即可爆出大量金幣與免費史萊姆蛋！"
@@ -400,7 +400,7 @@ class CodexController {
         kind,
         demoKind: `monster_${kind}`,
         customChips: chips,
-        desc: enemyTips[kind] || "波次登場魔物，點擊戰場草地插旗靈活走位迎戰！"
+        desc: enemyTips[kind] || "波次登場魔物，自由拖曳左側主角與史萊姆排好前排坦克與後排輸出迎戰！"
       }, true);
     });
   }
@@ -411,7 +411,37 @@ class CodexController {
     const spoilerOn = this.opts.isSpoilerMode ? this.opts.isSpoilerMode() : false;
     const pct = Math.round((discovered.size / Math.max(1, recipes.length)) * 100);
 
+    const evoTrees = GAME_DATA.EVOLUTION_TREES || {};
+    const evoHtml = Object.entries(evoTrees).map(([baseId, tiers]) => {
+      const baseDef = GAME_DATA.ITEMS[baseId];
+      if (!baseDef || !tiers[2] || !tiers[3]) return "";
+      const t2 = tiers[2], t3 = tiers[3];
+      return `
+        <div class="evo-tree-card">
+          <div class="evo-node" data-codex-item="${baseId}">
+            <div class="codex-svg-box small">${this.renderSvg(baseDef)}</div>
+            <small>T1 ${baseDef.name.replace(/\s*\(.*?\)/g, "")}</small>
+          </div>
+          <span class="evo-arrow">➔</span>
+          <div class="evo-node evo-t2" title="${t2.desc}">
+            <div class="evo-orb" style="background:${t2.color};border-color:${t2.accent}">${t2.icon}</div>
+            <strong>★ ${t2.name}</strong>
+            <small>${t2.skillTag}</small>
+          </div>
+          <span class="evo-arrow">➔</span>
+          <div class="evo-node evo-t3" title="${t3.desc}">
+            <div class="evo-orb" style="background:${t3.color};border-color:${t3.accent}">${t3.icon}</div>
+            <strong>👑 ${t3.name}</strong>
+            <small>${t3.skillTag}</small>
+          </div>
+        </div>
+      `;
+    }).join("");
+
     this.body.innerHTML = `
+      <div class="codex-sec-heading">🌳 同種三階質變進化樹（兩兩合成：外觀＋技能徹底進化！）</div>
+      <div class="codex-evo-tree-grid">${evoHtml}</div>
+      <div class="codex-sec-heading" style="margin-top:8px;">✨ 跨系隱藏融合配方</div>
       <div class="codex-recipe-header">
         <div class="codex-progress-wrap">
           <div class="codex-progress-text">

@@ -626,7 +626,10 @@ class GravityBagEngine {
         ctx.stroke();
 
         const iconMap = {
-          item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_shield: "🛡️",
+          item_sword: "🗡️", item_bow: "🏹", item_crossbow: "🎯", item_staff: "🪄", item_chakram: "🪃",
+          item_greataxe: "🪓", item_halberd: "🔱", item_tuning_hammer: "🔔", item_magnet_glove: "🧲",
+          item_shield: "🛡️", item_tower_shield: "🏰", item_gummy_mail: "🧥", item_wind_boots: "🥾",
+          item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀",
           item_wind_chime: "🎐", relic_windchime: "🎐",
           gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡",
           gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",

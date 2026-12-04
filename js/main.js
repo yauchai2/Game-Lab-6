@@ -532,7 +532,7 @@
     },
     canSwallowInBag: (dragItem, targetBody) => {
       if (!dragItem || !targetBody || battle.inBattle || getUnlockedStage() < 1) return false;
-      if (!targetBody.def?.isSlime || !dragItem.def?.swallowable) return false;
+      if (!targetBody.def?.isSlime || !dragItem.def?.swallowable || dragItem.def?.heroGear) return false;
       const maxS = board.getMaxStomach({ def: targetBody.def, volume: targetBody.def.volume || 1, tier: targetBody.tier || 1 });
       return (targetBody.swallowed?.length || 0) + (dragItem.def.volume || 1) <= maxS;
     },
@@ -574,13 +574,13 @@
   });
 
   const ENEMY_HOVER_TIPS = {
-    goblin: "輕巧快速的雜兵前鋒，成群結隊從左右兩側湧向我方陣地。",
-    bat: "高速突襲的空中魔物：會飄浮在半空並定期俯衝落地；藍／黃／紫遠程史萊姆可對空 +25% 增傷！",
-    hornet_sprite: "中型空中單位：盤旋射擊並施放『毒刺俯衝』紅圈！可用對空史萊姆或重力漩渦／冰凍擊墜！",
+    goblin: "輕巧快速的雜兵前鋒，成群結隊從右側湧向我方左側陣地。",
+    bat: "高速突襲的空中魔物：會飄浮在半空並定期俯衝落地；弓箭主角與遠程史萊姆可對空 +25% 增傷！",
+    hornet_sprite: "中型空中單位：盤旋射擊並施放『毒刺俯衝』紅圈！可用對空史萊姆、弓箭主角或重力漩渦／冰凍擊墜！",
     wind_griffin: "大型空中精英：輪流施放『雙翼風刃』與『高空俯衝重擊』！閃開俯衝後會露出 1.6 秒落地破綻！",
-    shroom_brute: "中型重擊手：蓄力畫出紅圈施放『孢子重砸』，點擊草地插旗拉開即可完美閃避！",
-    knight: "中型鐵盾前排：定期舉盾獲得『60% 減傷』姿態，可用元素異常或繞背集火！",
-    mage: "後排法師：召喚紅色落雷法陣並為隊友施加護盾，務必插旗避開落雷紅圈！",
+    shroom_brute: "中型重擊手：蓄力畫出紅圈施放『孢子重砸』，可拖曳硬坦頂前排或將脆皮拉開紅圈！",
+    knight: "中型鐵盾前排：定期舉盾獲得『60% 減傷』姿態，可用元素異常或高壓爆發擊破！",
+    mage: "後排法師：召喚紅色落雷法陣並為隊友施加護盾，可拖曳單位微調站位避開落雷！",
     elite_slime_guard: "大型精英衝鋒手：直線鎖定猛撞！閃開衝撞將令牠撞牆暈眩 1.8 秒（受擊 +35%）！",
     golem: "巨型岩石守衛：自帶厚重岩殼護盾！擊破護盾會觸發 1.6 秒『💫 碎甲破綻』任你反打！",
     boss_king_slime: "巨型頭目：躍起施放『泰山壓頂』紅圈巨砸！閃出紅圈後大王將扁成煎餅暈眩 1.6 秒！",
@@ -611,14 +611,14 @@
         color: en.def?.color,
         accent: en.def?.accent,
         customChips: chips,
-        desc: ENEMY_HOVER_TIPS[en.kind] || "戰場魔物：點擊草地插旗靈活走位閃避紅圈招式！"
+        desc: ENEMY_HOVER_TIPS[en.kind] || "戰場魔物：從右側推進，善用左側前後排拖曳排陣迎戰！"
       }, null, cx, cy);
       return;
     }
     if (hit.type === "companion" && hit.ref?.item) {
       const c = hit.ref;
       const item = c.item;
-      const extraChips = c.dead ? ["💤 倒地復活中（插旗靠近加速）"] : [`❤ 戰場 ${Math.max(0, Math.ceil(c.hp))} / ${Math.ceil(c.maxHp)}`];
+      const extraChips = c.dead ? ["💤 倒地（下波恢復）"] : [`❤ 戰場 ${Math.max(0, Math.ceil(c.hp))} / ${Math.ceil(c.maxHp)}`, (c.homeRatioX ?? 0.5) >= 0.5 ? "🛡️ 前排站位" : "🏹 後排站位"];
       showTooltip({ ...item.def, customChips: extraChips }, item, cx, cy);
       return;
     }
@@ -646,7 +646,7 @@
         demoKind: "mode_defense",
         name: "🌳 史萊姆聖樹基地",
         customChips: [`❤ ${Math.max(0, Math.ceil(battle.base.hp))} / ${battle.base.maxHp}`],
-        desc: "聖樹防衛模式核心據點！若被魔物攻破歸零將直接戰敗，可點擊聖樹旁插旗召回全隊協防。"
+        desc: "聖樹防衛模式核心據點！位於左側後方，將前排坦克與盾衛拖到聖樹前方築起防線！"
       }, null, cx, cy);
     }
   }
@@ -813,8 +813,8 @@
     refreshUI();
     if (typeof scheduleAllResizes === "function") scheduleAllResizes();
     const introMsg = stage === 0
-      ? `${mode.icon} 第 1 波開始！把裝備或史萊姆放進 6 格小棋盤，開戰後點草地可插旗走位！`
-      : `${mode.icon} ${mode.name}開始！棋盤會隨波次自動長大，點擊草地即可插旗引導走位！`;
+      ? `${mode.icon} 第 1 波開始！把裝備或史萊姆放進棋盤，並可拖曳左側主角與史萊姆排前後排！`
+      : `${mode.icon} ${mode.name}開始！直接拖曳左側主角與史萊姆分配前排坦克／後排遠程！`;
     showWaveBanner(introMsg, "normal");
   }
 
@@ -861,8 +861,9 @@
       }
       const wantRare = Math.random() < rareChance;
       const weighted = pool.map(it => {
-        // v10.0 Smaller = Rarer natural weight hierarchy (4-tile common > 3-tile uncommon > 2-tile rare > 1-tile epic!)
+        // v10.0 Smaller = Rarer natural weight hierarchy + v12.0 Hero Gear balanced category weight (prevents diluting Slimes!)
         let w = it.rarity === "epic" ? 0.22 : it.rarity === "rare" ? 0.58 : it.rarity === "uncommon" ? 1.0 : 1.55;
+        if (it.heroGear) w *= 0.42;
         if (wantRare && (it.rarity === "rare" || it.rarity === "epic")) w *= (it.rarity === "epic" ? 2.4 : 2.2);
         if (!wantRare && it.rarity === "common") w *= 1.5;
         if (getUnlockedStage() >= 2 && core.bias?.element && it.element === core.bias.element) w *= core.bias.weightBonus;
@@ -1081,6 +1082,10 @@
       const bIcons = { steam: "💨", superconduct: "⚡", caramel: "🍯", prism: "🌈" };
       (c.bleedKinds || []).forEach(k => { if (bIcons[k]) chips.push(bIcons[k]); });
     }
+    if (def.heroGear) chips.push(def.gearSlot === "weapon" ? "⚔️ 主角專屬武器" : "🛡️ 主角專屬防具");
+    if (instance?.computed?.evoStage) {
+      chips.push(`✨ ${instance.computed.evoStage.skillTag}`);
+    }
     if (instance?.pumpLevel > 0) {
       const pct = Math.round(instance.pumpLevel * (GAME_DATA.PUMP_CONFIG?.dmgPerLevel || 0.18) * 100);
       chips.push(`🎈 打氣 +${instance.pumpLevel} (+${pct}%)`);
@@ -1090,7 +1095,7 @@
     const chipHtml = chips.length ? `<div class="tt-chips">${chips.map(x => `<span>${x}</span>`).join("")}</div>` : "";
     const tierPrefix = tier >= 3 ? "👑 " : tier === 2 ? "★ " : "";
     const displayTitle = instance?.evolvedName ? `${tierPrefix}${instance.evolvedName}` : `${tierPrefix}${instance?.isShiny ? "✨ " : ""}${def.name || ""}${instance?.isHybrid ? " ✨" : ""}`;
-    const descText = def.desc || def.battleRule || def.bonusDesc || "";
+    const descText = instance?.computed?.evoStage?.desc || def.desc || def.battleRule || def.bonusDesc || "";
 
     const ms = def.id && GAME_DATA.CARD_MILESTONES ? GAME_DATA.CARD_MILESTONES[def.id] : null;
     let msHtml = "";
@@ -1273,6 +1278,33 @@
     const canSpit = getUnlockedStage() >= 1 && Boolean(item.swallowed && item.swallowed.length > 0);
     const canPump = Boolean(item.def?.isSlime && item.def.category === "active" && GAME_DATA.PUMP_CONFIG);
     if (ctxBar) ctxBar.classList.remove("hidden");
+    // v12.0 Swallowing 2.0: Direct 1-tap clickable pills for EACH swallowed item inside the slime's belly!
+    const bellyWrap = document.getElementById("belly-extract-pills");
+    if (bellyWrap) {
+      bellyWrap.innerHTML = "";
+      if (canSpit) {
+        bellyWrap.classList.remove("hidden");
+        const isNarrowTouch = window.innerWidth <= 768;
+        item.swallowed.forEach((swId, swIdx) => {
+          const swDef = GAME_DATA.ITEMS[swId];
+          if (!swDef) return;
+          const bBtn = document.createElement("button");
+          bBtn.type = "button";
+          bBtn.className = "sb-mini-chip belly-extract-btn";
+          bBtn.title = `點擊立刻取出「${swDef.name}」（直接拿起拖曳或退回行囊）`;
+          bBtn.textContent = `🫧 ${swDef.name.replace(/輔助|寶石/g, "")} ↗`;
+          bBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            if (battle.inBattle) return;
+            board.extractSwallowedItem(item.uid, swIdx, !isNarrowTouch);
+            refreshUI();
+          });
+          bellyWrap.appendChild(bBtn);
+        });
+      } else {
+        bellyWrap.classList.add("hidden");
+      }
+    }
     if (btnPump) {
       btnPump.classList.toggle("hidden", !canPump);
       if (canPump) {
@@ -1473,7 +1505,7 @@
     const distinctColors = board.getDistinctColorFamilies ? board.getDistinctColorFamilies().size : 0;
     const hasRoyal = board.hasTier3RoyalSlime ? board.hasTier3RoyalSlime() : false;
     const waveQualifies = (diff.id !== "normal" && clearedWaveDef.wave >= 7) || clearedWaveDef.wave >= 8;
-    const combatQualifies = (battle.deathsThisWave || 0) === 0 && (battle.perfectDodgesThisRun || 0) >= 3;
+    const combatQualifies = (battle.deathsThisWave || 0) === 0;
     if (!state.rainbowDroppedThisRun && distinctColors >= 5 && hasRoyal && waveQualifies && combatQualifies) {
       const rainbowDef = GAME_DATA.ITEMS.slime_rainbow_1;
       if (rainbowDef) {
@@ -2859,7 +2891,7 @@
       demoKind: primaryEnemy ? `monster_${primaryEnemy.kind}` : `mode_${getActiveMode().id}`,
       name: `${waveDef.title}`,
       customChips: [`通關 +${waveDef.reward}💰`, waveDef.type === "boss" ? "👑 頭目戰" : waveDef.type === "trial" ? "⚖️ 審判波" : "⚔️ 冒險波"],
-      desc: `本波登場魔物：${roster}。點擊草地可隨時插旗拉走位、躲紅圈反打！`
+      desc: `本波登場魔物：${roster}。所有魔物將從右側推進，請於左側排好前排坦克與後排輸出！`
     };
   });
   bindHoverDemo(document.getElementById("slots-counter"), () => {
@@ -2929,7 +2961,7 @@
     demoKind: "hud_speed",
     name: `⚡ 戰鬥倍速切換（目前 ${battle.speedMult}x）`,
     customChips: ["支援 1x / 2x / 4x", "隨時可切回 1x 精細走位"],
-    desc: "快速切換戰鬥流逝速度！面對頭目紅圈大招時，建議切回 1x 精準點擊草地插旗觸發「✨ 完美閃避」。"
+    desc: "快速切換戰鬥流逝速度（1x / 2x / 4x），隨時拖曳左側單位微調前排與後排站位！"
   }));
   bindHoverDemo(document.getElementById("btn-start-wave"), () => {
     const waveDef = GAME_DATA.WAVES[state.waveIndex] || GAME_DATA.WAVES[0];
@@ -2942,7 +2974,7 @@
       name: battle.inBattle ? "⚔️ 戰鬥進行中" : `⚔️ 出戰：${waveDef.title}`,
       customChips: [`通關獎勵 +${waveDef.reward}💰`, waveDef.milestone ? "🎁 過波開補給玩具!" : "🌱 W2/4/6 棋盤 +1 格"],
       desc: battle.inBattle
-        ? "點擊上方草地插旗即可引導英雄與史萊姆衝刺閃避紅圈！"
+        ? "可直接拖曳左側主角與史萊姆調整前排坦克／後排遠程站位！"
         : "確認棋盤擺陣後點擊開戰！過波將領取金幣並於指定波次成長棋盤或限量進貨擴張背包。"
     };
   });
@@ -3584,12 +3616,6 @@
 
     if (battle.inBattle) {
       elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}`;
-      const elRallyCard = document.getElementById("battle-rally-hint");
-      const hasFlag = !!battle.rallyFlag;
-      if (elRallyCard) {
-        elRallyCard.classList.toggle("hidden", !hasFlag);
-        elRallyCard.classList.toggle("active", hasFlag);
-      }
       if (battle.hero.shield > 0) { elHeroShield.textContent = `🛡 ${Math.ceil(battle.hero.shield)}`; elHeroShield.classList.remove("hidden"); }
       else elHeroShield.classList.add("hidden");
 

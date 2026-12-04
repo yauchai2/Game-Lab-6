@@ -31,13 +31,17 @@ class BattleEngine {
     this.bossIntro = null;
 
     this.hero = {
-      x: 320, y: 260, vx: 0, vy: 0, facing: 1, moveSpeed: 118,
+      x: 220, y: 260, homeRatioX: 0.34, homeRatioY: 0.56, vx: 0, vy: 0, facing: 1, moveSpeed: 118,
       hp: 100, maxHp: 100, shield: 0, baseAtk: 10, atkTimer: 0,
-      hitFlash: 0, slashAnim: 0, wanderX: 320, wanderY: 260, wanderTimer: 0, dustTimer: 0,
+      hitFlash: 0, slashAnim: 0, wanderX: 220, wanderY: 260, wanderTimer: 0, dustTimer: 0,
       targetEnemy: null, awakening: 0, overdriveTimer: 0, classAbilityTimer: 3.2, whistleBuffTimer: 0,
-      grievousTimer: 0
+      grievousTimer: 0, regenShieldTimer: 4.0, magnetPullTimer: 3.6
     };
 
+    // v12.0 Slotbound Battlefield Drag-and-Drop Formation (Rally Flag completely removed!)
+    this.draggingUnit = null;
+    this.savedFormations = new Map();
+    this.reviveUsedThisWave = false;
     this.rallyFlag = null;
     this.rallySprintTimer = 0;
     this.dodgeFrenzyTimer = 0;
@@ -86,35 +90,98 @@ class BattleEngine {
     this.resize();
   }
 
+  getFormationBounds() {
+    const b = this.getArenaBounds();
+    return {
+      minX: b.minX + 8,
+      maxX: Math.max(b.minX + 60, Math.round(this.width * 0.54)),
+      minY: b.minY + 10,
+      maxY: b.maxY - 10
+    };
+  }
+
+  getLeashX() {
+    return Math.round(this.width * 0.64);
+  }
+
+  getAnchorFromRatio(rx, ry) {
+    const b = this.getArenaBounds();
+    const fb = this.getFormationBounds();
+    const x = fb.minX + Math.max(0, Math.min(1, rx)) * (fb.maxX - fb.minX);
+    const y = b.minY + 10 + Math.max(0, Math.min(1, ry)) * Math.max(20, b.maxY - b.minY - 20);
+    return { x, y };
+  }
+
+  ratioFromPoint(x, y) {
+    const b = this.getArenaBounds();
+    const fb = this.getFormationBounds();
+    const rx = Math.max(0, Math.min(1, (x - fb.minX) / Math.max(1, fb.maxX - fb.minX)));
+    const ry = Math.max(0, Math.min(1, (y - (b.minY + 10)) / Math.max(1, b.maxY - b.minY - 20)));
+    return { rx, ry };
+  }
+
   bindCanvasInteraction() {
-    this.canvas.style.cursor = "pointer";
+    this.canvas.style.cursor = "grab";
+
+    const getCanvasPos = (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      return { mx: e.clientX - rect.left, my: e.clientY - rect.top };
+    };
+
+    // v12.0 Slotbound Direct Drag-and-Drop Formation Positioning (Zero Rally Flag!)
     this.canvas.addEventListener("pointerdown", (e) => {
       if (this.paused) return;
-      const rect = this.canvas.getBoundingClientRect();
-      const b = this.getArenaBounds();
-      const fx = Math.max(b.minX, Math.min(b.maxX, e.clientX - rect.left));
-      const fy = Math.max(b.minY, Math.min(b.maxY, e.clientY - rect.top));
+      const { mx, my } = getCanvasPos(e);
 
-      // Tap existing flag to pull it up and resume free AI movement
-      if (this.rallyFlag && Math.hypot(fx - this.rallyFlag.x, fy - this.rallyFlag.y) <= 24) {
-        this.rallyFlag = null;
-        SFX.playRotate();
+      // 1. Check Companion Slimes first (so overlapping slimes are easy to grab)
+      let picked = null;
+      let bestD = 26;
+      for (const c of this.companions) {
+        if (!c || c.dead) continue;
+        const d = Math.hypot(mx - c.x, my - c.y);
+        if (d < bestD) { bestD = d; picked = { kind: "companion", ref: c }; }
+      }
+      // 2. Check Hero
+      if (!picked && this.hero && Math.hypot(mx - this.hero.x, my - this.hero.y) <= 30) {
+        picked = { kind: "hero", ref: this.hero };
+      }
+
+      if (picked) {
+        this.draggingUnit = {
+          kind: picked.kind,
+          ref: picked.ref,
+          offsetX: picked.ref.x - mx,
+          offsetY: picked.ref.y - my
+        };
+        this.canvas.style.cursor = "grabbing";
+        this.hoveredEntity = null;
+        if (this.callbacks.onHoverEntity) this.callbacks.onHoverEntity(null);
+        SFX.playPickup();
+        if (this.canvas.setPointerCapture && e.pointerId != null) {
+          try { this.canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      }
+    });
+
+    this.canvas.addEventListener("pointermove", (e) => {
+      const { mx, my } = getCanvasPos(e);
+
+      // Active Dragging of Hero or Slime into Frontline / Midline / Backline!
+      if (this.draggingUnit) {
+        const fb = this.getFormationBounds();
+        const nx = Math.max(fb.minX, Math.min(fb.maxX, mx + this.draggingUnit.offsetX));
+        const ny = Math.max(fb.minY, Math.min(fb.maxY, my + this.draggingUnit.offsetY));
+        const u = this.draggingUnit.ref;
+        u.x = nx; u.y = ny; u.vx = 0; u.vy = 0;
+        const { rx, ry } = this.ratioFromPoint(nx, ny);
+        u.homeRatioX = rx; u.homeRatioY = ry;
+        if (this.draggingUnit.kind === "companion") {
+          this.savedFormations.set(u.uid, { rx, ry });
+        }
         return;
       }
 
-      // Plant or reposition Rally Flag anywhere on the meadow to guide hero & slimes (+25% tactical sprint!)
-      this.rallyFlag = { x: fx, y: fy, life: 7.0, maxLife: 7.0, pop: 1.0 };
-      this.rallySprintTimer = 1.85;
-      SFX.playDrop(true, false);
-      this.effects.push({ type: "ring", x: fx, y: fy, radius: 44, color: "#ffd966", life: 0.36, maxLife: 0.36 });
-    });
-
-    // v8.8 Live Battlefield Unit Hover Inspection (Enemies / Bosses / Slimes / Hero / Sanctuary Tree)
-    this.canvas.addEventListener("pointermove", (e) => {
       if (e.pointerType === "touch") return;
-      const rect = this.canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
 
       let hit = null;
       let bestDist = Infinity;
@@ -135,7 +202,7 @@ class BattleEngine {
         for (const c of this.companions) {
           if (!c) continue;
           const d = Math.hypot(mx - c.x, my - c.y);
-          if (d <= 21 && d < bestDist) {
+          if (d <= 22 && d < bestDist) {
             bestDist = d;
             hit = { type: "companion", ref: c };
           }
@@ -144,7 +211,7 @@ class BattleEngine {
 
       // 3. Hero
       if (!hit && this.hero) {
-        if (Math.hypot(mx - this.hero.x, my - this.hero.y) <= 26) {
+        if (Math.hypot(mx - this.hero.x, my - this.hero.y) <= 28) {
           hit = { type: "hero", ref: this.hero };
         }
       }
@@ -157,12 +224,25 @@ class BattleEngine {
       }
 
       this.hoveredEntity = hit;
+      this.canvas.style.cursor = (hit && (hit.type === "hero" || hit.type === "companion")) ? "grab" : "default";
       if (this.callbacks.onHoverEntity) {
         this.callbacks.onHoverEntity(hit, e.clientX, e.clientY);
       }
     });
 
+    const endUnitDrag = () => {
+      if (!this.draggingUnit) return;
+      const u = this.draggingUnit.ref;
+      this.effects.push({ type: "ring", x: u.x, y: u.y, radius: 34, color: "#ffe066", life: 0.3, maxLife: 0.3 });
+      SFX.playDrop(false, false);
+      this.draggingUnit = null;
+      this.canvas.style.cursor = "default";
+    };
+    this.canvas.addEventListener("pointerup", endUnitDrag);
+    this.canvas.addEventListener("pointercancel", endUnitDrag);
+
     this.canvas.addEventListener("pointerleave", () => {
+      if (this.draggingUnit) endUnitDrag();
       if (this.hoveredEntity) {
         this.hoveredEntity = null;
         if (this.callbacks.onHoverEntity) this.callbacks.onHoverEntity(null);
@@ -188,10 +268,16 @@ class BattleEngine {
     this.canvas.height = Math.floor(this.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const b = this.getArenaBounds();
-    this.hero.x = Math.max(b.minX, Math.min(b.maxX, this.hero.x || this.width * 0.48));
-    this.hero.y = Math.max(b.minY, Math.min(b.maxY, this.hero.y || this.height * 0.72));
-    this.base.x = this.width * 0.50;
+    const anchor = this.getAnchorFromRatio(this.hero.homeRatioX ?? 0.56, this.hero.homeRatioY ?? 0.56);
+    if (!this.inBattle) {
+      this.hero.x = anchor.x;
+      this.hero.y = anchor.y;
+    } else {
+      const b = this.getArenaBounds();
+      this.hero.x = Math.max(b.minX, Math.min(this.getLeashX(), this.hero.x || anchor.x));
+      this.hero.y = Math.max(b.minY, Math.min(b.maxY, this.hero.y || anchor.y));
+    }
+    this.base.x = this.width * 0.14;
     this.base.y = this.height * 0.70;
     this.syncCompanionsFromBoard();
     if (window.PhaserFX) window.PhaserFX.syncSize(this.width, this.height);
@@ -220,18 +306,29 @@ class BattleEngine {
       if (existing) {
         existing.item = item; existing.role = role; existing.maxHp = maxHp;
         existing.moveSpeed = moveSpeed; existing.prefDist = prefDist;
-        if (!this.inBattle) { existing.hp = maxHp; existing.dead = false; existing.pinballDash = null; existing.lungeTimer = 0; }
+        const saved = this.savedFormations.get(item.uid);
+        if (saved) { existing.homeRatioX = saved.rx; existing.homeRatioY = saved.ry; }
+        if (!this.inBattle) {
+          existing.hp = maxHp; existing.dead = false; existing.pinballDash = null; existing.lungeTimer = 0;
+          const pt = this.getAnchorFromRatio(existing.homeRatioX ?? 0.72, existing.homeRatioY ?? 0.5);
+          existing.x = pt.x; existing.y = pt.y;
+        }
         return existing;
       }
-      const angle = (idx / Math.max(1, actives.length)) * Math.PI * 2;
-      const sx = Math.max(b.minX, Math.min(b.maxX, this.hero.x + Math.cos(angle) * 58));
-      const sy = Math.max(b.minY, Math.min(b.maxY, this.hero.y + Math.sin(angle) * 52));
+      // Smart initial Slotbound formation placement: Melee/Tanks start Frontline (rx ~0.78), Ranged start Backline (rx ~0.26)!
+      const saved = this.savedFormations.get(item.uid);
+      const defRx = role === "ranged" ? 0.24 : (role === "melee_support" ? 0.48 : 0.78);
+      const defRy = Math.max(0.14, Math.min(0.86, 0.22 + ((idx % 4) * 0.20) + (idx >= 4 ? 0.10 : 0)));
+      const rx = saved ? saved.rx : defRx;
+      const ry = saved ? saved.ry : defRy;
+      this.savedFormations.set(item.uid, { rx, ry });
+      const pt = this.getAnchorFromRatio(rx, ry);
       return {
-        uid: item.uid, item, role, x: sx, y: sy, vx: 0, vy: 0, facing: 1,
+        uid: item.uid, item, role, x: pt.x, y: pt.y, homeRatioX: rx, homeRatioY: ry, vx: 0, vy: 0, facing: 1,
         hp: maxHp, maxHp, dead: false, hitFlash: 0,
         moveSpeed, prefDist,
         strafeDir: idx % 2 === 0 ? 1 : -1,
-        wanderX: sx, wanderY: sy, wanderTimer: Math.random() * 1.4,
+        wanderX: pt.x, wanderY: pt.y, wanderTimer: Math.random() * 1.4,
         tackleTimer: 0.4, bouncePhase: Math.random() * Math.PI * 2, castPop: 0, targetEnemy: null,
         lungeTimer: 0, lungeVx: 0, lungeVy: 0, closingIn: false, pinballDash: null
       };
@@ -271,10 +368,14 @@ class BattleEngine {
     this.difficulty = difficulty || { id: "hard", hpMult: 1.35, dmgMult: 1.25, spdMult: 1.1 };
     this.agilityMult = agilityMult;
     this.hero.maxHp = maxHp; this.hero.hp = maxHp; this.hero.shield = 0;
-    this.hero.x = this.width * 0.48; this.hero.y = this.height * 0.72;
+    this.hero.homeRatioX = 0.42; this.hero.homeRatioY = 0.54;
+    const hAnchor = this.getAnchorFromRatio(this.hero.homeRatioX, this.hero.homeRatioY);
+    this.hero.x = hAnchor.x; this.hero.y = hAnchor.y;
     this.hero.vx = 0; this.hero.vy = 0; this.hero.facing = 1;
     this.hero.awakening = 0; this.hero.overdriveTimer = 0; this.hero.whistleBuffTimer = 0;
-    this.base = { active: this.gameMode === "defense", x: this.width * 0.50, y: this.height * 0.70, hp: 220, maxHp: 220, hitFlash: 0 };
+    this.savedFormations.clear();
+    this.draggingUnit = null;
+    this.base = { active: this.gameMode === "defense", x: this.width * 0.14, y: this.height * 0.70, hp: 220, maxHp: 220, hitFlash: 0 };
     this.waveTimeLimit = 0; this.waveTimeLeft = 0;
     this.activeEventMod = null;
     this.killsThisRun = 0;
@@ -347,7 +448,7 @@ class BattleEngine {
     const healPct = restHeal + (this.activeEventMod?.healHeroPct || 0);
     this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + Math.round(this.hero.maxHp * healPct));
     this.hero.shield = (stats.heroShieldStart || 0) + startShieldBonus + (this.activeEventMod?.heroShieldBonus || 0);
-    this.hero.baseAtk = 6 + (stats.heroAtkBonus || 0);
+    this.hero.baseAtk = 8 + (stats.heroAtkBonus || 0);
     this.hero.atkTimer = 0.35;
     this.hero.classAbilityTimer = 2.6;
     this.bumpers = [];
@@ -392,7 +493,12 @@ class BattleEngine {
       c.hitFlash = 0;
     }
 
-    // v8.7 Extended 4-Squad Tactical Wave Pacing (45-65s rich continuous back-and-forth battles, zero dead-air!)
+    this.reviveUsedThisWave = false;
+    this.hero.regenShieldTimer = 4.0;
+    this.hero.magnetPullTimer = 3.6;
+    const hAnchor = this.getAnchorFromRatio(this.hero.homeRatioX ?? 0.54, this.hero.homeRatioY ?? 0.56);
+    this.hero.x = hAnchor.x; this.hero.y = hAnchor.y; this.hero.facing = 1;
+    // v12.0 Left-vs-Right Arena: ALL enemies strictly enter from the RIGHT side (zero left backstabs, zero spawn-camping!)
     this.spawnQueue = [];
     const spawnRate = this.difficulty?.spawnRateMult || 1.0;
     const isBossWave = waveDef.type === "boss";
@@ -402,14 +508,11 @@ class BattleEngine {
         ? [1.2, 16.5, 32.0, 46.0]
         : [1.0, 14.5, 28.0, 42.0];
     let idx = 0;
-    let bossSpawnedCount = 0;
     for (const group of waveDef.enemies) {
       const def = GAME_DATA.ENEMIES[group.kind];
       if (def && def.isBoss) {
         for (let i = 0; i < group.count; i++) {
-          const bossSide = bossSpawnedCount % 2 === 1 ? "left" : "right";
-          bossSpawnedCount++;
-          const pt = this.pickEdgeSpawn(group.kind, idx++, bossSide);
+          const pt = this.pickEdgeSpawn(group.kind, idx++, "right");
           const enterAt = i === 0 ? 3.8 : 24.0;
           this.spawnQueue.push({ time: enterAt + i * 3.0, kind: group.kind, ...pt });
         }
@@ -428,19 +531,14 @@ class BattleEngine {
         const withinIdx = Math.floor(i / (isLargeElite ? Math.max(1, numSquads - 1) : numSquads));
         const baseT = squadTimes[squadIdx] / Math.pow(spawnRate, 0.35);
         const t = Math.max(0.8, baseT + withinIdx * (isMedium ? 1.1 : 0.65) + Math.random() * 0.4);
-        // v10.0 Bidirectional Left + Right Spawns (W1 Squad 0 spawns right for clean onboarding; all other squads flank both sides!)
-        let side = "right";
-        if (waveDef.wave >= 2 || squadIdx >= 1) {
-          side = ((idx + squadIdx) % 2 === 1) ? "left" : "right";
-        }
-        const pt = this.pickEdgeSpawn(group.kind, idx++, side);
+        const pt = this.pickEdgeSpawn(group.kind, idx++, "right");
         this.spawnQueue.push({ time: t, kind: group.kind, ...pt });
       }
     }
     this.spawnQueue.sort((a, b) => a.time - b.time);
-    // 45% chance on W3-W7 to spawn a Golden Mimic Chest mid-wave!
+    // 45% chance on W3-W7 to spawn a Golden Mimic Chest mid-wave from the right!
     if (waveDef.wave >= 3 && waveDef.wave <= 7 && Math.random() < 0.45) {
-      const mpt = this.pickEdgeSpawn("mimic", 99, Math.random() < 0.5 ? "left" : "right");
+      const mpt = this.pickEdgeSpawn("mimic", 99, "right");
       this.spawnQueue.push({ time: 11 + Math.random() * 10, kind: "mimic", ...mpt });
       this.spawnQueue.sort((a, b) => a.time - b.time);
     }
@@ -487,7 +585,8 @@ class BattleEngine {
 
     this.enemies.push({
       kind: entry.kind, def, affix, x: entry.x, y: entry.y, vx: 0, vy: 0,
-      facing: entry.x > this.width * 0.5 ? -1 : 1,
+      facing: -1,
+      spawnGraceTimer: 0.48,
       hp: maxHp, maxHp, shield: startShield, hadBreakableShield: startShield > 0,
       enraged: false, slowTimer: 0, slowFactor: 0, vulnTimer: 0,
       igniteTimer: 0, igniteDps: 0, freezeGauge: 0, freezeTimer: 0, freezeImmunity: 0,
@@ -984,6 +1083,56 @@ class BattleEngine {
         if (Math.hypot(e.x - target.x, e.y - target.y) <= 76) {
           this.damageEnemy(e, Math.round(dmgVal * 0.35), false, "#ffe066", true);
         }
+      }
+    }
+
+    // v12.0 Evolution Tree T2/T3 Signature Skills (Meteors, Blizzard, Ice Shatter, Stun, World-Tree Revive!)
+    if (c.evoMeteorCount > 0) {
+      for (let m = 0; m < c.evoMeteorCount; m++) {
+        const tx = target.x + (m === 0 ? 0 : (Math.random() - 0.5) * 110);
+        const ty = target.y + (m === 0 ? 0 : (Math.random() - 0.5) * 75);
+        this.meteors.push({
+          sourceUid: item.uid, sourceItem: item,
+          x: tx, y: ty, radius: Math.max(58, (c.aoe || 54)),
+          dmg: Math.round(dmgVal * 0.72), crit: c.crit, kb: Math.round(240 * kbMult),
+          color: item.evoColor || item.def.color, accent: item.evoAccent || "#ffe066",
+          life: 0.42 + m * 0.14, maxLife: 0.42 + m * 0.14
+        });
+      }
+    }
+    if (c.evoBlizzard) {
+      this.effects.push({ type: "ring", x: target.x, y: target.y, radius: 165, color: "#9ee8ff", life: 0.48, maxLife: 0.48 });
+      for (const e of [...this.enemies]) {
+        if (Math.hypot(e.x - target.x, e.y - target.y) <= 175) {
+          e.slowTimer = Math.max(e.slowTimer, 3.0); e.slowFactor = Math.max(e.slowFactor, 0.55);
+          if (e.def?.isFlying) this.groundEnemy(e, 5.0);
+          this.damageEnemy(e, Math.round(dmgVal * 0.42), false, "#dff6ff", true);
+        }
+      }
+    } else if (c.evoShatterIce) {
+      for (let si = 0; si < 4; si++) {
+        const ang = (Math.PI * 2 * si) / 4 + 0.4;
+        this.projectiles.push({
+          sourceUid: item.uid, sourceItem: item,
+          x: target.x, y: target.y, vx: Math.cos(ang) * 260, vy: Math.sin(ang) * 260,
+          dmg: Math.round(dmgVal * 0.36), crit: c.crit, aoe: 0, slow: 0.35,
+          pierceLeft: 1, bouncesLeft: 0, homing: false, color: "#7ce8ff", accent: "#ffffff", radius: 6, life: 0.7, hitSet: new Set([target])
+        });
+      }
+    }
+    if (c.evoStunDur > 0 && !target.def?.isBoss) {
+      target.stunTimer = Math.max(target.stunTimer || 0, c.evoStunDur);
+    }
+    if (c.evoReviveOnce && !this.reviveUsedThisWave) {
+      const fallen = this.companions.find(ally => ally.dead);
+      if (fallen) {
+        this.reviveUsedThisWave = true;
+        fallen.dead = false;
+        fallen.hp = Math.round(fallen.maxHp * 0.70);
+        fallen.item.isFallen = false;
+        this.effects.push({ type: "ring", x: fallen.x, y: fallen.y, radius: 52, color: "#95f078", life: 0.45, maxLife: 0.45 });
+        this.floatingNums.push({ x: fallen.x, y: fallen.y - 28, text: "🌳 聖樹復活!", color: "#a8ff8a", scale: 1.2, life: 1.2 });
+        SFX.playSynthesize();
       }
     }
 
@@ -1529,120 +1678,235 @@ class BattleEngine {
     }
   }
 
+  // v12.0 Slotbound Formation Hero AI + 13-Item Hero Arsenal + Strict Anti-Spawn-Camp Leash!
+  getActiveHeroWeapon(loadout) {
+    if (!loadout) return null;
+    const isFrontlineTank = (this.hero.homeRatioX ?? 0.42) >= 0.68;
+    if (!isFrontlineTank && loadout.rangedWeapon) return loadout.rangedWeapon;
+    if (loadout.midWeapon && !loadout.meleeWeapon) return loadout.midWeapon;
+    if (!loadout.meleeWeapon && loadout.rangedWeapon) return loadout.rangedWeapon;
+    return loadout.meleeWeapon || loadout.midWeapon || loadout.rangedWeapon || null;
+  }
+
   updateHeroAI(dt) {
     const h = this.hero, b = this.getArenaBounds();
-    const sprintMult = this.rallySprintTimer > 0 ? 1.28 : 1.0;
-    const maxSpd = h.moveSpeed * this.agilityMult * (h.overdriveTimer > 0 ? 1.22 : 1.0) * sprintMult;
+    const leashX = this.getLeashX();
+    const stats = this.board.boardStats || {};
+    const loadout = stats.heroLoadout || {};
+    const activeWeapon = this.getActiveHeroWeapon(loadout);
+    const isRanged = activeWeapon?.weaponStyle === "ranged";
+    const isMid = activeWeapon?.weaponStyle === "mid";
+    const home = this.getAnchorFromRatio(h.homeRatioX ?? 0.42, h.homeRatioY ?? 0.54);
+
+    // Pause AI motion while player is dragging the hero directly
+    if (this.draggingUnit && this.draggingUnit.kind === "hero") {
+      h.vx = 0; h.vy = 0; h.facing = 1;
+      return;
+    }
+
+    // Gummy Mail periodic shield regen & Magnet Glove automatic loot pull!
+    if (this.inBattle) {
+      if ((loadout.regenShield || 0) > 0) {
+        h.regenShieldTimer = (h.regenShieldTimer ?? 4.0) - dt;
+        if (h.regenShieldTimer <= 0) {
+          h.regenShieldTimer = 4.0;
+          h.shield += loadout.regenShield;
+          this.effects.push({ type: "ring", x: h.x, y: h.y, radius: 34, color: "#8ee4ff", life: 0.3, maxLife: 0.3 });
+        }
+      }
+      if (loadout.magnet) {
+        for (const drop of this.fieldDrops) {
+          const ddx = h.x - drop.x, ddy = h.y - drop.y, dd = Math.hypot(ddx, ddy) || 1;
+          drop.x += (ddx / dd) * 210 * dt;
+          drop.y += (ddy / dd) * 210 * dt;
+        }
+        h.magnetPullTimer = (h.magnetPullTimer ?? 3.6) - dt;
+        if (h.magnetPullTimer <= 0 && this.enemies.length > 0) {
+          h.magnetPullTimer = 3.8;
+          for (const e of this.enemies) {
+            if (!e.def?.isBoss && e.x > leashX + 20 && e.x < this.width * 0.90) {
+              e.x -= 28;
+            }
+          }
+        }
+      }
+    }
+
+    const maxSpd = h.moveSpeed * this.agilityMult * (h.overdriveTimer > 0 ? 1.22 : 1.0);
     let steerX = 0, steerY = 0;
 
-    if (this.rallyFlag) {
-      const dx = this.rallyFlag.x - h.x, dy = this.rallyFlag.y - h.y, d = Math.hypot(dx, dy) || 1;
-      if (d > 10) { steerX = (dx / d) * maxSpd * 1.15; steerY = (dy / d) * maxSpd * 1.15; }
-      if (this.inBattle && this.enemies.length > 0) {
-        const nearest = this.findNearestEnemy(h.x, h.y);
-        h.targetEnemy = nearest;
-        h.atkTimer -= dt;
-        if (h.atkTimer <= 0 && nearest && Math.hypot(nearest.x - h.x, nearest.y - h.y) <= nearest.def.radius + 54) {
-          h.atkTimer = 0.88; h.slashAnim = 1.0; h.facing = nearest.x >= h.x ? 1 : -1;
-          this.damageEnemy(nearest, h.baseAtk, false, "#fff2c6");
+    // Filter to enemies that have actually stepped into the active arena (never chase off-screen right!)
+    const engageable = this.enemies.filter(e => e.x <= this.width * 0.86);
+    const nearest = engageable.length > 0
+      ? engageable.reduce((best, e) => (!best || Math.hypot(e.x - h.x, e.y - h.y) < Math.hypot(best.x - h.x, best.y - h.y)) ? e : best, null)
+      : null;
+    h.targetEnemy = nearest;
+
+    if (!this.inBattle || !nearest) {
+      // Hold formation cleanly right on the player's dragged anchor!
+      const dx = home.x - h.x, dy = home.y - h.y, d = Math.hypot(dx, dy) || 1;
+      if (d > 5) {
+        const pull = Math.min(maxSpd * 0.95, d * 4.2);
+        steerX = (dx / d) * pull; steerY = (dy / d) * pull;
+      }
+      h.facing = 1;
+    } else if (isRanged) {
+      // Backline / Ranged Hero: firmly holds formation spot, sidesteps incoming shots & snipes foes!
+      const dx = home.x - h.x, dy = home.y - h.y, d = Math.hypot(dx, dy) || 1;
+      if (d > 8) {
+        const pull = Math.min(maxSpd * 0.9, d * 3.8);
+        steerX = (dx / d) * pull; steerY = (dy / d) * pull;
+      }
+      // Subtle vertical projectile sidestep within lane
+      for (const p of this.enemyProjectiles) {
+        const pdx = h.x - p.x, pdy = h.y - p.y, pd = Math.hypot(pdx, pdy) || 1;
+        if (pd < 84) { steerY += (pdy >= 0 ? 1 : -1) * maxSpd * 0.65; }
+      }
+      h.facing = nearest.x >= h.x ? 1 : -1;
+    } else {
+      // Frontline / Midline Hero: advances up to Leash Line (MAX 64% arena width!) to clash, sidesteps shots, & retreats slightly if low HP & non-tank!
+      const strikeDist = isMid ? (activeWeapon.heroRange || 148) : (nearest.def.radius + 44);
+      const distToEnemy = Math.hypot(nearest.x - h.x, nearest.y - h.y);
+      const isTankHero = (loadout.dmgReduction || 0) >= 0.20 || (h.homeRatioX ?? 0.42) >= 0.68;
+      const closeEnemies = engageable.filter(e => Math.hypot(e.x - h.x, e.y - h.y) < 76).length;
+
+      if (!isTankHero && h.hp < h.maxHp * 0.48 && closeEnemies >= 2) {
+        // Non-tank hero briefly steps back toward formation anchor to let frontline slimes peel!
+        const dx = (home.x - 24) - h.x, dy = home.y - h.y, d = Math.hypot(dx, dy) || 1;
+        steerX += (dx / d) * maxSpd * 0.85; steerY += (dy / d) * maxSpd * 0.85;
+      } else if (nearest.x <= this.width * 0.80 && distToEnemy > strikeDist - 6) {
+        const targetX = Math.min(leashX, nearest.x - (isMid ? 96 : nearest.def.radius + 26));
+        const targetY = Math.max(b.minY + 12, Math.min(b.maxY - 12, nearest.y));
+        const dx = targetX - h.x, dy = targetY - h.y, d = Math.hypot(dx, dy) || 1;
+        if (d > 6) { steerX = (dx / d) * maxSpd * 0.95; steerY = (dy / d) * maxSpd * 0.95; }
+      } else if (nearest.x > this.width * 0.80) {
+        const dx = home.x - h.x, dy = home.y - h.y, d = Math.hypot(dx, dy) || 1;
+        if (d > 8) { steerX = (dx / d) * maxSpd * 0.85; steerY = (dy / d) * maxSpd * 0.85; }
+      }
+      for (const p of this.enemyProjectiles) {
+        const pdx = h.x - p.x, pdy = h.y - p.y, pd = Math.hypot(pdx, pdy) || 1;
+        if (pd < 80) { steerY += (pdy >= 0 ? 1 : -1) * maxSpd * 0.55; }
+      }
+      h.facing = nearest.x >= h.x ? 1 : -1;
+    }
+
+    // Hero Weapon Combat Execution
+    if (this.inBattle && nearest) {
+      const aspdMult = 1 + (loadout.aspdBonus || 0) + (h.overdriveTimer > 0 ? 0.35 : 0);
+      h.atkTimer -= dt * aspdMult;
+      const effRange = isRanged
+        ? (activeWeapon.heroRange || 350)
+        : isMid
+          ? (activeWeapon.heroRange || 150)
+          : (nearest.def.radius + 58);
+
+      if (h.atkTimer <= 0 && Math.hypot(nearest.x - h.x, nearest.y - h.y) <= effRange) {
+        h.atkTimer = isRanged ? 0.78 : (isMid ? 0.86 : 0.78);
+        h.slashAnim = 1.0;
+        h.facing = nearest.x >= h.x ? 1 : -1;
+        this._activeCastUid = null;
+        this._activeCastItem = null;
+
+        if (isRanged) {
+          const baseAng = Math.atan2((nearest.y - (nearest.airZ || 0)) - h.y, nearest.x - h.x);
+          const shots = activeWeapon.heroMultiShot || 1;
+          for (let si = 0; si < shots; si++) {
+            const ang = baseAng + (si - (shots - 1) / 2) * 0.14;
+            this.projectiles.push({
+              sourceUid: null, sourceItem: { def: activeWeapon, computed: { canHitAir: true } },
+              x: h.x + h.facing * 14, y: h.y - 4,
+              vx: Math.cos(ang) * (activeWeapon.heroBoomerang ? 310 : 370),
+              vy: Math.sin(ang) * (activeWeapon.heroBoomerang ? 310 : 370),
+              dmg: Math.max(4, Math.round(h.baseAtk * (shots > 1 ? 0.78 : 1.0))),
+              crit: 0.12, aoe: 0, slow: 0,
+              pierceLeft: activeWeapon.heroBoomerang ? 99 : 0,
+              bouncesLeft: 0, homing: Boolean(activeWeapon.heroHoming),
+              isBoomerang: Boolean(activeWeapon.heroBoomerang),
+              age: 0, returnTime: 0.45, turned: false, ownerComp: null,
+              color: activeWeapon.color || "#ffe08a", accent: activeWeapon.accent || "#fff8dc",
+              radius: activeWeapon.heroBoomerang ? 10 : 6.5, life: 2.0, hitSet: new Set()
+            });
+          }
+          if (SFX.playCast) SFX.playCast("wind");
+        } else if (isMid) {
+          // Halberd piercing line thrust!
+          const ang = Math.atan2(nearest.y - h.y, nearest.x - h.x);
+          const tx = h.x + Math.cos(ang) * effRange;
+          const ty = h.y + Math.sin(ang) * effRange;
+          this.effects.push({ type: "lightning", x1: h.x, y1: h.y, x2: tx, y2: ty, color: "#fff1c7", life: 0.18, maxLife: 0.18 });
+          let pierced = 0;
+          for (const e of [...this.enemies]) {
+            if (pierced >= (activeWeapon.heroPierce || 3)) break;
+            if (this.pointToSegmentDist(e.x, e.y, h.x, h.y, tx, ty) <= (e.def?.radius || 16) + 18) {
+              this.damageEnemy(e, h.baseAtk, false, "#fff1c7");
+              pierced++;
+            }
+          }
+          SFX.playHit();
+        } else {
+          // Melee Weapon: Sword / Greataxe / Tuning Hammer / Magnet Glove
+          const cleaveR = activeWeapon?.heroAoe || 0;
+          if (cleaveR > 0) {
+            this.effects.push({ type: "ring", x: nearest.x, y: nearest.y, radius: cleaveR, color: activeWeapon.color || "#ffd199", life: 0.28, maxLife: 0.28 });
+            if (this.physics) this.physics.applyRadialImpulse(this.enemies, h.x, h.y, cleaveR + 30, 210 * (activeWeapon.heroKbMult || 1));
+            for (const e of [...this.enemies]) {
+              if (Math.hypot(e.x - nearest.x, e.y - nearest.y) <= cleaveR) {
+                this.damageEnemy(e, h.baseAtk, false, "#ffd199", true);
+              }
+            }
+          } else {
+            this.damageEnemy(nearest, h.baseAtk, false, "#fff2c6");
+          }
+          if ((loadout.stun || 0) > 0 && !nearest.def?.isBoss) {
+            nearest.stunTimer = Math.max(nearest.stunTimer || 0, loadout.stun);
+            this.effects.push({ type: "ring", x: nearest.x, y: nearest.y, radius: 42, color: "#fff080", life: 0.25, maxLife: 0.25 });
+          }
+          if ((loadout.wakeDeflate || 0) > 0 && this.board?.items) {
+            for (const it of this.board.items) {
+              if (it.deflateTimer > 0) it.deflateTimer = Math.max(0, it.deflateTimer - loadout.wakeDeflate);
+            }
+          }
           this.effects.push({ type: "slash", x: h.x + h.facing * 26, y: h.y, facing: h.facing, life: 0.2, maxLife: 0.2 });
           SFX.playHit();
         }
       }
-    } else if (!this.inBattle || this.enemies.length === 0) {
-      h.targetEnemy = null;
-      h.wanderTimer -= dt;
-      if (h.wanderTimer <= 0 || Math.hypot(h.wanderX - h.x, h.wanderY - h.y) < 18) {
-        h.wanderTimer = 1.5 + Math.random() * 2.0;
-        h.wanderX = this.width * (0.28 + Math.random() * 0.44);
-        h.wanderY = this.height * (0.32 + Math.random() * 0.36);
-      }
-      const dx = h.wanderX - h.x, dy = h.wanderY - h.y, d = Math.hypot(dx, dy) || 1;
-      if (d > 10) { steerX = (dx / d) * maxSpd * 0.52; steerY = (dy / d) * maxSpd * 0.52; }
-    } else {
-      const nearest = this.findNearestEnemy(h.x, h.y);
-      h.targetEnemy = nearest;
-      let closeCount = 0, repX = 0, repY = 0;
-      for (const e of this.enemies) {
-        const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy) || 1;
-        if (d < 86) { closeCount++; const w = (86 - d) / 86; repX += (dx / d) * w; repY += (dy / d) * w; }
-      }
-      // v8.5 Mild instinctual sidestep (0.42x) instead of godlike 1.35x auto-dodge — Rally Flag shines for dodging telegraphs!
-      for (const p of this.enemyProjectiles) {
-        const dx = h.x - p.x, dy = h.y - p.y, d = Math.hypot(dx, dy) || 1;
-        if (d < 92) {
-          const ps = Math.hypot(p.vx, p.vy) || 1, px = -p.vy / ps, py = p.vx / ps;
-          const side = (dx * px + dy * py) >= 0 ? 1 : -1;
-          steerX += px * side * maxSpd * 0.42; steerY += py * side * maxSpd * 0.42;
-        }
-      }
-      let nearestDrop = null, dropDist = 170;
-      for (const drop of this.fieldDrops) {
-        const d = Math.hypot(drop.x - h.x, drop.y - h.y);
-        if (d < dropDist) { dropDist = d; nearestDrop = drop; }
-      }
-      const lowHp = h.hp / h.maxHp < 0.42;
-      const shouldKite = (lowHp && closeCount > 0) || closeCount >= 3;
-
-      if (shouldKite) {
-        const rm = Math.hypot(repX, repY) || 1;
-        steerX += (repX / rm) * maxSpd * 0.85; steerY += (repY / rm) * maxSpd * 0.85;
-      } else if (nearestDrop) {
-        const dx = nearestDrop.x - h.x, dy = nearestDrop.y - h.y, d = Math.hypot(dx, dy) || 1;
-        steerX += (dx / d) * maxSpd; steerY += (dy / d) * maxSpd;
-      } else if (nearest) {
-        const dx = nearest.x - h.x, dy = nearest.y - h.y, d = Math.hypot(dx, dy) || 1;
-        if (d > nearest.def.radius + 34) { steerX += (dx / d) * maxSpd * 0.92; steerY += (dy / d) * maxSpd * 0.92; }
-        else { steerX += (-dy / d) * maxSpd * 0.45; steerY += (dx / d) * maxSpd * 0.45; }
-      }
-
-      const m = 56;
-      if (h.x < b.minX + m) steerX += maxSpd * 0.9;
-      if (h.x > b.maxX - m) steerX -= maxSpd * 0.9;
-      if (h.y < b.minY + m) steerY += maxSpd * 0.9;
-      if (h.y > b.maxY - m) steerY -= maxSpd * 0.9;
-
-      h.atkTimer -= dt;
-      if (h.atkTimer <= 0 && nearest && Math.hypot(nearest.x - h.x, nearest.y - h.y) <= nearest.def.radius + 54) {
-        h.atkTimer = 0.88; h.slashAnim = 1.0; h.facing = nearest.x >= h.x ? 1 : -1;
-        this.damageEnemy(nearest, h.baseAtk, false, "#fff2c6");
-        this.effects.push({ type: "slash", x: h.x + h.facing * 26, y: h.y, facing: h.facing, life: 0.2, maxLife: 0.2 });
-        SFX.playHit();
-      }
     }
 
-    h.vx += (steerX - h.vx) * Math.min(1, dt * 7.5);
-    h.vy += (steerY - h.vy) * Math.min(1, dt * 7.5);
+    h.vx += (steerX - h.vx) * Math.min(1, dt * 8.0);
+    h.vy += (steerY - h.vy) * Math.min(1, dt * 8.0);
     const spd = Math.hypot(h.vx, h.vy);
     if (spd > maxSpd) { h.vx = (h.vx / spd) * maxSpd; h.vy = (h.vy / spd) * maxSpd; }
-    h.x = Math.max(b.minX, Math.min(b.maxX, h.x + h.vx * dt));
+    h.x = Math.max(b.minX, Math.min(leashX, h.x + h.vx * dt));
     h.y = Math.max(b.minY, Math.min(b.maxY, h.y + h.vy * dt));
-    if (Math.abs(h.vx) > 6) h.facing = h.vx >= 0 ? 1 : -1;
   }
 
   updateCompanionsAI(dt) {
     const b = this.getArenaBounds();
+    const leashX = this.getLeashX();
     const whistleMult = this.hero.whistleBuffTimer > 0 ? 1.28 : 1.0;
-    const sprintMult = this.rallySprintTimer > 0 ? 1.28 : 1.0;
     for (const c of this.companions) {
       c.hitFlash = Math.max(0, (c.hitFlash || 0) - dt * 4);
       c.castPop = Math.max(0, c.castPop - dt * 3.5);
       if (c.dead) { c.pinballDash = null; continue; }
+      if (this.draggingUnit && this.draggingUnit.kind === "companion" && this.draggingUnit.ref === c) {
+        c.vx = 0; c.vy = 0; c.facing = 1;
+        continue;
+      }
       c.tackleTimer = Math.max(0, c.tackleTimer - dt);
 
-      // v8.5 Living Pinball Body-Dash execution!
+      // v8.5 Living Pinball Body-Dash (clamped inside active arena so it never camps the right spawn edge!)
       if (c.pinballDash) {
         const pd = c.pinballDash;
         pd.life -= dt;
         const tgt = pd.targets[pd.idx];
-        if (!tgt || tgt.hp <= 0 || pd.life <= 0) {
+        if (!tgt || tgt.hp <= 0 || tgt.x > this.width * 0.86 || pd.life <= 0) {
           pd.idx++;
           if (pd.idx >= pd.targets.length || pd.life <= 0) { c.pinballDash = null; }
         } else {
           const dx = tgt.x - c.x, dy = tgt.y - c.y, d = Math.hypot(dx, dy) || 1;
           const dashSpd = 420;
           c.vx = (dx / d) * dashSpd; c.vy = (dy / d) * dashSpd;
-          c.x = Math.max(b.minX, Math.min(b.maxX, c.x + c.vx * dt));
+          c.x = Math.max(b.minX, Math.min(this.width * 0.80, c.x + c.vx * dt));
           c.y = Math.max(b.minY, Math.min(b.maxY, c.y + c.vy * dt));
           c.facing = c.vx >= 0 ? 1 : -1;
           c.castPop = 0.85;
@@ -1664,86 +1928,87 @@ class BattleEngine {
         }
       }
 
-      // Juicy melee lunge impulse decay
+      // Juicy melee lunge impulse decay (clamped at leashX!)
       if ((c.lungeTimer || 0) > 0) {
         c.lungeTimer = Math.max(0, c.lungeTimer - dt);
-        c.x = Math.max(b.minX, Math.min(b.maxX, c.x + (c.lungeVx || 0) * dt));
+        c.x = Math.max(b.minX, Math.min(leashX, c.x + (c.lungeVx || 0) * dt));
         c.y = Math.max(b.minY, Math.min(b.maxY, c.y + (c.lungeVy || 0) * dt));
         c.lungeVx *= Math.exp(-8 * dt);
         c.lungeVy *= Math.exp(-8 * dt);
       }
 
-      const approachBoost = c.closingIn ? 1.38 : 1.0;
-      const maxSpd = c.moveSpeed * this.agilityMult * whistleMult * sprintMult * approachBoost;
+      const approachBoost = c.closingIn ? 1.35 : 1.0;
+      const maxSpd = c.moveSpeed * this.agilityMult * whistleMult * approachBoost;
+      const home = this.getAnchorFromRatio(c.homeRatioX ?? 0.65, c.homeRatioY ?? 0.50);
       let steerX = 0, steerY = 0;
 
-      if (this.rallyFlag) {
-        const ang = c.bouncePhase || 0;
-        const tx = Math.max(b.minX + 12, Math.min(b.maxX - 12, this.rallyFlag.x + Math.cos(ang) * 28));
-        const ty = Math.max(b.minY + 12, Math.min(b.maxY - 12, this.rallyFlag.y + Math.sin(ang) * 22));
-        const dx = tx - c.x, dy = ty - c.y, d = Math.hypot(dx, dy) || 1;
-        if (d > 14) { steerX = (dx / d) * maxSpd * 1.12; steerY = (dy / d) * maxSpd * 1.12; }
-        if (this.inBattle && this.enemies.length > 0 && c.role !== "ranged") {
-          const nearest = this.findNearestEnemy(c.x, c.y, Boolean(c.item?.computed?.canHitAir));
-          if (nearest && c.tackleTimer <= 0 && Math.hypot(nearest.x - c.x, nearest.y - c.y) <= nearest.def.radius + 26) {
-            c.tackleTimer = 1.15; c.castPop = 0.85;
-            this.damageEnemy(nearest, Math.max(4, Math.round((c.item.computed?.finalDamage || 10) * 0.35)), false, c.item.def.accent);
-            SFX.playHit();
-          }
-        }
-      } else if (!this.inBattle || this.enemies.length === 0) {
-        c.wanderTimer -= dt;
-        if (c.wanderTimer <= 0 || Math.hypot(c.wanderX - c.x, c.wanderY - c.y) < 16) {
-          c.wanderTimer = 1.2 + Math.random() * 2.0;
-          const ang = Math.random() * Math.PI * 2, dist = 42 + Math.random() * 88;
-          c.wanderX = Math.max(b.minX + 16, Math.min(b.maxX - 16, this.hero.x + Math.cos(ang) * dist));
-          c.wanderY = Math.max(b.minY + 16, Math.min(b.maxY - 16, this.hero.y + Math.sin(ang) * dist));
-        }
-        const dx = c.wanderX - c.x, dy = c.wanderY - c.y, d = Math.hypot(dx, dy) || 1;
-        if (d > 8) { steerX = (dx / d) * maxSpd * 0.62; steerY = (dy / d) * maxSpd * 0.62; }
-      } else {
-        const nearest = this.findNearestEnemy(c.x, c.y, Boolean(c.item?.computed?.canHitAir));
-        if (c.role === "melee_support" && !c.closingIn) {
-          // Stay close to hero / frontline and swat nearby threats
-          const ang = this.time * 1.45 + c.bouncePhase;
-          const anchorX = nearest && Math.hypot(nearest.x - this.hero.x, nearest.y - this.hero.y) < 120 ? (this.hero.x + nearest.x) * 0.5 : this.hero.x + Math.cos(ang) * 52;
-          const anchorY = nearest && Math.hypot(nearest.x - this.hero.x, nearest.y - this.hero.y) < 120 ? (this.hero.y + nearest.y) * 0.5 : this.hero.y + Math.sin(ang) * 44;
-          const dx = anchorX - c.x, dy = anchorY - c.y;
-          const d = Math.hypot(dx, dy) || 1;
-          steerX += (dx / d) * Math.min(maxSpd, d * 2.5); steerY += (dy / d) * Math.min(maxSpd, d * 2.5);
-        } else if (nearest) {
-          const dx = nearest.x - c.x, dy = nearest.y - c.y, d = Math.hypot(dx, dy) || 1;
-          const pref = c.closingIn ? Math.min(20, c.prefDist) + nearest.def.radius : (c.prefDist + nearest.def.radius);
-          if (d > pref + 14) { steerX += (dx / d) * maxSpd; steerY += (dy / d) * maxSpd; }
-          else if (c.role === "ranged" && d < pref - 22) { steerX -= (dx / d) * maxSpd * 0.9; steerY -= (dy / d) * maxSpd * 0.9; }
-          else { steerX += (-dy / d) * c.strafeDir * maxSpd * 0.62; steerY += (dx / d) * c.strafeDir * maxSpd * 0.62; }
+      const engageable = this.enemies.filter(e => e.x <= this.width * 0.85);
+      const nearest = engageable.length > 0
+        ? this.findNearestEnemyInList(engageable, c.x, c.y, Boolean(c.item?.computed?.canHitAir))
+        : null;
 
-          if (c.role !== "ranged" && c.tackleTimer <= 0 && d <= nearest.def.radius + 28 && (!this.isEnemyAirborne(nearest) || c.item?.computed?.canHitAir)) {
-            c.tackleTimer = 1.15; c.castPop = 0.85;
-            this._activeCastUid = c.uid;
-            this._activeCastItem = c.item;
-            this.damageEnemy(nearest, Math.max(4, Math.round((c.item.computed?.finalDamage || 10) * 0.38)), false, c.item.def.accent);
-            SFX.playHit();
-          }
+      if (!this.inBattle || !nearest) {
+        // Return cleanly to the player's Slotbound formation position!
+        const dx = home.x - c.x, dy = home.y - c.y, d = Math.hypot(dx, dy) || 1;
+        if (d > 5) {
+          const pull = Math.min(maxSpd * 0.9, d * 4.0);
+          steerX = (dx / d) * pull; steerY = (dy / d) * pull;
         }
-        const m = 36;
-        if (c.x < b.minX + m) steerX += maxSpd * 0.8; if (c.x > b.maxX - m) steerX -= maxSpd * 0.8;
-        if (c.y < b.minY + m) steerY += maxSpd * 0.8; if (c.y > b.maxY - m) steerY -= maxSpd * 0.8;
+        c.facing = 1;
+      } else if (c.role === "ranged") {
+        // Ranged Slimes hold their backline anchor faithfully!
+        const dx = home.x - c.x, dy = home.y - c.y, d = Math.hypot(dx, dy) || 1;
+        if (d > 8) {
+          const pull = Math.min(maxSpd * 0.88, d * 3.8);
+          steerX = (dx / d) * pull; steerY = (dy / d) * pull;
+        }
+        c.facing = nearest.x >= c.x ? 1 : -1;
+      } else {
+        // Melee / Tank Slimes step up to clash within Leash Line (never spawn-camping right edge!)
+        const dist = Math.hypot(nearest.x - c.x, nearest.y - c.y);
+        if (nearest.x <= this.width * 0.78) {
+          const targetX = Math.min(leashX, nearest.x - (nearest.def.radius + 18));
+          const targetY = Math.max(b.minY + 12, Math.min(b.maxY - 12, nearest.y));
+          const dx = targetX - c.x, dy = targetY - c.y, d = Math.hypot(dx, dy) || 1;
+          if (d > 8) { steerX = (dx / d) * maxSpd; steerY = (dy / d) * maxSpd; }
+        } else {
+          const dx = home.x - c.x, dy = home.y - c.y, d = Math.hypot(dx, dy) || 1;
+          if (d > 8) { steerX = (dx / d) * maxSpd * 0.85; steerY = (dy / d) * maxSpd * 0.85; }
+        }
+
+        if (c.tackleTimer <= 0 && dist <= nearest.def.radius + 30 && (!this.isEnemyAirborne(nearest) || c.item?.computed?.canHitAir)) {
+          c.tackleTimer = 1.15; c.castPop = 0.85;
+          this._activeCastUid = c.uid;
+          this._activeCastItem = c.item;
+          this.damageEnemy(nearest, Math.max(4, Math.round((c.item.computed?.finalDamage || 10) * 0.38)), false, c.item.def.accent);
+          SFX.playHit();
+        }
+        c.facing = nearest.x >= c.x ? 1 : -1;
       }
 
       for (const other of this.companions) {
         if (other === c || other.dead) continue;
         const sx = c.x - other.x, sy = c.y - other.y, sd = Math.hypot(sx, sy) || 1;
-        if (sd < 34) { steerX += (sx / sd) * 85; steerY += (sy / sd) * 85; }
+        if (sd < 30) { steerX += (sx / sd) * 70; steerY += (sy / sd) * 70; }
       }
-      c.vx += (steerX - c.vx) * Math.min(1, dt * 7.0);
-      c.vy += (steerY - c.vy) * Math.min(1, dt * 7.0);
+      c.vx += (steerX - c.vx) * Math.min(1, dt * 7.5);
+      c.vy += (steerY - c.vy) * Math.min(1, dt * 7.5);
       const spd = Math.hypot(c.vx, c.vy);
       if (spd > maxSpd) { c.vx = (c.vx / spd) * maxSpd; c.vy = (c.vy / spd) * maxSpd; }
-      c.x = Math.max(b.minX, Math.min(b.maxX, c.x + c.vx * dt));
+      c.x = Math.max(b.minX, Math.min(leashX, c.x + c.vx * dt));
       c.y = Math.max(b.minY, Math.min(b.maxY, c.y + c.vy * dt));
-      if (Math.abs(c.vx) > 5) c.facing = c.vx >= 0 ? 1 : -1;
     }
+  }
+
+  findNearestEnemyInList(list, x, y, canHitAir = true) {
+    let best = null, bestD = Infinity, fallback = null, fallbackD = Infinity;
+    for (const e of list) {
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d < fallbackD) { fallbackD = d; fallback = e; }
+      if (!canHitAir && this.isEnemyAirborne(e)) continue;
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    return best || fallback;
   }
 
   updateOrbitBlades(dt) {
@@ -2275,6 +2540,7 @@ class BattleEngine {
         }
       }
 
+      if ((e.spawnGraceTimer || 0) > 0) e.spawnGraceTimer = Math.max(0, e.spawnGraceTimer - dt);
       const frenzied = e.affix === "frenzied" && e.hp <= e.maxHp * 0.5;
       const rageSpd = (e.enraged ? 1.24 : 1.0) * (frenzied ? 1.35 : 1.0) * ((e.shieldStanceTimer || 0) > 0 ? 0.72 : 1.0);
       const maxSlow = e.def.isBoss ? 0.30 : (e.def.elite ? 0.45 : 0.60);
@@ -2295,13 +2561,16 @@ class BattleEngine {
           if (dc < 78 && dc < dBase) { targetObj = { kind: "comp", ref: comp, x: comp.x, y: comp.y, radius: 16 }; break; }
         }
       } else {
-        // v8.5 Frontline Melee Slimes draw natural aggro (+48px) so they clash & protect the Hero and Ranged Backline!
-        let bestScore = Math.hypot(this.hero.x - e.x, this.hero.y - e.y);
+        // v12.0 Slotbound Position-Based Frontline Tank Aggro! Frontline unit (highest X) intercepts enemies first!
+        const heroTaunt = (this.board.boardStats?.heroLoadout?.tauntBonus || 0) + ((this.hero.homeRatioX ?? 0.42) >= 0.68 ? 35 : 0);
+        let bestScore = Math.hypot(this.hero.x - e.x, this.hero.y - e.y) - this.hero.x * 0.65 - heroTaunt;
         for (const comp of livingComps) {
           const dc = Math.hypot(comp.x - e.x, comp.y - e.y);
-          const aggroBias = comp.role === "melee" ? -48 : (comp.role === "melee_support" ? -16 : 12);
-          if (dc + aggroBias < bestScore) {
-            bestScore = dc + aggroBias;
+          const compFrontBonus = ((comp.homeRatioX ?? 0.5) >= 0.55 || comp.role === "melee") ? 46 : 0;
+          const compTankTaunt = (comp.item?.computed?.tankDR || 0) > 0 ? 38 : 0;
+          const score = dc - comp.x * 0.65 - compFrontBonus - compTankTaunt;
+          if (score < bestScore) {
+            bestScore = score;
             targetObj = { kind: "comp", ref: comp, x: comp.x, y: comp.y, radius: 16 };
           }
         }
@@ -2335,10 +2604,10 @@ class BattleEngine {
           } else if (targetObj.kind === "base") {
             this.damageBase(dealt);
           } else if (targetObj.kind === "comp" && targetObj.ref) {
-            this.damageCompanion(targetObj.ref, dealt);
+            this.damageCompanion(targetObj.ref, dealt, e);
             if (e.affix === "grievous") this.hero.grievousTimer = Math.max(this.hero.grievousTimer || 0, 4.0);
           } else {
-            this.damageHero(Math.max(1, Math.round(dealt * (1 - boboMit))));
+            this.damageHero(Math.max(1, Math.round(dealt * (1 - boboMit))), e);
             if (e.affix === "grievous") this.hero.grievousTimer = Math.max(this.hero.grievousTimer || 0, 4.0);
           }
         }
@@ -2791,6 +3060,8 @@ class BattleEngine {
 
   damageEnemy(enemy, rawDmg, isCrit, color, isAoeOrWall = false, isDot = false) {
     if (!enemy || !Number.isFinite(rawDmg) || rawDmg <= 0) return;
+    // v12.0 Anti-Spawn-Camp Entry Protection: enemies stepping in from right edge cannot be instant-killed off-screen!
+    if ((enemy.spawnGraceTimer || 0) > 0 && enemy.x > this.width * 0.86) return;
     let mult = (enemy.vulnTimer > 0 ? 1.22 : 1) * ((enemy.shockTimer || 0) > 0 ? 1.22 : 1);
     if ((enemy.staggerTimer || 0) > 0) {
       mult *= 1.35;
@@ -2936,13 +3207,19 @@ class BattleEngine {
     }
   }
 
-  damageCompanion(comp, dmg) {
+  damageCompanion(comp, dmg, attacker = null) {
     if (comp.dead) return;
     if (this.godMode) { comp.hitFlash = 0.5; return; }
-    const taken = (comp.item && comp.item.deflateTimer > 0) ? Math.round(dmg * 1.25) : dmg;
+    const tankDR = comp.item?.computed?.tankDR || 0;
+    const baseTaken = (comp.item && comp.item.deflateTimer > 0) ? Math.round(dmg * 1.25) : dmg;
+    const taken = Math.max(1, Math.round(baseTaken * (1 - tankDR)));
     comp.hp = Math.max(0, comp.hp - taken);
     comp.hitFlash = 1.0;
-    this.floatingNums.push({ x: comp.x, y: comp.y - 18, text: `-${taken}`, color: "#ff9b85", scale: 0.9, life: 0.6 });
+    this.floatingNums.push({ x: comp.x, y: comp.y - 18, text: tankDR > 0 ? `🛡-${taken}` : `-${taken}`, color: tankDR > 0 ? "#a6e1ff" : "#ff9b85", scale: 0.9, life: 0.6 });
+    const thorns = comp.item?.computed?.thornsPct || 0;
+    if (thorns > 0 && attacker && attacker.hp > 0) {
+      this.damageEnemy(attacker, Math.max(3, Math.round(dmg * thorns)), false, "#dbe6f2", false, true);
+    }
     SFX.playHit();
     if (comp.hp <= 0) {
       comp.dead = true;
@@ -2965,10 +3242,19 @@ class BattleEngine {
     SFX.playHit();
   }
 
-  damageHero(dmg) {
+  damageHero(dmg, attacker = null) {
+    if (this.godMode) { this.hero.hitFlash = 0.4; return; }
+    const loadout = this.board.boardStats?.heroLoadout || {};
+    if ((loadout.dodge || 0) > 0 && Math.random() < loadout.dodge) {
+      this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 34, text: "💨 閃避!", color: "#a8ffcf", scale: 1.05, life: 0.7 });
+      return;
+    }
     this.hero.hitFlash = 1.0;
-    if (this.godMode) return;
-    let rem = dmg;
+    const dr = loadout.dmgReduction || 0;
+    let rem = Math.max(1, Math.round(dmg * (1 - dr)));
+    if ((loadout.thorns || 0) > 0 && attacker && attacker.hp > 0) {
+      this.damageEnemy(attacker, Math.max(4, Math.round(dmg * loadout.thorns)), false, "#ffd685", false, true);
+    }
     if (this.hero.shield > 0) { const abs = Math.min(this.hero.shield, rem); this.hero.shield -= abs; rem -= abs; }
     if (rem > 0) {
       this.hero.hp = Math.max(0, this.hero.hp - rem);
@@ -3193,38 +3479,36 @@ class BattleEngine {
         ctx.fillText(d.kind === "gold" ? "💰" : "🍓", d.x, d.y + Math.sin(this.time * 6 + d.x) * 3);
       }
     }
-    if (this.rallyFlag) {
-      const f = this.rallyFlag;
-      const pct = Math.max(0, Math.min(1, f.life / (f.maxLife || 7.0)));
-      const pop = f.pop || 0;
-      const flutter = Math.sin(this.time * 9) * 2.2;
+    // v12.0 Slotbound Formation Zone Guides (softly shown during Prep or while dragging a unit!)
+    if (!this.inBattle || this.draggingUnit) {
+      const fb = this.getFormationBounds();
+      const span = fb.maxX - fb.minX;
+      const backX = fb.minX + span * 0.44;
+      const midX = fb.minX + span * 0.76;
+      const alpha = this.draggingUnit ? 0.58 : 0.22;
       ctx.save();
-      ctx.translate(f.x, f.y);
-      // Warm waypoint ring + subtle remaining-time arc
-      ctx.fillStyle = `rgba(255, 224, 118, ${0.14 + 0.05 * Math.sin(this.time * 6)})`;
-      ctx.beginPath(); ctx.ellipse(0, 4, 26, 13, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "rgba(255, 214, 92, 0.85)"; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.ellipse(0, 4, 26, 13, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct); ctx.stroke();
-      // Small ground shadow
-      ctx.fillStyle = "rgba(68, 49, 35, 0.22)";
-      ctx.beginPath(); ctx.ellipse(0, 6, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
-      // Bouncy planted flag scale
-      const sx = 1 + pop * 0.24;
-      const sy = 1 - pop * 0.18;
-      ctx.scale(sx, sy);
-      // Pole + gold finial
-      ctx.strokeStyle = "#6f4228"; ctx.lineWidth = 3; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(0, 5); ctx.lineTo(0, -24); ctx.stroke();
-      ctx.fillStyle = "#ffd65c";
-      ctx.beginPath(); ctx.arc(0, -25, 3, 0, Math.PI * 2); ctx.fill();
-      // Waving coral pennant
-      ctx.fillStyle = "#f26b4e";
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = `rgba(92, 62, 34, ${alpha})`;
+      ctx.lineWidth = 1.8;
+      // Frontline Shield Boundary
       ctx.beginPath();
-      ctx.moveTo(1, -23);
-      ctx.quadraticCurveTo(10, -21 + flutter, 19, -17 + flutter * 0.7);
-      ctx.quadraticCurveTo(10, -13 + flutter * 0.5, 1, -11);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(fb.maxX + 6, fb.minY);
+      ctx.lineTo(fb.maxX + 6, fb.maxY);
+      ctx.stroke();
+      if (this.draggingUnit) {
+        ctx.strokeStyle = "rgba(92, 62, 34, 0.34)";
+        ctx.beginPath();
+        ctx.moveTo(backX, fb.minY); ctx.lineTo(backX, fb.maxY);
+        ctx.moveTo(midX, fb.minY); ctx.lineTo(midX, fb.maxY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = "900 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "rgba(74, 48, 24, 0.78)";
+        ctx.fillText("🏹 後排", (fb.minX + backX) * 0.5, fb.minY + 12);
+        ctx.fillText("✨ 中排", (backX + midX) * 0.5, fb.minY + 12);
+        ctx.fillText("🛡️ 前排坦克", (midX + fb.maxX) * 0.5, fb.minY + 12);
+      }
       ctx.restore();
     }
 
@@ -3588,11 +3872,41 @@ class BattleEngine {
     ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-4.5, -13, 4.6, 0, Math.PI * 2); ctx.arc(6.5, -13, 4.6, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-3.5, -13, 2.5, 0, Math.PI * 2); ctx.arc(7.5, -13, 2.5, 0, Math.PI * 2); ctx.fill();
 
-    const enchantColors = { fire: "#ff6b3d", frost: "#66d4ff", volt: "#ffe14d", leaf: "#98e65c", arcane: "#c28cff", wind: "#7ce8d0" };
-    ctx.save(); ctx.translate(16, 4); ctx.rotate(-0.4 + h.slashAnim * 1.4);
-    ctx.fillStyle = enchantColors[stats.heroEnchantElement] || "#c98549";
-    this.roundRect(ctx, -3, -20, 6, 20, 2); ctx.fill();
-    ctx.fillStyle = "#7a4a24"; ctx.fillRect(-6, -2, 12, 4); ctx.restore();
+    const loadout = stats.heroLoadout || {};
+    const activeW = this.getActiveHeroWeapon(loadout);
+    // Draw Hero's Equipped Shield on left/front if carrying Tower Shield or Wood Shield!
+    if ((loadout.dmgReduction || 0) > 0 || loadout.reflectProjectiles) {
+      ctx.fillStyle = (loadout.dmgReduction || 0) >= 0.2 ? "#69778a" : "#9c724d";
+      ctx.strokeStyle = "#ffe08a";
+      ctx.lineWidth = 1.6;
+      this.roundRect(ctx, -20, -4, 10, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Draw Hero's Active Weapon (Bow / Staff / Crossbow / Axe / Halberd / Sword!)
+    ctx.save(); ctx.translate(16, 4); ctx.rotate(-0.35 + h.slashAnim * 1.35);
+    if (activeW?.weaponStyle === "ranged") {
+      if (activeW.id === "item_staff") {
+        ctx.fillStyle = "#6d48a8"; this.roundRect(ctx, -2, -22, 4, 24, 2); ctx.fill();
+        ctx.fillStyle = "#ffe680"; ctx.beginPath(); ctx.arc(0, -23, 5.2, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.strokeStyle = "#8a5628"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(-4, -8, 12, -Math.PI * 0.45, Math.PI * 0.45); ctx.stroke();
+        ctx.strokeStyle = "#fff5d6"; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(-2, -19); ctx.lineTo(-2, 3); ctx.stroke();
+      }
+    } else if (activeW?.id === "item_greataxe") {
+      ctx.fillStyle = "#7a4a24"; this.roundRect(ctx, -2, -22, 4, 24, 2); ctx.fill();
+      ctx.fillStyle = "#b84b34"; ctx.beginPath(); ctx.arc(4, -18, 9, -1.2, 1.2); ctx.closePath(); ctx.fill();
+    } else if (activeW?.id === "item_halberd") {
+      ctx.fillStyle = "#7a4a24"; this.roundRect(ctx, -2, -28, 3.5, 30, 1.5); ctx.fill();
+      ctx.fillStyle = "#dce6f2"; ctx.beginPath(); ctx.moveTo(0, -35); ctx.lineTo(5, -24); ctx.lineTo(-5, -24); ctx.closePath(); ctx.fill();
+    } else {
+      ctx.fillStyle = activeW?.color || "#c98549";
+      this.roundRect(ctx, -3, -20, 6, 20, 2); ctx.fill();
+      ctx.fillStyle = "#7a4a24"; ctx.fillRect(-6, -2, 12, 4);
+    }
+    ctx.restore();
     ctx.restore();
 
     // Diegetic Danger Sweat Drop + pulsing "!" when hero stands inside an active enemy telegraph!
@@ -3651,11 +3965,14 @@ class BattleEngine {
       rg.addColorStop(1, `hsl(${(sh * 360 + 250) % 360}, 95%, 70%)`);
       ctx.fillStyle = rg;
     } else {
-      ctx.fillStyle = c.item.def.color;
+      ctx.fillStyle = c.item.evoColor || c.item.def.color;
     }
     ctx.beginPath(); ctx.moveTo(0, -16); ctx.bezierCurveTo(16, -6, 17, 13, 0, 13); ctx.bezierCurveTo(-17, 13, -16, -6, 0, -16); ctx.fill();
     ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-3.5, 0, 3.6, 0, Math.PI * 2); ctx.arc(5.5, 0, 3.6, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#3a271b"; ctx.beginPath(); ctx.arc(-2.5, 0, 1.8, 0, Math.PI * 2); ctx.arc(6.5, 0, 1.8, 0, Math.PI * 2); ctx.fill();
+    if (c.item.evoVisualStyle && typeof window.drawSlimeEvolutionAccessory === "function") {
+      window.drawSlimeEvolutionAccessory(ctx, c.item.evoVisualStyle, 0, 0, 14, this.time, c.item.evoAccent || c.item.def.accent || "#ffe680");
+    }
     ctx.restore();
 
     // v10.0 Rainbow Halo OR Tier indicator (★ for Tier 2, 👑 for Tier 3 Royal) floating above battle slime
