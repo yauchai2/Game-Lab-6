@@ -1215,16 +1215,25 @@
 
   function updateInspector(item) {
     selectedBagBodyUid = null;
-    if (!item) {
+    const ctxBar = document.getElementById("board-context-actions");
+    if (!item || battle.inBattle) {
       if (elInspector) elInspector.innerHTML = "";
-      btnSell.disabled = true;
+      if (ctxBar) ctxBar.classList.add("hidden");
+      if (btnSell) btnSell.disabled = true;
       if (btnSpit) btnSpit.disabled = true;
       if (sheetDemo) sheetDemo.stop();
       if (elMiniSheet) elMiniSheet.classList.add("hidden");
       return;
     }
-    btnSell.disabled = battle.inBattle;
-    if (btnSpit) btnSpit.disabled = battle.inBattle || !(item.swallowed && item.swallowed.length > 0);
+    const canRot = Boolean(item.def?.isSlime && (item.volume || item.relCells?.length || 1) >= 2);
+    const canSpit = getUnlockedStage() >= 1 && Boolean(item.swallowed && item.swallowed.length > 0);
+    if (ctxBar) ctxBar.classList.remove("hidden");
+    if (btnRotate) btnRotate.classList.toggle("hidden", !canRot);
+    if (btnSpit) {
+      btnSpit.classList.toggle("hidden", !canSpit);
+      btnSpit.disabled = !canSpit;
+    }
+    if (btnSell) btnSell.disabled = false;
 
     // Compact Tap Mini-Sheet for Mobile / Touch Viewports (replaces hover tooltip!)
     if (elMiniSheet && window.innerWidth <= 768) {
@@ -1306,18 +1315,33 @@
       return;
     }
     const ev = GAME_DATA.TRIAL_EVENTS[Math.floor(Math.random() * GAME_DATA.TRIAL_EVENTS.length)];
-    document.getElementById("trial-event-title").textContent = `⚖️ ${ev.title}（${waveDef.title}）`;
-    document.getElementById("trial-event-desc").textContent = ev.desc;
+    document.getElementById("trial-event-title").textContent = `⚖️ ${ev.title}`;
+    document.getElementById("trial-event-desc").textContent = `${waveDef.title} · 二選一契約`;
     const wrap = document.getElementById("trial-event-choices");
+    const riskTags = [];
+    if (ev.risk.enemySpeedMult) riskTags.push(`<span class="ev-tag neg">🔴 敵速 +${Math.round((ev.risk.enemySpeedMult - 1) * 100)}%</span>`);
+    if (ev.risk.enemyHpMult) riskTags.push(`<span class="ev-tag neg">🔴 敵血 +${Math.round((ev.risk.enemyHpMult - 1) * 100)}%</span>`);
+    if (ev.risk.enemyDmgMult) riskTags.push(`<span class="ev-tag neg">🔴 敵攻 +${Math.round((ev.risk.enemyDmgMult - 1) * 100)}%</span>`);
+    if (ev.risk.slimeDmgBonus) riskTags.push(`<span class="ev-tag pos">🟢 傷 +${Math.round(ev.risk.slimeDmgBonus * 100)}%</span>`);
+    if (ev.risk.hasteBonus) riskTags.push(`<span class="ev-tag pos">🟢 充能 +${Math.round(ev.risk.hasteBonus * 100)}%</span>`);
+    if (ev.risk.bonusGold) riskTags.push(`<span class="ev-tag pos">💰 +${ev.risk.bonusGold}</span>`);
+    if (ev.risk.bonusCrystals) riskTags.push(`<span class="ev-tag pos">💎 +${ev.risk.bonusCrystals}</span>`);
+    const safeTags = [];
+    if (ev.safe.heroShieldBonus) safeTags.push(`<span class="ev-tag pos">🛡 +${ev.safe.heroShieldBonus}</span>`);
+    if (ev.safe.slimeHpBonus) safeTags.push(`<span class="ev-tag pos">💚 同伴血 +${Math.round(ev.safe.slimeHpBonus * 100)}%</span>`);
+    if (ev.safe.healHeroPct) safeTags.push(`<span class="ev-tag pos">🍓 回血 +${Math.round(ev.safe.healHeroPct * 100)}%</span>`);
+    if (ev.safe.enemySpeedMult) safeTags.push(`<span class="ev-tag pos">❄️ 敵速 -${Math.round((1 - ev.safe.enemySpeedMult) * 100)}%</span>`);
+    if (ev.safe.bonusGold) safeTags.push(`<span class="ev-tag pos">💰 +${ev.safe.bonusGold}</span>`);
+
     wrap.innerHTML = `
       <div class="event-card risk" id="ev-pick-risk">
         <h4>${ev.risk.label}</h4>
-        <p>${ev.risk.effectText}</p>
+        <div class="ev-tag-row">${riskTags.join("")}</div>
         <button type="button" class="btn btn-danger" style="width:100%">接受高風險契約 🔥</button>
       </div>
       <div class="event-card safe" id="ev-pick-safe">
         <h4>${ev.safe.label}</h4>
-        <p>${ev.safe.effectText}</p>
+        <div class="ev-tag-row">${safeTags.join("")}</div>
         <button type="button" class="btn btn-primary" style="width:100%">領取穩健祝福 🛡️</button>
       </div>
     `;
@@ -1584,7 +1608,7 @@
       btnShare.onclick = () => {
         const hero = getActiveHero();
         const report = [
-          `《史萊姆拼圖防衛戰 v5.1》${victory ? "🏆 通關戰報" : "⚔️ 冒險紀錄"}`,
+          `《史萊姆拼圖防衛戰 v11.0》${victory ? "🏆 通關戰報" : "⚔️ 冒險紀錄"}`,
           `難度：${diff.icon} ${diff.name} ｜ 模式：${mode.icon} ${mode.name} ｜ 英雄：${hero.icon} ${hero.name}`,
           `進度：第 ${wavesCleared}/${mode.maxWaves} 波（${biome.icon} ${biome.name}）｜ 擊殺：${battle.killsThisRun}`,
           `MVP：👑 ${mvpName} ｜ 撞牆：${rs.wallSlams || 0} ｜ 異常狀態：${rs.ailments || 0} ｜ 寶箱怪：${rs.mimicsKilled || 0}`,
@@ -1719,8 +1743,9 @@
       btnBuyBag.disabled = battle.inBattle;
       btnBuyBag.classList.add("hidden");
     }
-    btnSell.disabled = battle.inBattle || board.selectedUid == null;
-    if (btnSpit) btnSpit.classList.toggle("hidden", getUnlockedStage() < 1);
+    if (btnSell) btnSell.disabled = battle.inBattle || board.selectedUid == null;
+    const ctxBar = document.getElementById("board-context-actions");
+    if (ctxBar && (battle.inBattle || board.selectedUid == null)) ctxBar.classList.add("hidden");
     syncSandboxToggleUI();
 
     document.getElementById("start-crystal-count").textContent = state.save.crystals;
@@ -1730,7 +1755,16 @@
     syncCampActionDots();
   }
 
-  // === Start Altar Renderers ===
+  // === Start Altar Renderers (v11.0 Minimalist Launchpad & Single-Purpose Tabs) ===
+  function updateCampSelectionSub() {
+    const el = document.getElementById("camp-selection-sub");
+    if (!el) return;
+    const diff = getActiveDifficulty();
+    const mode = getActiveMode();
+    const mult = Math.round((diff.crystalMult || 1) * (mode.crystalMult || 1) * 100) / 100;
+    el.textContent = `${diff.icon} ${diff.name} · ${mode.icon} ${mode.name}（${mode.maxWaves} 波）· 結晶 ×${mult}`;
+  }
+
   function renderModeChoices() {
     const wrap = document.getElementById("mode-choices");
     if (!wrap) return;
@@ -1738,30 +1772,27 @@
     GAME_DATA.MODES.forEach(mode => {
       const unlocked = Boolean(state.save.unlockAllOverride) || mode.isUnlocked(state.save.progress);
       if (!unlocked && state.selectedModeId === mode.id) state.selectedModeId = "standard";
-      const card = document.createElement("div");
-      card.className = `mode-card${mode.id === state.selectedModeId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
-      card.innerHTML = `
-        <div class="mode-card-top">
-          <strong>${mode.icon} ${mode.name}</strong>
-          <span class="codex-badge">${unlocked ? `結晶×${mode.crystalMult}` : "🔒 未解鎖"}</span>
-        </div>
-        <p>${unlocked ? mode.desc : `解鎖條件：${mode.unlockText}`}</p>
-      `;
-      card.addEventListener("click", () => {
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = `camp-seg-pill mode-card${mode.id === state.selectedModeId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
+      const shortName = mode.name.replace(/\s*\(.*?\)/g, "");
+      pill.innerHTML = `<span>${unlocked ? mode.icon : "🔒"}</span><strong>${shortName}</strong>`;
+      pill.addEventListener("click", () => {
         if (!unlocked) { SFX.playShiver(); return; }
         state.selectedModeId = mode.id;
         SFX.playRotate();
         renderModeChoices();
       });
-      bindHoverDemo(card, {
+      bindHoverDemo(pill, {
         ...mode,
         demoKind: `mode_${mode.id}`,
         name: `${mode.icon} ${mode.name}`,
         customChips: [`共 ${mode.maxWaves} 波`, `結晶 ×${mode.crystalMult}`, unlocked ? "✓ 已解鎖" : "🔒 未解鎖"],
         desc: unlocked ? mode.desc : `解鎖條件：${mode.unlockText}（${mode.desc}）`
       });
-      wrap.appendChild(card);
+      wrap.appendChild(pill);
     });
+    updateCampSelectionSub();
   }
 
   function renderHeroChoices() {
@@ -1773,26 +1804,20 @@
     wrap.innerHTML = "";
     GAME_DATA.HEROES.forEach(hero => {
       const unlocked = isHeroUnlocked(hero);
-      const card = document.createElement("div");
-      card.className = `hero-card${hero.id === state.selectedHeroId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
-      card.innerHTML = `
-        <div class="hero-card-head">
-          <div class="hero-card-icon" style="background:${hero.color}">${unlocked ? hero.icon : "🔒"}</div>
-          <div>
-            <h4>${hero.name}</h4>
-            <small>${unlocked ? hero.title : (hero.unlockHint || `第 ${hero.unlockStage || 0} 章解鎖`)}</small>
-          </div>
-        </div>
-        <p><b>棋盤：</b>${hero.boardRule}</p>
-        <p><b>戰場：</b>${hero.battleRule}</p>
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = `hero-avatar-pill hero-card${hero.id === state.selectedHeroId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
+      pill.innerHTML = `
+        <span class="hero-card-icon" style="background:${hero.color}">${unlocked ? hero.icon : "🔒"}</span>
+        <strong>${hero.name.replace(/.*「|」/g, "") || hero.name}</strong>
       `;
-      card.addEventListener("click", () => {
+      pill.addEventListener("click", () => {
         if (!unlocked) { SFX.playShiver(); return; }
         state.selectedHeroId = hero.id;
         SFX.playRotate();
         renderHeroChoices();
       });
-      bindHoverDemo(card, unlocked
+      bindHoverDemo(pill, unlocked
         ? hero
         : {
             ...hero,
@@ -1800,17 +1825,51 @@
             customChips: [hero.unlockHint || `第 ${hero.unlockStage || 0} 章解鎖`],
             desc: `${hero.unlockHint || ""}｜棋盤：${hero.boardRule} 戰場：${hero.battleRule}`
           });
-      wrap.appendChild(card);
+      wrap.appendChild(pill);
     });
-    // Sync Camp Home Hero Spotlight Banner
+
+    // Render Focused Selected-Hero Spotlight Card (clean, 1 hero at a time!)
     const curHero = getActiveHero();
+    const spot = document.getElementById("hero-spotlight-card");
+    if (spot && curHero) {
+      const starterDef = curHero.starterItem ? GAME_DATA.ITEMS[curHero.starterItem] : null;
+      spot.innerHTML = `
+        <div class="hs-head">
+          <div class="hs-avatar" style="background:${curHero.color}">${curHero.icon}</div>
+          <div class="hs-title">
+            <h3>${curHero.name}</h3>
+            <small>${curHero.title}</small>
+          </div>
+          ${starterDef ? `<div class="hs-starter" title="開局附贈">${renderMiniPolyominoSVG(starterDef)}<small>開局附贈</small></div>` : ""}
+        </div>
+        <div class="hs-rules">
+          <div class="hs-rule-chip"><span>🧩 棋盤</span><p>${curHero.boardRule}</p></div>
+          <div class="hs-rule-chip"><span>⚔️ 戰場</span><p>${curHero.battleRule}</p></div>
+        </div>
+      `;
+    }
+
+    // Sync Camp Launchpad Hero Spotlight + Mini Equipped Gear Dots
     const hIcon = document.getElementById("camp-hero-preview-icon");
     const hName = document.getElementById("camp-hero-preview-name");
     const hSub = document.getElementById("camp-hero-preview-sub");
     const cProg = document.getElementById("camp-progress-sub");
+    const gearDots = document.getElementById("camp-home-gear-dots");
     if (hIcon) hIcon.textContent = curHero.icon;
-    if (hName) hName.textContent = `${curHero.name} · ${curHero.title}`;
-    if (hSub) hSub.textContent = curHero.battleRule || "準備好展開史萊姆冒險！";
+    if (hName) hName.textContent = curHero.name;
+    if (hSub) hSub.textContent = `${curHero.title} · 點擊更換勇者與裝備`;
+    if (gearDots) {
+      const slots = [
+        { k: "weapon", fallback: "🗡️" },
+        { k: "armor", fallback: "🛡️" },
+        { k: "trinket", fallback: "💍" }
+      ];
+      gearDots.innerHTML = slots.map(s => {
+        const id = state.save.equipped[s.k];
+        const eq = id && state.save.ownedEquipment[id] ? GAME_DATA.HERO_EQUIPMENT[id] : null;
+        return `<span class="mini-gear-dot${eq ? " filled" : ""}">${eq ? eq.icon : s.fallback}</span>`;
+      }).join("");
+    }
     if (cProg) {
       const best = state.save.progress.bestWave || 0;
       const vic = state.save.progress.victories || 0;
@@ -1851,6 +1910,8 @@
         writeSave(state.save);
         SFX.playRotate();
         renderHeroEquipmentRow();
+        renderHeroChoices();
+        syncCampActionDots();
       });
       bindHoverDemo(btn, () => curEq
         ? {
@@ -1884,14 +1945,10 @@
           <span class="core-playstyle-tag">${core.tag || "構築核心"}</span>
         </div>
         <h4>${core.name}</h4>
-        <p>${core.desc}</p>
-        <div class="core-odds-bar-wrap">
-          <div class="core-odds-text"><span>機率偏置</span><span>${core.oddsLabel || "均衡"}</span></div>
-          <div class="core-odds-track"><div class="core-odds-fill" style="width:${core.oddsPct || 70}%;background:${core.color}"></div></div>
-        </div>
+        <div class="core-odds-chip">${core.oddsLabel || "均衡掉落"}</div>
         <div class="core-starter-strip">
           ${starter1 ? renderMiniPolyominoSVG(starter1) : ""}
-          <span>開局：${starter1 ? starter1.name : ""}</span>
+          <span>${starter1 ? starter1.name : ""}</span>
         </div>
       `;
       card.addEventListener("click", () => { state.selectedCoreId = core.id; SFX.playRotate(); renderCoreChoices(); });
@@ -1906,19 +1963,23 @@
     const stage = getUnlockedStage();
     const crys = state.save.crystals || 0;
     const canForge = stage >= 2 && crys >= FORGE_COST;
+    const hasEmptyEquippableSlot = stage >= 2 && ["weapon", "armor", "trinket"].some(slot => {
+      if (state.save.equipped[slot]) return false;
+      return Object.values(GAME_DATA.HERO_EQUIPMENT || {}).some(eq => eq.slot === slot && (state.save.ownedEquipment[eq.id] || 0) > 0);
+    });
     const canTalent = stage >= 1 && (GAME_DATA.META_UPGRADES || []).some(node => {
       const lv = state.save.upgrades[node.id] || 0;
       return lv < node.maxLevel && isNodeUnlocked(node) && crys >= (node.baseCost + lv * node.stepCost);
     });
-    const canDeck = stage >= 3 && (
+    const canSummon = (stage >= 2 && canForge) || (stage >= 3 && (
       crys >= PACK_COST ||
       Object.values(GAME_DATA.ITEMS || {}).some(def => {
-        if (def.category === "tool" || !isCardUnlocked(def)) return false;
+        if (def.category === "tool" || def.unbuyable || !isCardUnlocked(def)) return false;
         const lv = getCardLevel(def.id);
         return lv < 5 && crys >= getCardUpgradeCost(lv);
       })
-    );
-    const dotMap = { heroes: canForge, talents: canTalent, deck: canDeck };
+    ));
+    const dotMap = { heroes: hasEmptyEquippableSlot, talents: canTalent, deck: canSummon };
     btns.forEach(btn => {
       const tab = btn.dataset.campTab;
       const show = Boolean(dotMap[tab]);
@@ -1936,7 +1997,7 @@
 
   function syncCampStageLocks() {
     const stage = getUnlockedStage();
-    const tabReq = { home: 0, codex: 0, talents: 1, heroes: 2, deck: 3 };
+    const tabReq = { home: 0, codex: 0, talents: 1, heroes: 2, deck: 2 };
     campNavBtns.forEach(btn => {
       const req = tabReq[btn.dataset.campTab] || 0;
       const locked = stage < req;
@@ -2008,8 +2069,8 @@
       const unlocked = stage >= req;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `diff-pill${d.id === state.selectedDifficultyId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
-      btn.innerHTML = `<strong>${unlocked ? d.icon : "🔒"} 難度：${d.name}</strong><small>${unlocked ? d.desc : `第 ${req} 章（第 ${req * 2} 波）解鎖`}</small>`;
+      btn.className = `camp-seg-pill diff-pill${d.id === state.selectedDifficultyId ? " selected" : ""}${!unlocked ? " locked" : ""}`;
+      btn.innerHTML = `<span>${unlocked ? d.icon : "🔒"}</span><strong>${d.name}</strong>`;
       btn.addEventListener("click", () => {
         if (!unlocked) { SFX.playShiver(); return; }
         state.selectedDifficultyId = d.id;
@@ -2025,6 +2086,7 @@
       });
       wrap.appendChild(btn);
     });
+    updateCampSelectionSub();
   }
 
   function getOnboardingCue() {
@@ -2078,7 +2140,17 @@
     });
   }
 
-  // === Card Pool & Booster Pack Modal ===
+  // === Unified Summon Altar & Card Upgrade Shelf (v11.0 🎁 召喚) ===
+  let activeDeckFilter = "all";
+  document.querySelectorAll("#deck-filter-pills .deck-filter-pill").forEach(pill => {
+    pill.addEventListener("click", () => {
+      activeDeckFilter = pill.dataset.df || "all";
+      document.querySelectorAll("#deck-filter-pills .deck-filter-pill").forEach(p => p.classList.toggle("active", p === pill));
+      SFX.playRotate();
+      renderDeckModal();
+    });
+  });
+
   function renderDeckModal(pullMessage = null) {
     document.getElementById("deck-crystal-count").textContent = state.save.crystals;
     const resBox = document.getElementById("deck-pack-result");
@@ -2090,27 +2162,61 @@
     }
 
     const packBtn = document.getElementById("btn-open-pack");
-    if (packBtn) packBtn.disabled = state.save.crystals < PACK_COST;
+    const deckUnlocked = isDeckUnlocked();
+    if (packBtn) {
+      packBtn.disabled = !deckUnlocked || state.save.crystals < PACK_COST;
+      packBtn.textContent = deckUnlocked ? `開啟卡包 (${PACK_COST}💎)` : "🔒 第 3 波解鎖";
+    }
+    const forgeBtn = document.getElementById("btn-forge-equip");
+    if (forgeBtn) {
+      const forgeUnlocked = getUnlockedStage() >= 2;
+      forgeBtn.disabled = !forgeUnlocked || state.save.crystals < FORGE_COST;
+      forgeBtn.textContent = forgeUnlocked ? `鍛造裝備 (${FORGE_COST}💎)` : "🔒 第 2 章解鎖";
+    }
+
+    const packSub = document.getElementById("summon-pack-sub");
+    if (packSub) {
+      const lockables = Object.values(GAME_DATA.ITEMS).filter(it => it.lockable && !it.unbuyable);
+      const ownedLock = lockables.filter(it => state.save.unlockedCards.includes(it.id)).length;
+      const rainbowReady = (state.save.progress.nightmareVictories || 0) >= 1 || (state.save.discoveredRecipes || []).length >= 12;
+      packSub.textContent = rainbowReady
+        ? `已解鎖 ${ownedLock}/${lockables.length} · 🌈 0.5% 神話開啟`
+        : `解鎖新卡 (${ownedLock}/${lockables.length}) 或自動升星`;
+    }
+    const forgeSub = document.getElementById("summon-forge-sub");
+    if (forgeSub) {
+      const totalEq = Object.keys(GAME_DATA.HERO_EQUIPMENT || {}).length;
+      const ownedEq = Object.values(state.save.ownedEquipment || {}).filter(lv => lv > 0).length;
+      forgeSub.textContent = `已收集 ${ownedEq} / ${totalEq} 件永久裝備`;
+    }
 
     const grid = document.getElementById("deck-grid");
     grid.innerHTML = "";
-    const cards = Object.values(GAME_DATA.ITEMS).filter(it => it.category !== "tool");
+    const cards = Object.values(GAME_DATA.ITEMS).filter(it => {
+      if (it.category === "tool") return false;
+      if (activeDeckFilter === "slime") return Boolean(it.isSlime);
+      if (activeDeckFilter === "gem") return Boolean(it.isMorphGem);
+      if (activeDeckFilter === "item") return it.category === "item";
+      return true;
+    });
     cards.forEach(def => {
       const unlocked = isCardUnlocked(def);
       const lv = getCardLevel(def.id);
       const isMax = lv >= 5;
       const upgCost = getCardUpgradeCost(lv);
+      const cf = def.colorFamily && GAME_DATA.COLOR_FAMILIES?.[def.colorFamily];
       const el = document.createElement("div");
       el.className = `deck-card${unlocked ? "" : " locked"} rarity-${def.rarity || "common"}`;
       el.innerHTML = `
-        <div class="codex-svg-box small">${renderMiniPolyominoSVG(def)}</div>
-        <div class="deck-card-info">
-          <strong>${def.name}</strong>
-          <small>${unlocked ? `Lv.${lv} / 5（威力 +${(lv - 1) * 10}%）` : "🔒 未解鎖（開啟卡包解鎖）"}</small>
+        <div class="deck-card-top">
+          ${cf ? `<span class="deck-color-dot">${cf.icon}</span>` : ""}
+          <span class="deck-lv-pill">${unlocked ? `Lv.${lv}` : "🔒"}</span>
         </div>
+        <div class="codex-svg-box small">${renderMiniPolyominoSVG(def)}</div>
+        <strong class="deck-card-name">${def.name.replace(/\s*\(.*?\)/g, "")}</strong>
         ${unlocked
-          ? `<button type="button" class="btn btn-warm btn-mini" ${isMax || state.save.crystals < upgCost ? "disabled" : ""}>${isMax ? "滿級" : `強化 ${upgCost}💎`}</button>`
-          : `<span class="codex-badge badge-boss">卡池鎖定</span>`}
+          ? `<button type="button" class="btn btn-warm btn-mini deck-upg-btn" ${isMax || state.save.crystals < upgCost ? "disabled" : ""}>${isMax ? "✨滿級" : `⬆️ ${upgCost}💎`}</button>`
+          : `<span class="deck-lock-tag">${def.isRainbow ? "🌈奇蹟限定" : "卡包解鎖"}</span>`}
       `;
       const btn = el.querySelector("button");
       if (btn && unlocked && !isMax) {
@@ -2133,12 +2239,6 @@
   function openDeckModal() {
     battle.paused = true;
     renderDeckModal();
-    const btnPack = document.getElementById("btn-open-pack");
-    if (btnPack) {
-      const unlocked = isDeckUnlocked();
-      btnPack.disabled = !unlocked || state.save.crystals < PACK_COST;
-      btnPack.textContent = unlocked ? `開啟卡包 (${PACK_COST} 💎) ✨` : "🔒 完成1場或第3波解鎖";
-    }
     modalDeck.classList.remove("hidden");
   }
 
@@ -2368,16 +2468,16 @@
   }
   btnSpeed.addEventListener("click", () => {
     battle.speedMult = battle.speedMult === 1 ? 2 : battle.speedMult === 2 ? 4 : 1;
-    btnSpeed.textContent = `⚡ ${battle.speedMult}x 倍速`;
+    btnSpeed.textContent = `⚡ ${battle.speedMult}x`;
     SFX.playRotate();
   });
   btnMute.addEventListener("click", () => { btnMute.textContent = SFX.toggleMute() ? "🔇 靜音" : "🔊 音效"; });
   const btnBgm = document.getElementById("btn-bgm");
   if (btnBgm) btnBgm.addEventListener("click", () => { btnBgm.textContent = SFX.toggleBgm() ? "🎵 音樂" : "🎵 關閉"; });
 
-  // v8.0 Progressive 5-Tab Native Camp Hub Router
+  // v11.0 Progressive 5-Tab Single-Purpose Camp Hub Router
   const campNavBtns = document.querySelectorAll("[data-camp-tab]");
-  const campTabReq = { home: 0, codex: 0, talents: 1, heroes: 2, deck: 3 };
+  const campTabReq = { home: 0, codex: 0, talents: 1, heroes: 2, deck: 2 };
   function switchCampTab(target, silent = false) {
     hideTooltip();
     const req = campTabReq[target] || 0;
@@ -2490,6 +2590,15 @@
       SFX.playRotate();
     });
   }
+  const btnCampHeroStage = document.getElementById("camp-hero-stage-btn");
+  if (btnCampHeroStage) {
+    btnCampHeroStage.addEventListener("click", () => switchCampTab("heroes"));
+  }
+  const btnGoSummonForge = document.getElementById("btn-go-summon-forge");
+  if (btnGoSummonForge) {
+    btnGoSummonForge.addEventListener("click", () => switchCampTab("deck"));
+  }
+
   const btnForgeEquip = document.getElementById("btn-forge-equip");
   if (btnForgeEquip) {
     btnForgeEquip.addEventListener("click", () => {
@@ -2498,6 +2607,8 @@
       const loot = awardRunEquipment(true, 8);
       writeSave(state.save);
       renderHeroEquipmentRow();
+      renderHeroChoices();
+      renderDeckModal(loot ? `⚒️ 鍛造成功：${loot.eq.icon} ${loot.eq.name} (Lv.${loot.nextLv})！` : null);
       refreshUI();
       if (loot && gachaAnim && !(typeof bot !== "undefined" && bot.enabled)) {
         gachaAnim.playReveal({
@@ -2520,7 +2631,34 @@
     modalUpgrades.classList.add("hidden");
     if (document.body.classList.contains("in-camp")) switchCampTab("home", true);
   });
-  document.getElementById("btn-reset-save").addEventListener("click", () => { state.save = structuredClone(defaultSave); writeSave(state.save); renderUpgradeTree(); openAltarModal("talents"); refreshUI(); });
+  let resetConfirmArm = false;
+  let resetConfirmTimer = null;
+  const btnResetSave = document.getElementById("btn-reset-save");
+  if (btnResetSave) {
+    btnResetSave.addEventListener("click", (e) => {
+      if (!resetConfirmArm) {
+        e.stopPropagation();
+        resetConfirmArm = true;
+        btnResetSave.textContent = "⚠️ 再點一次確認重置";
+        clearTimeout(resetConfirmTimer);
+        resetConfirmTimer = setTimeout(() => {
+          resetConfirmArm = false;
+          btnResetSave.textContent = "🔄 重置存檔";
+        }, 3200);
+        SFX.playShiver();
+        return;
+      }
+      resetConfirmArm = false;
+      clearTimeout(resetConfirmTimer);
+      btnResetSave.textContent = "🔄 重置存檔";
+      state.save = structuredClone(defaultSave);
+      writeSave(state.save);
+      renderUpgradeTree();
+      openAltarModal("home");
+      refreshUI();
+      SFX.playRotate();
+    });
+  }
   btnRestart.addEventListener("click", () => openAltarModal("home"));
   document.getElementById("btn-begin-run").addEventListener("click", startNewRun);
   document.getElementById("btn-gameover-retry").addEventListener("click", () => { modalGameOver.classList.add("hidden"); openAltarModal("home"); });
@@ -3178,7 +3316,7 @@
     if (codex.isOpen()) return;
     if (e.key === "1" || e.key === "2" || e.key === "3") {
       battle.speedMult = e.key === "1" ? 1 : e.key === "2" ? 2 : 4;
-      btnSpeed.textContent = `⚡ ${battle.speedMult}x 倍速`;
+      btnSpeed.textContent = `⚡ ${battle.speedMult}x`;
       SFX.playRotate();
       return;
     }
@@ -3224,12 +3362,11 @@
     if (battle.inBattle) {
       elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}`;
       const elRallyCard = document.getElementById("battle-rally-hint");
-      const elTacticRally = document.getElementById("tactic-rally-text");
-      const elTacticSub = document.getElementById("tactic-rally-sub");
       const hasFlag = !!battle.rallyFlag;
-      if (elRallyCard) elRallyCard.classList.toggle("active", hasFlag);
-      if (elTacticRally) elTacticRally.textContent = hasFlag ? "集結引導中" : "點擊戰場插旗";
-      if (elTacticSub) elTacticSub.textContent = hasFlag ? "點擊他處移旗 · 點此取消" : "引導角色移動走位";
+      if (elRallyCard) {
+        elRallyCard.classList.toggle("hidden", !hasFlag);
+        elRallyCard.classList.toggle("active", hasFlag);
+      }
       if (battle.hero.shield > 0) { elHeroShield.textContent = `🛡 ${Math.ceil(battle.hero.shield)}`; elHeroShield.classList.remove("hidden"); }
       else elHeroShield.classList.add("hidden");
 
