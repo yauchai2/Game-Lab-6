@@ -265,7 +265,7 @@
     getUnlockedStage,
     isLocked: () => battle.inBattle,
     onImpulseShield: (amt) => { battle.hero.shield += amt; },
-    onBubbleBurst: () => battle.triggerBubbleBurst(),
+    onBubbleBurst: (isLv5) => battle.triggerBubbleBurst(isLv5),
     onTutorialAction: (act) => advanceTutorial(act),
     getOnboardingCue: () => getOnboardingCue(),
     onRecipeDiscovered: (recipe) => {
@@ -655,6 +655,7 @@
     getHero: getActiveHero,
     onHoverEntity: handleBattleEntityHover,
     onFieldGold: (amt) => { state.gold += amt; refreshUI(); },
+    onEarnStarDust: (amt, reason) => earnStarDust(amt, reason),
     onFieldSlimeDrop: (def, shapeCells) => {
       gravityBag.dropItems([{ def, free: true, earned: true, shapeCells }]);
       recordDiscoveredShape(def, shapeCells);
@@ -772,6 +773,7 @@
     const diff = getActiveDifficulty();
     state.waveIndex = 0;
     state.gold = 3 + meta.startGold;
+    state.stardust = 0;
     state.freeBagPicksLeft = 0;
     state.rerollCountThisWave = 0;
     state.bagsBoughtThisRun = 0;
@@ -1079,6 +1081,10 @@
       const bIcons = { steam: "💨", superconduct: "⚡", caramel: "🍯", prism: "🌈" };
       (c.bleedKinds || []).forEach(k => { if (bIcons[k]) chips.push(bIcons[k]); });
     }
+    if (instance?.pumpLevel > 0) {
+      const pct = Math.round(instance.pumpLevel * (GAME_DATA.PUMP_CONFIG?.dmgPerLevel || 0.18) * 100);
+      chips.push(`🎈 打氣 +${instance.pumpLevel} (+${pct}%)`);
+    }
     if (instance?.isShiny) chips.push("✨ 閃光 (+25%傷/+20%血)");
     if (instance?.isFullBelly) chips.push("🍖 飽食巨化 (+20%傷/+45%擊退)");
     const chipHtml = chips.length ? `<div class="tt-chips">${chips.map(x => `<span>${x}</span>`).join("")}</div>` : "";
@@ -1086,10 +1092,20 @@
     const displayTitle = instance?.evolvedName ? `${tierPrefix}${instance.evolvedName}` : `${tierPrefix}${instance?.isShiny ? "✨ " : ""}${def.name || ""}${instance?.isHybrid ? " ✨" : ""}`;
     const descText = def.desc || def.battleRule || def.bonusDesc || "";
 
-    const renderKey = `${def.id || def.demoKind || displayTitle}|${tier}|${instance?.shapeInfo?.type || ""}|${chips.join(",")}|${descText}`;
+    const ms = def.id && GAME_DATA.CARD_MILESTONES ? GAME_DATA.CARD_MILESTONES[def.id] : null;
+    let msHtml = "";
+    if (ms) {
+      const curCardLv = getCardLevel(def.id);
+      msHtml = `<div class="tt-milestones">
+        ${ms[3] ? `<div class="tt-ms-row${curCardLv >= 3 ? " unlocked" : ""}"><span>${curCardLv >= 3 ? "✓" : "🔒"} Lv.3 ${ms[3].icon}${ms[3].title}</span><small>${ms[3].desc}</small></div>` : ""}
+        ${ms[5] ? `<div class="tt-ms-row${curCardLv >= 5 ? " unlocked" : ""}"><span>${curCardLv >= 5 ? "✓" : "🔒"} Lv.5 ${ms[5].icon}${ms[5].title}</span><small>${ms[5].desc}</small></div>` : ""}
+      </div>`;
+    }
+
+    const renderKey = `${def.id || def.demoKind || displayTitle}|${tier}|${instance?.pumpLevel || 0}|${instance?.shapeInfo?.type || ""}|${chips.join(",")}|${descText}|${ms ? getCardLevel(def.id) : 0}`;
     if (renderKey !== lastTooltipKey || elTooltip.classList.contains("hidden")) {
       lastTooltipKey = renderKey;
-      elTooltip.innerHTML = `<h4>${displayTitle}</h4>${chipHtml}<div class="tt-demo-wrap"><canvas class="tt-demo-canvas"></canvas></div>${descText ? `<div class="tt-desc">${descText}</div>` : ""}`;
+      elTooltip.innerHTML = `<h4>${displayTitle}</h4>${chipHtml}<div class="tt-demo-wrap"><canvas class="tt-demo-canvas"></canvas></div>${descText ? `<div class="tt-desc">${descText}</div>` : ""}${msHtml}`;
       elTooltip.classList.remove("hidden");
       const demoCanvas = elTooltip.querySelector(".tt-demo-canvas");
       if (tooltipDemo && demoCanvas) tooltipDemo.attach(demoCanvas, def, instance);
@@ -1109,6 +1125,7 @@
   const elMiniSheet = document.getElementById("mobile-mini-sheet");
   const elMiniName = document.getElementById("mini-sheet-name");
   const elMiniChips = document.getElementById("mini-sheet-chips");
+  const btnMiniPump = document.getElementById("mini-btn-pump");
   const btnMiniMorph = document.getElementById("mini-btn-morph");
   const btnMiniSpit = document.getElementById("mini-btn-spit");
   const btnMiniSell = document.getElementById("mini-btn-sell");
@@ -1139,6 +1156,7 @@
     chips.push(effPrice > 0 ? `購買 ${effPrice}💰` : "🎁 戰利品");
     if (canRecycle) chips.push(`回收 +${refund}💰`);
     elMiniChips.innerHTML = chips.map(t => `<span>${t}</span>`).join("");
+    if (btnMiniPump) btnMiniPump.classList.add("hidden");
     if (btnMiniMorph) btnMiniMorph.classList.add("hidden");
     if (btnMiniSpit) btnMiniSpit.classList.add("hidden");
     if (btnMiniSell) btnMiniSell.classList.toggle("hidden", !canRecycle);
@@ -1149,6 +1167,32 @@
     elMiniSheet.classList.remove("hidden");
   }
 
+  function handlePumpAction() {
+    if (battle.inBattle) return;
+    const res = board.pumpSelected((cost) => {
+      if (state.gold < cost) return false;
+      state.gold -= cost;
+      return true;
+    });
+    if (!res.ok) {
+      SFX.playShiver();
+      if (res.reason === "gold") showWaveBanner(`💰 金幣不足（本次打氣需 ${res.cost}💰）！`, "normal");
+      else if (res.reason === "maxed") showWaveBanner("🎈 已達打氣最高等級 +8！", "normal");
+      return;
+    }
+    const name = res.item?.evolvedName || res.item?.def?.name || "史萊姆";
+    if (res.outcome === "jump") showWaveBanner(`👑 Lv.5 奧義暴擊！「${name}」打氣連跳至 +${res.level}！`, "trial");
+    else if (res.outcome === "up") showWaveBanner(`🎈 打氣成功！「${name}」強化至 +${res.level}（傷害 +${res.level * 18}%）！`, "normal");
+    else if (res.outcome === "protected") showWaveBanner(`🛡️ Lv.3 覺醒護體生效！「${name}」擋下爆氣，僅降至 +${res.level}！`, "trial");
+    else if (res.outcome === "burst") showWaveBanner(`💥 啪！「${name}」過度充氣爆成暈眩扁餅，打氣歸零！`, "boss");
+    else showWaveBanner(`💨 嘶—— 漏了一點氣！「${name}」維持 +${res.level}！`, "normal");
+    refreshUI();
+    updateInspector(res.item);
+  }
+
+  const btnPump = document.getElementById("btn-pump");
+  if (btnPump) btnPump.addEventListener("click", handlePumpAction);
+  if (btnMiniPump) btnMiniPump.addEventListener("click", handlePumpAction);
   if (btnMiniMorph) btnMiniMorph.addEventListener("click", () => board.morphSelectedInPlace());
   if (btnMiniSpit) btnMiniSpit.addEventListener("click", () => { if (!battle.inBattle) board.spitSelectedItem(); });
   if (btnMiniSell) btnMiniSell.addEventListener("click", () => {
@@ -1227,7 +1271,20 @@
     }
     const canRot = Boolean(item.def?.isSlime && (item.volume || item.relCells?.length || 1) >= 2);
     const canSpit = getUnlockedStage() >= 1 && Boolean(item.swallowed && item.swallowed.length > 0);
+    const canPump = Boolean(item.def?.isSlime && item.def.category === "active" && GAME_DATA.PUMP_CONFIG);
     if (ctxBar) ctxBar.classList.remove("hidden");
+    if (btnPump) {
+      btnPump.classList.toggle("hidden", !canPump);
+      if (canPump) {
+        const pCfg = GAME_DATA.PUMP_CONFIG;
+        const pLv = item.pumpLevel || 0;
+        const isMax = pLv >= pCfg.maxLevel;
+        const cost = pCfg.getCost(pLv);
+        const pct = Math.round(pCfg.getSuccessChance(pLv) * 100);
+        btnPump.disabled = isMax || state.gold < cost;
+        btnPump.textContent = isMax ? "🎈 +8 MAX" : `🎈 ${pLv > 0 ? `+${pLv}→` : ""}${pct}% ${cost}💰`;
+      }
+    }
     if (btnRotate) btnRotate.classList.toggle("hidden", !canRot);
     if (btnSpit) {
       btnSpit.classList.toggle("hidden", !canSpit);
@@ -1251,6 +1308,16 @@
         chips.push(item.def.swallowable ? "🫧 可吞噬" : "道具");
       }
       elMiniChips.innerHTML = chips.map(t => `<span>${t}</span>`).join("");
+      if (btnMiniPump) {
+        btnMiniPump.classList.toggle("hidden", battle.inBattle || !canPump);
+        if (canPump) {
+          const pCfg = GAME_DATA.PUMP_CONFIG;
+          const pLv = item.pumpLevel || 0;
+          const cost = pCfg.getCost(pLv);
+          btnMiniPump.disabled = pLv >= pCfg.maxLevel || state.gold < cost;
+          btnMiniPump.textContent = pLv >= pCfg.maxLevel ? "🎈MAX" : `🎈${cost}💰`;
+        }
+      }
       if (btnMiniMorph) btnMiniMorph.classList.toggle("hidden", battle.inBattle || !item.def.isSlime || (item.volume || item.relCells.length) < 2);
       if (btnMiniSpit) btnMiniSpit.classList.toggle("hidden", battle.inBattle || !(item.swallowed && item.swallowed.length > 0));
       if (btnMiniSell) btnMiniSell.classList.toggle("hidden", battle.inBattle);
@@ -1427,6 +1494,11 @@
           });
         }
       }
+    }
+
+    // v11.5 Flawless wave clear bonus: +1 ⭐ Star Dust!
+    if ((battle.deathsThisWave || 0) === 0) {
+      earnStarDust(1, "flawless");
     }
 
     state.waveIndex++;
@@ -1746,6 +1818,13 @@
     if (btnSell) btnSell.disabled = battle.inBattle || board.selectedUid == null;
     const ctxBar = document.getElementById("board-context-actions");
     if (ctxBar && (battle.inBattle || board.selectedUid == null)) ctxBar.classList.add("hidden");
+    const btnSd = document.getElementById("btn-stardust-gacha");
+    if (btnSd) {
+      const sd = state.stardust || 0;
+      btnSd.textContent = `⭐ ${sd} 扭蛋`;
+      btnSd.classList.toggle("hidden", sd <= 0);
+      btnSd.disabled = battle.inBattle || sd <= 0;
+    }
     syncSandboxToggleUI();
 
     document.getElementById("start-crystal-count").textContent = state.save.crystals;
@@ -2205,6 +2284,14 @@
       const isMax = lv >= 5;
       const upgCost = getCardUpgradeCost(lv);
       const cf = def.colorFamily && GAME_DATA.COLOR_FAMILIES?.[def.colorFamily];
+      const ms = GAME_DATA.CARD_MILESTONES?.[def.id];
+      let msTag = "";
+      if (ms && unlocked) {
+        if (lv >= 5) msTag = `<span class="deck-ms-tag maxed">👑 奧義已開</span>`;
+        else if (lv === 4) msTag = `<span class="deck-ms-tag next">👑 升5解奧義</span>`;
+        else if (lv >= 3) msTag = `<span class="deck-ms-tag active">✨ 覺醒已開</span>`;
+        else if (lv === 2) msTag = `<span class="deck-ms-tag next">✨ 升3解覺醒</span>`;
+      }
       const el = document.createElement("div");
       el.className = `deck-card${unlocked ? "" : " locked"} rarity-${def.rarity || "common"}`;
       el.innerHTML = `
@@ -2214,6 +2301,7 @@
         </div>
         <div class="codex-svg-box small">${renderMiniPolyominoSVG(def)}</div>
         <strong class="deck-card-name">${def.name.replace(/\s*\(.*?\)/g, "")}</strong>
+        ${msTag}
         ${unlocked
           ? `<button type="button" class="btn btn-warm btn-mini deck-upg-btn" ${isMax || state.save.crystals < upgCost ? "disabled" : ""}>${isMax ? "✨滿級" : `⬆️ ${upgCost}💎`}</button>`
           : `<span class="deck-lock-tag">${def.isRainbow ? "🌈奇蹟限定" : "卡包解鎖"}</span>`}
@@ -2689,6 +2777,27 @@
     customChips: ["點擊草地插旗", "+25% 衝刺", "✨ 完美閃避 +22%充能"],
     desc: "點擊草地插旗即獲 +25% 戰術衝刺！在怪物紅圈引爆前靠插旗及時撤出，將觸發「✨ 完美閃避」令全隊 2.2 秒充能加速 +22% 反打！"
   });
+  bindHoverDemo(document.getElementById("btn-pump"), () => {
+    const it = board.items.find(i => i.uid === board.selectedUid);
+    const cfg = GAME_DATA.PUMP_CONFIG;
+    const pLv = it?.pumpLevel || 0;
+    const pct = Math.round((cfg ? cfg.getSuccessChance(pLv) : 0.95) * 100);
+    const cost = cfg ? cfg.getCost(pLv) : 2;
+    return {
+      id: "hud_jelly_pump",
+      demoKind: "mech_pressure",
+      name: "🎈 果凍打氣（高風險強化）",
+      customChips: [`目前 +${pLv} / +8`, `成功率 ${pct}%`, `每級傷害 +18%`],
+      desc: `花費 ${cost}💰 為選中史萊姆打氣增傷！失敗有一半機率「啪！」過度充氣爆成扁餅歸零（不銷毀史萊姆）；卡池 Lv.3 享首爆護體、Lv.5 有 25% 機率連跳 +2 級！`
+    };
+  });
+  bindHoverDemo(document.getElementById("btn-stardust-gacha"), () => ({
+    id: "hud_stardust",
+    demoKind: "hud_pack",
+    name: "⭐ 幸運星屑扭蛋（副幣博弈）",
+    customChips: [`目前 ⭐ ${state.stardust || 0}`, "不耗金幣", "1⭐輕抽 / 2⭐豪賭"],
+    desc: "擊殺精英（+1⭐）、頭目（+2⭐）、完美閃避（+1⭐）或無傷過波（+1⭐）即可累積星屑，隨時點擊免費抽稀有／史詩史萊姆、擴張背包或直出 ★2 階進化體！"
+  }));
   bindHoverDemo(document.getElementById("btn-rotate"), {
     demoKind: "ui_rotate",
     name: "↻ 旋轉與塑形 (快捷鍵 R)",
@@ -3106,7 +3215,121 @@
     });
   }
 
+  // === v11.5 Dual-Currency Star Dust Roulette (⭐ 幸運星屑扭蛋) ===
+  function earnStarDust(amount = 1, reason = "") {
+    if (!amount || amount <= 0) return;
+    state.stardust = (state.stardust || 0) + amount;
+    if (SFX.playStarDust) SFX.playStarDust();
+    refreshUI();
+  }
+
+  const modalStardust = document.getElementById("modal-stardust");
+  const btnStardustGacha = document.getElementById("btn-stardust-gacha");
+  const btnCloseStardust = document.getElementById("btn-close-stardust");
+  const btnSdRoll1 = document.getElementById("btn-stardust-roll-1");
+  const btnSdRoll2 = document.getElementById("btn-stardust-roll-2");
+
+  function syncStardustModal() {
+    const sd = state.stardust || 0;
+    const cnt = document.getElementById("stardust-modal-count");
+    if (cnt) cnt.textContent = sd;
+    if (btnSdRoll1) btnSdRoll1.disabled = sd < 1 || battle.inBattle;
+    if (btnSdRoll2) btnSdRoll2.disabled = sd < 2 || battle.inBattle;
+  }
+
+  function rollStarDust(cost) {
+    if (battle.inBattle || (state.stardust || 0) < cost) { SFX.playShiver(); return; }
+    state.stardust -= cost;
+    const pool = getEligibleLootPool(true, true);
+    const rarePool = pool.filter(d => d.rarity === "rare" || d.isMorphGem || (d.isSlime && (d.volume || 4) <= 2));
+    const epicPool = pool.filter(d => d.rarity === "epic" || (d.isSlime && (d.volume || 4) <= 1) || d.isMorphGem);
+    const slimePool = pool.filter(d => d.isSlime && d.category === "active");
+    const bags = GAME_DATA.CONTAINERS || [];
+    const pick = (arr, fallback) => (arr.length > 0 ? arr[Math.floor(Math.random() * arr.length)] : fallback);
+
+    const r = Math.random();
+    let dropDef = null, dropTier = 1, rarity = "rare", badge = "⭐ 星屑扭蛋", msg = "";
+
+    if (cost === 1) {
+      if (r < 0.55) {
+        dropDef = pick(rarePool, pool[0]);
+        rarity = dropDef?.rarity || "rare";
+        msg = `🌟 輕抽命中稀有戰利品：【${dropDef.name}】免費掉入行囊！`;
+      } else if (r < 0.80 && bags.length > 0 && board.getUnlockedCount() < board.getMaxUnlockedSlots()) {
+        dropDef = pick(bags, bags[0]);
+        rarity = dropDef.rarity || "rare";
+        badge = "🎒 免費背包";
+        msg = `🎒 星屑奇蹟！免費獲得擴張背包【${dropDef.name}】！`;
+      } else {
+        state.gold += 3;
+        SFX.playCoin();
+        msg = "💰 星屑化作驚喜金袋：+3 金幣！";
+      }
+    } else {
+      if (r < 0.30) {
+        dropDef = pick(epicPool, pick(rarePool, pool[0]));
+        rarity = "epic";
+        badge = "💫 史詩爆擊";
+        msg = `💫 豪賭中大獎！史詩【${dropDef.name}】免費空降行囊！`;
+      } else if (r < 0.50) {
+        dropDef = pick(slimePool, pool[0]);
+        dropTier = 2;
+        rarity = "epic";
+        badge = "★ 直出 2 階！";
+        msg = `👑 超級歐皇！直接空降 ★ 2 階【${dropDef.name}】進重力行囊！`;
+      } else if (r < 0.72 && bags.length > 0 && board.getUnlockedCount() < board.getMaxUnlockedSlots()) {
+        dropDef = pick(bags, bags[0]);
+        rarity = dropDef.rarity || "epic";
+        badge = "🎒 免費背包";
+        msg = `🎒 豪賭掉出免費擴張背包：【${dropDef.name}】！`;
+      } else {
+        dropDef = pick(rarePool, pool[0]);
+        rarity = dropDef?.rarity || "rare";
+        msg = `🌟 獲得稀有戰利品：【${dropDef.name}】免費掉入行囊！`;
+      }
+    }
+
+    if (dropDef) {
+      gravityBag.dropItems([{ def: dropDef, free: true, earned: true, tier: dropTier }]);
+      if (gachaAnim && !(typeof bot !== "undefined" && bot.enabled)) {
+        gachaAnim.playReveal({
+          kind: dropDef.category === "bag" ? "bag" : "pack",
+          rarity,
+          title: dropTier >= 2 ? `★ ${dropDef.name}` : dropDef.name,
+          badgeText: badge,
+          subtitle: msg,
+          previewHtml: renderMiniPolyominoSVG(dropDef)
+        });
+      } else {
+        SFX.playSynthesize();
+      }
+    }
+    showWaveBanner(msg, rarity === "epic" ? "trial" : "normal");
+    if (modalStardust && (state.stardust || 0) <= 0) modalStardust.classList.add("hidden");
+    else syncStardustModal();
+    refreshUI();
+  }
+
+  if (btnStardustGacha && modalStardust) {
+    btnStardustGacha.addEventListener("click", () => {
+      if (battle.inBattle || (state.stardust || 0) <= 0) return;
+      syncStardustModal();
+      modalStardust.classList.remove("hidden");
+      SFX.playRotate();
+    });
+  }
+  if (btnCloseStardust && modalStardust) {
+    btnCloseStardust.addEventListener("click", () => modalStardust.classList.add("hidden"));
+    modalStardust.addEventListener("click", (e) => {
+      if (e.target === modalStardust) modalStardust.classList.add("hidden");
+    });
+  }
+  if (btnSdRoll1) btnSdRoll1.addEventListener("click", () => rollStarDust(1));
+  if (btnSdRoll2) btnSdRoll2.addEventListener("click", () => rollStarDust(2));
+
   document.getElementById("dbg-add-gold").addEventListener("click", () => { state.gold += 20; SFX.playCoin(); refreshUI(); });
+  const btnDbgSd = document.getElementById("dbg-add-stardust");
+  if (btnDbgSd) btnDbgSd.addEventListener("click", () => { earnStarDust(3, "debug"); showWaveBanner("⭐ 已補充 +3 幸運星屑！", "trial"); });
   document.getElementById("dbg-add-crystal").addEventListener("click", () => { state.save.crystals += 50; writeSave(state.save); SFX.playCoin(); refreshUI(); });
   document.getElementById("dbg-unlock-all").addEventListener("click", () => { board.unlockAllSlots(); SFX.playSynthesize(); refreshUI(); });
   document.getElementById("dbg-unlock-progress").addEventListener("click", () => {

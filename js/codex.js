@@ -257,7 +257,7 @@ class CodexController {
             <div class="codex-svg-box">${this.renderSvg(def)}</div>
             <div class="codex-head-info">
               <div class="codex-title-line">
-                <h4>${def.name}${lv > 1 ? ` <small class="codex-lv">Lv.${lv}</small>` : ""}</h4>
+                <h4>${def.name}${lv > 1 ? ` <small class="codex-lv">Lv.${lv}${lv >= 5 ? "👑" : lv >= 3 ? "✨" : ""}</small>` : ""}</h4>
                 <span class="codex-price">${def.category === "bag" ? "免費" : def.unbuyable ? "🌈" : `💰${def.price}`}</span>
               </div>
               <div class="codex-badges">
