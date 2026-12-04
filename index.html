@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.json" />
   <title>史萊姆拼圖防衛戰 — 繪本軟物質原型 v8.0</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='26' fill='%23ff7a59'/><circle cx='23' cy='28' r='5' fill='%23fff'/><circle cx='41' cy='28' r='5' fill='%23fff'/><circle cx='24' cy='28' r='2.5' fill='%23332211'/><circle cx='42' cy='28' r='2.5' fill='%23332211'/></svg>" />
-  <link rel="stylesheet" href="styles.css?v=8.5.0" />
+  <link rel="stylesheet" href="styles.css?v=8.6.0" />
 </head>
 <body class="portrait-storybook in-camp">
   <div id="app" class="storybook-shell">
@@ -179,16 +179,19 @@
     <div id="tooltip" class="tooltip hidden"></div>
     <div id="mobile-drag-ghost" class="mobile-drag-ghost hidden"></div>
     <div id="mobile-mini-sheet" class="mobile-mini-sheet hidden">
-      <div class="mini-sheet-info">
-        <strong id="mini-sheet-name">史萊姆</strong>
-        <div id="mini-sheet-chips" class="mini-sheet-chips"></div>
+      <div class="mini-sheet-top">
+        <div class="mini-sheet-info">
+          <strong id="mini-sheet-name">史萊姆</strong>
+          <div id="mini-sheet-chips" class="mini-sheet-chips"></div>
+        </div>
+        <div class="mini-sheet-actions">
+          <button id="mini-btn-morph" type="button" class="btn btn-soft btn-mini">⟳</button>
+          <button id="mini-btn-spit" type="button" class="btn btn-soft btn-mini hidden">🫧</button>
+          <button id="mini-btn-sell" type="button" class="btn btn-danger btn-mini">💰</button>
+          <button id="mini-btn-close" type="button" class="btn btn-soft btn-mini">✕</button>
+        </div>
       </div>
-      <div class="mini-sheet-actions">
-        <button id="mini-btn-morph" type="button" class="btn btn-soft btn-mini">⟳</button>
-        <button id="mini-btn-spit" type="button" class="btn btn-soft btn-mini hidden">🫧</button>
-        <button id="mini-btn-sell" type="button" class="btn btn-danger btn-mini">💰</button>
-        <button id="mini-btn-close" type="button" class="btn btn-soft btn-mini">✕</button>
-      </div>
+      <canvas id="mini-sheet-demo" class="mini-sheet-demo hidden"></canvas>
     </div>
 
     <!-- ================================================================
@@ -496,16 +499,17 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-  <script src="js/phaser_fx.js?v=8.5.0"></script>
-  <script src="js/audio.js?v=8.5.0"></script>
-  <script src="js/data.js?v=8.5.0"></script>
-  <script src="js/physics.js?v=8.5.0"></script>
-  <script src="js/board.js?v=8.5.0"></script>
-  <script src="js/battle.js?v=8.5.0"></script>
-  <script src="js/codex.js?v=8.5.0"></script>
-  <script src="js/gravity_bag.js?v=8.5.0"></script>
-  <script src="js/chest_stage.js?v=8.5.0"></script>
-  <script src="js/debug_ai.js?v=8.5.0"></script>
-  <script src="js/main.js?v=8.5.0"></script>
+  <script src="js/phaser_fx.js?v=8.6.0"></script>
+  <script src="js/audio.js?v=8.6.0"></script>
+  <script src="js/data.js?v=8.6.0"></script>
+  <script src="js/physics.js?v=8.6.0"></script>
+  <script src="js/board.js?v=8.6.0"></script>
+  <script src="js/battle.js?v=8.6.0"></script>
+  <script src="js/codex.js?v=8.6.0"></script>
+  <script src="js/gravity_bag.js?v=8.6.0"></script>
+  <script src="js/chest_stage.js?v=8.6.0"></script>
+  <script src="js/tooltip_demo.js?v=8.6.0"></script>
+  <script src="js/debug_ai.js?v=8.6.0"></script>
+  <script src="js/main.js?v=8.6.0"></script>
 </body>
 </html>

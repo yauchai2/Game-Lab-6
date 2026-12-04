@@ -152,7 +152,7 @@ class CodexController {
       const cores = GAME_DATA.CORES.filter(c => !q || `${c.name}${c.tag}${c.desc}`.toLowerCase().includes(q));
       grid.innerHTML = [
         ...heroes.map(h => `
-          <div class="codex-card">
+          <div class="codex-card" data-codex-hero="${h.id}">
             <div class="codex-card-head">
               <div class="codex-avatar" style="background:${h.color}">${h.icon}</div>
               <div>
@@ -165,7 +165,7 @@ class CodexController {
           </div>
         `),
         ...cores.map(c => `
-          <div class="codex-card">
+          <div class="codex-card" data-codex-core="${c.id}">
             <div class="codex-card-head">
               <div class="codex-avatar" style="background:${c.color}">${c.icon}</div>
               <div>
@@ -180,6 +180,7 @@ class CodexController {
           </div>
         `)
       ].join("") || `<div class="codex-empty">找不到符合的主角或核心。</div>`;
+      this.bindCodexHoverDemos(grid);
       return;
     }
 
@@ -243,7 +244,7 @@ class CodexController {
       }
 
       return `
-        <div class="codex-card rarity-${def.rarity || "common"}">
+        <div class="codex-card rarity-${def.rarity || "common"}" data-codex-item="${def.id}">
           <div class="codex-card-head">
             <div class="codex-svg-box">${this.renderSvg(def)}</div>
             <div class="codex-head-info">
@@ -268,6 +269,28 @@ class CodexController {
         </div>
       `;
     }).join("");
+    this.bindCodexHoverDemos(grid);
+  }
+
+  bindCodexHoverDemos(container) {
+    if (!container || !this.opts.onShowTooltip) return;
+    const attach = (el, def) => {
+      if (!def) return;
+      el.addEventListener("pointerenter", (e) => this.opts.onShowTooltip(def, null, e.clientX, e.clientY));
+      el.addEventListener("pointermove", (e) => this.opts.onShowTooltip(def, null, e.clientX, e.clientY));
+      el.addEventListener("pointerleave", () => { if (this.opts.onHideTooltip) this.opts.onHideTooltip(); });
+    };
+    const bagMap = new Map((GAME_DATA.CONTAINERS || []).map(b => [b.id, b]));
+    container.querySelectorAll("[data-codex-item]").forEach(el => {
+      const id = el.dataset.codexItem;
+      attach(el, GAME_DATA.ITEMS[id] || bagMap.get(id));
+    });
+    container.querySelectorAll("[data-codex-hero]").forEach(el => {
+      attach(el, (GAME_DATA.HEROES || []).find(h => h.id === el.dataset.codexHero));
+    });
+    container.querySelectorAll("[data-codex-core]").forEach(el => {
+      attach(el, (GAME_DATA.CORES || []).find(c => c.id === el.dataset.codexCore));
+    });
   }
 
   renderRecipesTab() {

@@ -262,7 +262,7 @@
     },
     onSelect: (item) => updateInspector(item),
     onHover: (item, cx, cy) => {
-      if (!item) { elTooltip.classList.add("hidden"); return; }
+      if (!item) { hideTooltip(); return; }
       showTooltip(item.def, item, cx, cy);
     },
     onShopPurchase: (shopIndex, price, bagBody) => {
@@ -387,7 +387,7 @@
     getFreePicksLeft: () => state.freeBagPicksLeft,
     rollShapeCells: (def) => board.getRandomShapeVariant(def),
     onHover: (body, cx, cy) => {
-      if (!body) { elTooltip.classList.add("hidden"); return; }
+      if (!body) { hideTooltip(); return; }
       const previewInst = (body.def.isSlime || (body.tier || 1) >= 2)
         ? { def: body.def, shapeInfo: body.shapeCells ? board.classifyShape(body.shapeCells) : null, pressure: 0, swallowed: [], computed: null, isShiny: Boolean(body.isShiny), tier: body.tier || 1 }
         : null;
@@ -418,7 +418,7 @@
       if (battle.inBattle) { showWaveBanner("戰鬥中無法更動行囊，請等待本波結束！", "normal"); return; }
       const effPrice = gravityBag.getEffectivePrice(body);
       if (state.gold < effPrice) { SFX.playShiver(); showWaveBanner(`金幣不足（需要 ${effPrice}💰，可拖進右下 💰回收）！`, "normal"); return; }
-      elTooltip.classList.add("hidden");
+      hideTooltip();
       gravityBag.removeBody(body.uid);
       board.startShopDrag(body.def, -1, clientX, clientY, body, isTouch);
       const ghost = document.getElementById("mobile-drag-ghost");
@@ -457,7 +457,7 @@
         getLootPool: (upgraded) => getEligibleLootPool(true, upgraded),
         renderMiniPolyominoSVG: (def) => renderMiniPolyominoSVG(def),
         onShowTooltip: (def, isShiny, cx, cy) => showTooltip(def, isShiny ? { def, isShiny: true, tier: 1 } : null, cx, cy),
-        onHideTooltip: () => { if (elTooltip) elTooltip.classList.add("hidden"); },
+        onHideTooltip: () => hideTooltip(),
         onResizeNeeded: () => { if (typeof scheduleAllResizes === "function") scheduleAllResizes(); },
         onClaim: (chosen, bonusGold) => {
           state.shopMode = "items";
@@ -654,7 +654,7 @@
 
       card.addEventListener("pointerenter", (e) => showTooltip(def, null, e.clientX, e.clientY));
       card.addEventListener("pointermove", (e) => showTooltip(def, null, e.clientX, e.clientY));
-      card.addEventListener("pointerleave", () => elTooltip.classList.add("hidden"));
+      card.addEventListener("pointerleave", () => hideTooltip());
 
       card.addEventListener("pointerdown", (e) => {
         if (e.button !== 0 || slot.sold) return;
@@ -713,15 +713,45 @@
     return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${rects}</svg>`;
   }
 
+  const tooltipDemo = typeof TooltipDemoEngine !== "undefined" ? new TooltipDemoEngine() : null;
+  const sheetDemo = typeof TooltipDemoEngine !== "undefined" ? new TooltipDemoEngine() : null;
+  let lastTooltipKey = "";
+
+  function hideTooltip() {
+    lastTooltipKey = "";
+    if (tooltipDemo) tooltipDemo.stop();
+    if (elTooltip) elTooltip.classList.add("hidden");
+  }
+
+  function bindHoverDemo(el, getDef, getInst = null) {
+    if (!el) return;
+    el.addEventListener("pointerenter", (e) => {
+      const def = typeof getDef === "function" ? getDef() : getDef;
+      if (!def) return;
+      const inst = typeof getInst === "function" ? getInst() : getInst;
+      showTooltip(def, inst, e.clientX, e.clientY);
+    });
+    el.addEventListener("pointermove", (e) => {
+      const def = typeof getDef === "function" ? getDef() : getDef;
+      if (!def) return;
+      const inst = typeof getInst === "function" ? getInst() : getInst;
+      showTooltip(def, inst, e.clientX, e.clientY);
+    });
+    el.addEventListener("pointerleave", () => hideTooltip());
+  }
+
   function showTooltip(def, instance, cx, cy) {
+    if (!def || !elTooltip) { hideTooltip(); return; }
     const chips = [];
     const tier = instance?.tier || 1;
     if (tier >= 3) chips.push("👑 3階王族");
     else if (tier === 2) chips.push("★ 2階");
-    if (instance && instance.def.isSlime) {
+    if (instance && instance.def?.isSlime) {
       if (instance.shapeInfo) chips.push(`${instance.shapeInfo.glyph || "◎"} ${instance.shapeInfo.label || ""}`);
       if (instance.pressure > 0) chips.push(`${instance.pressure >= 75 ? "🔥" : "🫧"} ${instance.pressure}%`);
       if (instance.swallowed?.length) chips.push(`🍽 ${instance.swallowed.length}/${board.getMaxStomach(instance)}`);
+    } else if (def.isSlime && def.category === "active") {
+      chips.push(def.attackStyle === "ranged" ? "🏹 遠程" : "⚔️ 近戰");
     }
     if (instance && instance.computed) {
       const c = instance.computed;
@@ -737,11 +767,27 @@
     if (instance?.isFullBelly) chips.push("🍖 飽食巨化 (+20%傷/+45%擊退)");
     const chipHtml = chips.length ? `<div class="tt-chips">${chips.map(x => `<span>${x}</span>`).join("")}</div>` : "";
     const tierPrefix = tier >= 3 ? "👑 " : tier === 2 ? "★ " : "";
-    const displayTitle = instance?.evolvedName ? `${tierPrefix}${instance.evolvedName}` : `${tierPrefix}${instance?.isShiny ? "✨ " : ""}${def.name}${instance?.isHybrid ? " ✨" : ""}`;
-    elTooltip.innerHTML = `<h4>${displayTitle}</h4>${chipHtml}<div class="tt-desc">${def.desc}</div>`;
-    elTooltip.classList.remove("hidden");
-    elTooltip.style.left = `${Math.min(window.innerWidth - 265, cx + 14)}px`;
-    elTooltip.style.top = `${Math.min(window.innerHeight - 150, Math.max(12, cy - 16))}px`;
+    const displayTitle = instance?.evolvedName ? `${tierPrefix}${instance.evolvedName}` : `${tierPrefix}${instance?.isShiny ? "✨ " : ""}${def.name || ""}${instance?.isHybrid ? " ✨" : ""}`;
+    const descText = def.desc || def.battleRule || def.bonusDesc || "";
+
+    const renderKey = `${def.id || def.demoKind || displayTitle}|${tier}|${instance?.shapeInfo?.type || ""}|${chips.join(",")}|${descText}`;
+    if (renderKey !== lastTooltipKey || elTooltip.classList.contains("hidden")) {
+      lastTooltipKey = renderKey;
+      elTooltip.innerHTML = `<h4>${displayTitle}</h4>${chipHtml}<div class="tt-demo-wrap"><canvas class="tt-demo-canvas"></canvas></div>${descText ? `<div class="tt-desc">${descText}</div>` : ""}`;
+      elTooltip.classList.remove("hidden");
+      const demoCanvas = elTooltip.querySelector(".tt-demo-canvas");
+      if (tooltipDemo && demoCanvas) tooltipDemo.attach(demoCanvas, def, instance);
+    }
+
+    // Smart viewport clamping (flips left/up automatically so animated canvas never clips off screen!)
+    const rectW = elTooltip.offsetWidth || 256;
+    const rectH = elTooltip.offsetHeight || 220;
+    let left = cx + 16;
+    if (left + rectW > window.innerWidth - 10) left = Math.max(10, cx - rectW - 16);
+    let top = cy - 18;
+    if (top + rectH > window.innerHeight - 10) top = Math.max(10, window.innerHeight - rectH - 12);
+    elTooltip.style.left = `${Math.round(left)}px`;
+    elTooltip.style.top = `${Math.round(Math.max(10, top))}px`;
   }
 
   const elMiniSheet = document.getElementById("mobile-mini-sheet");
@@ -751,6 +797,7 @@
   const btnMiniSpit = document.getElementById("mini-btn-spit");
   const btnMiniSell = document.getElementById("mini-btn-sell");
   const btnMiniClose = document.getElementById("mini-btn-close");
+  const elMiniDemo = document.getElementById("mini-sheet-demo");
   let selectedBagBodyUid = null;
 
   function openBagMiniSheet(body) {
@@ -760,10 +807,12 @@
     const def = body.def;
     const effPrice = gravityBag.getEffectivePrice(body);
     const refund = Math.max(1, Math.floor((def.price || 4) * 0.40));
+    const canRecycle = Boolean(body.stashed || body.earned);
     elMiniName.textContent = `${body.isShiny ? "✨ " : ""}${def.name}`;
     const chips = [];
     if (def.isSlime && body.shapeCells) {
       const sh = board.classifyShape(body.shapeCells);
+      chips.push(def.attackStyle === "ranged" ? "🏹 遠程" : "⚔️ 近戰");
       chips.push(`${sh.glyph} ${sh.label}`);
       if (body.isShiny) chips.push("✨ 閃光");
     } else if (def.isMorphGem) {
@@ -771,12 +820,16 @@
     } else if (def.swallowable) {
       chips.push("🫧 可吞噬");
     }
-    chips.push(effPrice > 0 ? `購買 ${effPrice}💰` : "🎁 免費拿取");
-    chips.push(`回收 +${refund}💰`);
+    chips.push(effPrice > 0 ? `購買 ${effPrice}💰` : "🎁 戰利品");
+    if (canRecycle) chips.push(`回收 +${refund}💰`);
     elMiniChips.innerHTML = chips.map(t => `<span>${t}</span>`).join("");
     if (btnMiniMorph) btnMiniMorph.classList.add("hidden");
     if (btnMiniSpit) btnMiniSpit.classList.add("hidden");
-    if (btnMiniSell) btnMiniSell.classList.remove("hidden");
+    if (btnMiniSell) btnMiniSell.classList.toggle("hidden", !canRecycle);
+    if (elMiniDemo && sheetDemo) {
+      elMiniDemo.classList.remove("hidden");
+      sheetDemo.attach(elMiniDemo, def, body.shapeCells ? { def, shapeInfo: board.classifyShape(body.shapeCells) } : null);
+    }
     elMiniSheet.classList.remove("hidden");
   }
 
@@ -787,8 +840,9 @@
     if (selectedBagBodyUid !== null) {
       const body = gravityBag.bodies.find(b => b.uid === selectedBagBodyUid);
       selectedBagBodyUid = null;
+      if (sheetDemo) sheetDemo.stop();
       if (elMiniSheet) elMiniSheet.classList.add("hidden");
-      if (body) {
+      if (body && (body.stashed || body.earned)) {
         const refund = Math.max(1, Math.floor((body.def.price || 4) * 0.40));
         gravityBag.removeBody(body.uid);
         state.gold += refund;
@@ -801,7 +855,11 @@
     const g = board.sellSelected();
     if (g > 0) { state.gold += g; refreshUI(); }
   });
-  if (btnMiniClose) btnMiniClose.addEventListener("click", () => { selectedBagBodyUid = null; board.selectedUid = null; updateInspector(null); });
+  if (btnMiniClose) btnMiniClose.addEventListener("click", () => {
+    selectedBagBodyUid = null; board.selectedUid = null;
+    if (sheetDemo) sheetDemo.stop();
+    updateInspector(null);
+  });
 
   const btnTouchMorph = document.getElementById("btn-touch-morph");
   if (btnTouchMorph) {
@@ -845,6 +903,7 @@
       if (elInspector) elInspector.innerHTML = "";
       btnSell.disabled = true;
       if (btnSpit) btnSpit.disabled = true;
+      if (sheetDemo) sheetDemo.stop();
       if (elMiniSheet) elMiniSheet.classList.add("hidden");
       return;
     }
@@ -870,6 +929,10 @@
       if (btnMiniMorph) btnMiniMorph.classList.toggle("hidden", battle.inBattle || !item.def.isSlime || (item.volume || item.relCells.length) < 2);
       if (btnMiniSpit) btnMiniSpit.classList.toggle("hidden", battle.inBattle || !(item.swallowed && item.swallowed.length > 0));
       if (btnMiniSell) btnMiniSell.classList.toggle("hidden", battle.inBattle);
+      if (elMiniDemo && sheetDemo) {
+        elMiniDemo.classList.remove("hidden");
+        sheetDemo.attach(elMiniDemo, item.def, item);
+      }
       elMiniSheet.classList.remove("hidden");
     }
   }
@@ -1314,6 +1377,7 @@
         <p><b>戰場：</b>${hero.battleRule}</p>
       `;
       card.addEventListener("click", () => { state.selectedHeroId = hero.id; SFX.playRotate(); renderHeroChoices(); });
+      bindHoverDemo(card, hero);
       wrap.appendChild(card);
     });
     // Sync Camp Home Hero Spotlight Banner
@@ -1395,6 +1459,7 @@
         </div>
       `;
       card.addEventListener("click", () => { state.selectedCoreId = core.id; SFX.playRotate(); renderCoreChoices(); });
+      bindHoverDemo(card, core);
       wrap.appendChild(card);
     });
   }
@@ -1581,6 +1646,7 @@
           renderDeckModal(`✨ 「${def.name}」已永久強化至 Lv.${lv + 1}！`);
         });
       }
+      bindHoverDemo(el, def);
       grid.appendChild(el);
     });
   }
@@ -1937,9 +2003,34 @@
     isSpoilerMode: () => Boolean(state.save.codexSpoilerMode),
     setSpoilerMode: (val) => { state.save.codexSpoilerMode = Boolean(val); writeSave(state.save); },
     renderMiniPolyominoSVG,
+    onShowTooltip: (def, inst, cx, cy) => showTooltip(def, inst, cx, cy),
+    onHideTooltip: () => hideTooltip(),
     onOpenChange: (isOpen) => {
+      if (!isOpen) hideTooltip();
       if (!document.body.classList.contains("in-camp")) battle.paused = isOpen;
     }
+  });
+
+  // v8.6 Micro-Tutorial Hover Animations on key Action Buttons!
+  bindHoverDemo(document.getElementById("battle-rally-hint"), {
+    demoKind: "ui_rally",
+    name: "🚩 戰場插旗走位教學",
+    desc: "戰鬥中點擊草地任何位置插旗，英雄與全體史萊姆將立即獲得 +25% 戰術衝刺，輕鬆躲避怪物紅圈預警或繞背反打！再次點擊旗幟即可收回。"
+  });
+  bindHoverDemo(document.getElementById("btn-rotate"), {
+    demoKind: "ui_rotate",
+    name: "↻ 旋轉與塑形 (快捷鍵 R)",
+    desc: "拖曳或選取多格史萊姆／裝備時點擊旋轉，靈活貼合棋盤空位；把 4 格史萊姆壓成 1×4 長條更可變身為穿透雷射光柱！"
+  });
+  bindHoverDemo(document.getElementById("btn-spit"), {
+    demoKind: "ui_spit",
+    name: "🫧 吐出肚內裝備",
+    desc: "選取肚裡裝有武器、食物或寶石的史萊姆後點擊，即可將裝備重新吐回棋盤空位，自由重新搭配！"
+  });
+  bindHoverDemo(document.getElementById("btn-synthesize"), {
+    demoKind: "ui_synthesize",
+    name: "✨ 史萊姆雙色合成進化",
+    desc: "當相鄰兩隻史萊姆符合隱藏配方（或兩隻同種同階直接拖曳重疊）即可搓合升級為更強大的 2 階／3 階王族形態！"
   });
   const btnCodex = document.getElementById("btn-codex");
   if (btnCodex) btnCodex.addEventListener("click", () => codex.toggle());
