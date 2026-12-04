@@ -1,0 +1,1121 @@
+// v8.6 Universal Hover Demo Animation Engine (js/tooltip_demo.js)
+// Renders crisp, looping Amelicart storybook greybox/tactile Canvas 2D mini-demos inside
+// tooltips, mobile mini-sheets, Camp cards, Codex entries, and UI tutorial buttons!
+
+(function () {
+  const W = 232;
+  const H = 104;
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function easeOut(t) { return 1 - Math.pow(1 - clamp(t, 0, 1), 3); }
+  function easeInOut(t) {
+    const x = clamp(t, 0, 1);
+    return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    if (w <= 0 || h <= 0) return;
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  // Cute storybook slime sprite
+  function drawMiniSlime(ctx, x, y, r, color, accent, squish = 0, facing = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "rgba(56,36,20,0.18)";
+    ctx.beginPath(); ctx.ellipse(0, r * 0.85, r * 0.95, r * 0.34, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.scale(facing * (1 + squish * 0.22), Math.max(0.55, 1 - squish * 0.18));
+    ctx.fillStyle = color || "#ee6b47";
+    ctx.strokeStyle = "#4f321e"; ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.05);
+    ctx.bezierCurveTo(r * 1.15, -r * 0.4, r * 1.18, r * 0.85, 0, r * 0.85);
+    ctx.bezierCurveTo(-r * 1.18, r * 0.85, -r * 1.15, -r * 0.4, 0, -r * 1.05);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = accent || "rgba(255,255,255,0.45)";
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath(); ctx.ellipse(-r * 0.3, -r * 0.35, r * 0.26, r * 0.14, -0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    // Eyes
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.arc(-r * 0.22, r * 0.05, r * 0.22, 0, Math.PI * 2); ctx.arc(r * 0.34, r * 0.05, r * 0.22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#3a2518";
+    ctx.beginPath(); ctx.arc(-r * 0.16, r * 0.05, r * 0.11, 0, Math.PI * 2); ctx.arc(r * 0.40, r * 0.05, r * 0.11, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // Cute greybox enemy target dummy
+  function drawMiniEnemy(ctx, x, y, r = 10, hit = false, hpRatio = 1, shield = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "rgba(56,36,20,0.18)";
+    ctx.beginPath(); ctx.ellipse(0, r * 0.85, r * 0.9, r * 0.32, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = hit ? "#fff4cc" : "#679c59";
+    ctx.strokeStyle = "#3c5434"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Ears
+    ctx.beginPath(); ctx.moveTo(-r * 0.7, -2); ctx.lineTo(-r * 1.25, -r * 0.4); ctx.lineTo(-r * 0.45, -r * 0.6); ctx.fill();
+    // Eyes
+    if (hit) {
+      ctx.strokeStyle = "#3a2518"; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-4, -3); ctx.lineTo(-1, 0); ctx.lineTo(-4, 3);
+      ctx.moveTo(4, -3); ctx.lineTo(1, 0); ctx.lineTo(4, 3);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.arc(-3, -1, 2.3, 0, Math.PI * 2); ctx.arc(3, -1, 2.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#2b1c12";
+      ctx.beginPath(); ctx.arc(-3.5, -1, 1.2, 0, Math.PI * 2); ctx.arc(2.5, -1, 1.2, 0, Math.PI * 2); ctx.fill();
+    }
+    if (shield) {
+      ctx.strokeStyle = "#8ee4ff"; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(0, 0, r + 3.5, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (hpRatio < 1) {
+      const bw = 20;
+      ctx.fillStyle = "rgba(48,30,18,0.75)";
+      roundRect(ctx, -bw / 2, -r - 7, bw, 3.6, 2); ctx.fill();
+      ctx.fillStyle = hpRatio <= 0.25 ? "#ff5c5c" : "#8be068";
+      roundRect(ctx, -bw / 2, -r - 7, Math.max(0, bw * clamp(hpRatio, 0, 1)), 3.6, 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawMiniHero(ctx, x, y, color = "#56a06e", tunic = "#4da2e8", shield = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "rgba(56,36,20,0.18)";
+    ctx.beginPath(); ctx.ellipse(0, 13, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+    if (shield) {
+      ctx.fillStyle = "rgba(130,210,250,0.22)"; ctx.strokeStyle = "#82d2fa"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.fillStyle = tunic; roundRect(ctx, -7, -1, 14, 12, 4); ctx.fill();
+    ctx.fillStyle = "#f7be94"; ctx.beginPath(); ctx.arc(0, -7, 7.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, -10, 7.5, Math.PI, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#2b1c12"; ctx.beginPath(); ctx.arc(-2, -6.5, 1.3, 0, Math.PI * 2); ctx.arc(3, -6.5, 1.3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawGemBadge(ctx, x, y, color, accent, label = "💎") {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color || "#ff7eb3";
+    ctx.strokeStyle = "#4f321e"; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -11); ctx.lineTo(10, 0); ctx.lineTo(0, 11); ctx.lineTo(-10, 0); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = accent || "#fff"; ctx.globalAlpha = 0.7;
+    ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(4, -1); ctx.lineTo(0, 2); ctx.lineTo(-4, -1); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawArenaBg(ctx, w, h, tag = "") {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#cfe9f7");
+    grad.addColorStop(0.36, "#e6f5dc");
+    grad.addColorStop(0.37, "#cde0a8");
+    grad.addColorStop(1, "#b4ce88");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    // Subtle storybook ground oval
+    ctx.fillStyle = "rgba(242,220,168,0.34)";
+    ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.68, w * 0.44, h * 0.24, 0, 0, Math.PI * 2); ctx.fill();
+    if (tag) drawStageTag(ctx, w, tag);
+  }
+
+  function drawBoardBg(ctx, w, h, tag = "") {
+    ctx.fillStyle = "#5a4230";
+    ctx.fillRect(0, 0, w, h);
+    // Subtle 5x3 mini grid centered
+    const cs = 24;
+    const cols = 5, rows = 3;
+    const ox = Math.floor((w - cols * cs) / 2);
+    const oy = Math.floor((h - rows * cs) / 2) + 5;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        ctx.fillStyle = "#70533c";
+        roundRect(ctx, ox + c * cs + 2, oy + r * cs + 2, cs - 4, cs - 4, 4);
+        ctx.fill();
+      }
+    }
+    if (tag) drawStageTag(ctx, w, tag);
+    return { ox, oy, cs, cols, rows };
+  }
+
+  function drawStageTag(ctx, w, text) {
+    ctx.save();
+    ctx.font = "800 9.5px sans-serif";
+    const tw = Math.min(w - 14, ctx.measureText(text).width + 12);
+    ctx.fillStyle = "rgba(48, 30, 18, 0.82)";
+    roundRect(ctx, 6, 5, tw, 16, 8); ctx.fill();
+    ctx.fillStyle = "#ffe680";
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText(text, 12, 13.5);
+    ctx.restore();
+  }
+
+  function drawSparkRing(ctx, x, y, r, color, alpha = 0.8) {
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.strokeStyle = color; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.arc(x, y, Math.max(1, r), 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawProjectile(ctx, x, y, r, color, accent) {
+    ctx.save();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = accent || "#fff"; ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.42, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPointerHand(ctx, x, y, pressed = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(pressed ? 0.88 : 1, pressed ? 0.88 : 1);
+    ctx.font = "16px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("👆", 0, 0);
+    ctx.restore();
+  }
+
+  // === DEMO RESOLVER: maps ANY def / instance / spec to a crisp looping animation ===
+  function resolveSpec(def, instance = null) {
+    if (!def) return null;
+    if (def.demoKind) return { kind: def.demoKind, def, instance };
+
+    // 1. Support & Morph Gems (20 distinct animations!)
+    if (def.isMorphGem && def.morphType) {
+      return { kind: `gem_${def.morphType}`, def, instance };
+    }
+
+    // 2. Active Slimes (respects current board morph or beam shape if hovering a placed slime!)
+    if (def.category === "active" && def.isSlime) {
+      const morphs = instance?.computed?.morphs || [];
+      const shapeType = instance?.shapeInfo?.type || instance?.computed?.shapeType || null;
+      if (morphs.includes("meteor")) return { kind: "gem_meteor", def, instance };
+      if (morphs.includes("boomerang")) return { kind: "gem_boomerang", def, instance };
+      if (morphs.includes("turret")) return { kind: "gem_turret", def, instance };
+      if (morphs.includes("mine")) return { kind: "gem_mine", def, instance };
+      if (morphs.includes("spiral")) return { kind: "gem_spiral", def, instance };
+      if (morphs.includes("beam_conv") || shapeType === "beam") return { kind: "gem_beam_conv", def, instance };
+      return { kind: `slime_${def.id}`, def, instance };
+    }
+
+    // 3. Support Material Slimes (Pudding / Metal / Bubble)
+    if (def.id === "slime_pudding" || def.id === "slime_metal" || def.id === "slime_bubble") {
+      return { kind: def.id, def, instance };
+    }
+
+    // 4. Surgery Tools (Knife / Fuse / Mold)
+    if (def.category === "tool" && def.toolType) {
+      return { kind: `tool_${def.toolType}`, def, instance };
+    }
+
+    // 5. Expansion Containers / Bags
+    if (def.category === "bag") {
+      return { kind: "bag_container", def, instance };
+    }
+
+    // 6. Wind Chime (Empty-Space Relic)
+    if (def.isEmptyRelic) {
+      return { kind: "item_wind_chime", def, instance };
+    }
+
+    // 7. Shield Wall
+    if (def.id === "item_shield") {
+      return { kind: "item_shield", def, instance };
+    }
+
+    // 8. Swallowable Items (Sword / Gear / Onigiri / Chili / Clover) -> Drag-to-Swallow Tutorial!
+    if (def.swallowable) {
+      return { kind: "swallow_item", def, instance };
+    }
+
+    // 9. Heroes / Cores / Equipment / Recipes / Monsters / UI Tutorials
+    if (def.id && def.id.startsWith("hero_")) return { kind: def.id, def, instance };
+    if (def.id && def.id.endsWith("_core")) return { kind: def.id, def, instance };
+    if (def.id && def.id.startsWith("recipe_")) return { kind: "recipe_demo", def, instance };
+    if (def.sizeTier) return { kind: "monster_demo", def, instance };
+
+    return { kind: "generic_pulse", def, instance };
+  }
+
+  // === MAIN DRAW DISPATCHER ===
+  function renderFrame(ctx, spec, t) {
+    const { kind, def } = spec;
+    const color = def.color || "#ee6b47";
+    const accent = def.accent || "#fff0b3";
+    const cy = 62;
+
+    // ------------------------------------------------------------------
+    // A. ALL 20 SUPPORT & MORPH GEMS
+    // ------------------------------------------------------------------
+    if (kind === "gem_split") {
+      drawArenaBg(ctx, W, H, "💎 扇形多重分裂");
+      const p = (t % 1.8) / 1.8;
+      drawMiniSlime(ctx, 36, cy, 13, "#69b8f5", "#fff", p < 0.18 ? 0.8 : 0);
+      drawGemBadge(ctx, 18, cy + 16, color, accent);
+      const enemies = [[188, 36], [196, 62], [188, 86]];
+      const angles = [-0.26, 0, 0.26];
+      const hit = p > 0.72;
+      enemies.forEach(([ex, ey]) => drawMiniEnemy(ctx, ex, ey, 9.5, hit && p < 0.9, hit ? 0.55 : 1));
+      if (p < 0.8) {
+        const dist = easeOut(p / 0.75) * 148;
+        angles.forEach(a => {
+          const px = 46 + Math.cos(a) * dist, py = cy + Math.sin(a) * dist;
+          drawProjectile(ctx, px, py, 5.5, color, accent);
+        });
+      } else {
+        enemies.forEach(([ex, ey]) => drawSparkRing(ctx, ex, ey, (p - 0.8) * 70, accent, 1 - (p - 0.8) * 5));
+      }
+      return;
+    }
+
+    if (kind === "gem_orbit") {
+      drawArenaBg(ctx, W, H, "🌀 召喚護體星環切割");
+      drawMiniHero(ctx, 112, cy);
+      drawGemBadge(ctx, 26, cy + 16, color, accent);
+      const rad = 36;
+      const ePos = [[150, 56], [76, 66]];
+      ePos.forEach(([ex, ey], idx) => {
+        const angHit = Math.abs(Math.sin(t * 3.2 + idx * Math.PI)) > 0.88;
+        drawMiniEnemy(ctx, ex, ey, 9.5, angHit, 0.65);
+      });
+      ctx.save(); ctx.strokeStyle = "rgba(67,217,189,0.35)"; ctx.setLineDash([5, 5]); ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(112, cy, rad, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      for (let i = 0; i < 2; i++) {
+        const a = t * 3.8 + i * Math.PI;
+        const ox = 112 + Math.cos(a) * rad, oy = cy + Math.sin(a) * rad * 0.85;
+        drawProjectile(ctx, ox, oy, 7.5, color, accent);
+      }
+      return;
+    }
+
+    if (kind === "gem_nova") {
+      drawArenaBg(ctx, W, H, "✴️ 命中引爆 360° 新星");
+      const p = (t % 2.0) / 2.0;
+      drawMiniSlime(ctx, 32, cy, 12, "#ee6b47", "#ffd166", p < 0.15 ? 0.8 : 0);
+      drawGemBadge(ctx, 18, cy + 16, color, accent);
+      const tx = 148, ty = cy;
+      drawMiniEnemy(ctx, tx, ty, 11, p > 0.38 && p < 0.56, p > 0.4 ? 0.4 : 1);
+      drawMiniEnemy(ctx, 192, 42, 8.5, p > 0.72, p > 0.74 ? 0.55 : 1);
+      drawMiniEnemy(ctx, 192, 84, 8.5, p > 0.72, p > 0.74 ? 0.55 : 1);
+      if (p < 0.4) {
+        const x = lerp(44, tx, p / 0.4);
+        drawProjectile(ctx, x, cy, 6, color, accent);
+      } else {
+        const np = (p - 0.4) / 0.6;
+        drawSparkRing(ctx, tx, ty, np * 52, color, 1 - np);
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8 + 0.2;
+          drawProjectile(ctx, tx + Math.cos(a) * np * 56, ty + Math.sin(a) * np * 42, 4.5, color, accent);
+        }
+      }
+      return;
+    }
+
+    if (kind === "gem_bounce") {
+      drawArenaBg(ctx, W, H, "🟡 四壁與敵群高速彈射");
+      const pts = [[36, 62], [114, 34], [190, 56], [134, 88], [202, 74]];
+      const p = (t % 2.2) / 2.2;
+      const seg = Math.min(3, Math.floor(p * 4));
+      const lt = (p * 4) - seg;
+      drawMiniSlime(ctx, 30, 62, 12, "#f59d38", "#fff0c2", seg === 0 && lt < 0.3 ? 0.7 : 0);
+      drawGemBadge(ctx, 16, 78, color, accent);
+      [[114, 34], [190, 56], [134, 88]].forEach(([ex, ey], i) => {
+        drawMiniEnemy(ctx, ex, ey, 9.5, seg === i + 1 && lt < 0.35, seg > i ? 0.55 : 1);
+      });
+      // Dotted trajectory preview
+      ctx.save(); ctx.strokeStyle = "rgba(247,209,71,0.55)"; ctx.lineWidth = 1.6; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke(); ctx.restore();
+      const bx = lerp(pts[seg][0], pts[seg + 1][0], lt);
+      const by = lerp(pts[seg][1], pts[seg + 1][1], lt);
+      drawProjectile(ctx, bx, by, 6.2, color, accent);
+      return;
+    }
+
+    if (kind === "gem_chain") {
+      drawArenaBg(ctx, W, H, "⛓️ 命中連鎖閃電彈跳");
+      const p = (t % 1.8) / 1.8;
+      drawMiniSlime(ctx, 32, cy, 12, "#f2c641", "#fff8c9", p < 0.16 ? 0.8 : 0);
+      drawGemBadge(ctx, 18, cy + 16, color, accent);
+      const tgts = [[102, 54], [150, 74], [198, 46]];
+      tgts.forEach(([ex, ey], i) => {
+        const hit = p > 0.25 + i * 0.16;
+        drawMiniEnemy(ctx, ex, ey, 9.5, hit && p < 0.45 + i * 0.16, hit ? 0.55 : 1);
+      });
+      if (p > 0.2 && p < 0.85) {
+        const hops = p > 0.56 ? 3 : p > 0.40 ? 2 : 1;
+        ctx.save(); ctx.strokeStyle = "#78f0ff"; ctx.lineWidth = 2.8;
+        let lx = 42, ly = cy;
+        for (let i = 0; i < hops; i++) {
+          const [tx, ty] = tgts[i];
+          ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo((lx + tx) / 2, (ly + ty) / 2 - 9); ctx.lineTo(tx, ty); ctx.stroke();
+          lx = tx; ly = ty;
+        }
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (kind === "gem_fork") {
+      drawArenaBg(ctx, W, H, "🔱 首次命中 ±35° 分岔");
+      const p = (t % 1.9) / 1.9;
+      drawMiniSlime(ctx, 30, cy, 12, "#c77dff", "#f2e0ff", p < 0.15 ? 0.8 : 0);
+      drawGemBadge(ctx, 16, cy + 16, color, accent);
+      drawMiniEnemy(ctx, 118, cy, 10, p > 0.42 && p < 0.62, p > 0.44 ? 0.55 : 1);
+      drawMiniEnemy(ctx, 192, 34, 9, p > 0.8, p > 0.8 ? 0.6 : 1);
+      drawMiniEnemy(ctx, 192, 88, 9, p > 0.8, p > 0.8 ? 0.6 : 1);
+      if (p < 0.45) {
+        drawProjectile(ctx, lerp(42, 118, p / 0.45), cy, 6, color, accent);
+      } else {
+        const fp = (p - 0.45) / 0.55;
+        drawProjectile(ctx, lerp(118, 192, fp), lerp(cy, 34, fp), 5, color, accent);
+        drawProjectile(ctx, lerp(118, 192, fp), lerp(cy, 88, fp), 5, color, accent);
+      }
+      return;
+    }
+
+    if (kind === "gem_echo") {
+      drawArenaBg(ctx, W, H, "🔁 施法 0.24s 後殘影重放");
+      const p = (t % 2.0) / 2.0;
+      const sx = 36;
+      // Ghost echo slime behind
+      if (p > 0.24 && p < 0.72) {
+        ctx.save(); ctx.globalAlpha = 0.45;
+        drawMiniSlime(ctx, sx + 10, cy - 4, 13, color, accent, 0.7);
+        ctx.restore();
+      }
+      drawMiniSlime(ctx, sx, cy, 12, "#7c6cf0", "#e5e0ff", p < 0.16 ? 0.8 : 0);
+      drawGemBadge(ctx, 18, cy + 16, color, accent);
+      const hit1 = p > 0.42 && p < 0.58, hit2 = p > 0.70 && p < 0.88;
+      drawMiniEnemy(ctx, 186, cy, 11, hit1 || hit2, hit2 ? 0.3 : (p > 0.45 ? 0.65 : 1));
+      if (p < 0.48) drawProjectile(ctx, lerp(48, 186, p / 0.48), cy, 6, "#a08cff", "#fff");
+      if (p > 0.26 && p < 0.76) {
+        ctx.save(); ctx.globalAlpha = 0.82;
+        drawProjectile(ctx, lerp(48, 186, (p - 0.26) / 0.5), cy - 4, 5.2, "#d4bfff", "#fff");
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (kind === "gem_conc_aoe") {
+      drawArenaBg(ctx, W, H, "🎯 縮範圍 → 單體爆發 +45%");
+      const p = (t % 2.0) / 2.0;
+      drawGemBadge(ctx, 26, cy, color, accent);
+      const tx = 148, ty = cy;
+      const shrink = easeInOut(Math.min(1, p / 0.55));
+      const rad = lerp(42, 22, shrink);
+      drawMiniEnemy(ctx, tx, ty, 12, p > 0.58 && p < 0.8, p > 0.6 ? 0.22 : 1);
+      ctx.save(); ctx.strokeStyle = p > 0.55 ? "#ff4d2e" : "rgba(232,93,60,0.55)"; ctx.lineWidth = p > 0.55 ? 3.2 : 2;
+      ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.arc(tx, ty, rad, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      if (p > 0.56) {
+        drawSparkRing(ctx, tx, ty, (p - 0.56) * 75, "#ffe066", 1 - (p - 0.56) * 2.4);
+        ctx.save(); ctx.font = "900 13px sans-serif"; ctx.fillStyle = "#ffe066"; ctx.strokeStyle = "#4a2812"; ctx.lineWidth = 3;
+        ctx.strokeText("+45%!", tx - 18, ty - 22 - (p - 0.56) * 18); ctx.fillText("+45%!", tx - 18, ty - 22 - (p - 0.56) * 18);
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (kind === "gem_inc_aoe") {
+      drawArenaBg(ctx, W, H, "🌐 範圍擴大 +55% 覆蓋清場");
+      const p = (t % 2.0) / 2.0;
+      drawGemBadge(ctx, 26, cy, color, accent);
+      const tx = 144, ty = cy;
+      const rad = lerp(18, 52, easeOut(Math.min(1, p / 0.68)));
+      const hits = p > 0.55;
+      [[144, 62], [112, 46], [176, 48], [122, 82], [172, 80]].forEach(([ex, ey]) => {
+        drawMiniEnemy(ctx, ex, ey, 8.5, hits && p < 0.82, hits ? 0.5 : 1);
+      });
+      ctx.save(); ctx.fillStyle = "rgba(94,201,168,0.22)"; ctx.beginPath(); ctx.arc(tx, ty, rad, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 2.6; ctx.stroke(); ctx.restore();
+      return;
+    }
+
+    if (kind === "gem_heavy_kb") {
+      drawArenaBg(ctx, W, H, "🥊 超強擊退 → 💥 撞牆連鎖");
+      const p = (t % 2.0) / 2.0;
+      drawMiniSlime(ctx, 42, cy, 13, "#d94826", "#ffb84d", p < 0.2 ? 0.85 : 0);
+      drawGemBadge(ctx, 20, cy + 16, color, accent);
+      // Right arena wall
+      ctx.fillStyle = "#7a5136"; ctx.fillRect(W - 14, 24, 14, H - 24);
+      let ex = 104;
+      let hitWall = false;
+      if (p > 0.22 && p < 0.64) ex = lerp(104, W - 26, easeOut((p - 0.22) / 0.42));
+      else if (p >= 0.64) { hitWall = true; ex = lerp(W - 26, W - 44, (p - 0.64) / 0.36); }
+      drawMiniEnemy(ctx, ex, cy, 10.5, p > 0.22 && p < 0.78, hitWall ? 0.35 : (p > 0.22 ? 0.7 : 1));
+      if (p < 0.28) drawProjectile(ctx, lerp(54, 104, p / 0.28), cy, 6.5, color, accent);
+      if (hitWall) {
+        drawSparkRing(ctx, W - 18, cy, (p - 0.64) * 90, "#ffe478", 1 - (p - 0.64) * 2.8);
+        ctx.save(); ctx.font = "900 11px sans-serif"; ctx.fillStyle = "#ffe478"; ctx.strokeStyle = "#4a2812"; ctx.lineWidth = 3;
+        ctx.strokeText("💥撞牆!", W - 62, 36); ctx.fillText("💥撞牆!", W - 62, 36); ctx.restore();
+      }
+      return;
+    }
+
+    if (kind === "gem_execute") {
+      drawArenaBg(ctx, W, H, "💀 低血量處決斬殺");
+      const p = (t % 1.9) / 1.9;
+      drawMiniSlime(ctx, 44, cy, 12, color, accent, p > 0.3 && p < 0.5 ? 0.85 : 0);
+      drawGemBadge(ctx, 20, cy + 16, color, accent);
+      const ex = 156;
+      if (p < 0.62) {
+        drawMiniEnemy(ctx, ex, cy, 12, p > 0.46, 0.12);
+      } else {
+        drawSparkRing(ctx, ex, cy, (p - 0.62) * 95, "#ff85a2", 1 - (p - 0.62) * 2.6);
+        ctx.save(); ctx.font = "900 12px sans-serif"; ctx.fillStyle = "#ff85a2"; ctx.strokeStyle = "#4a1b2b"; ctx.lineWidth = 3;
+        ctx.strokeText("💀 處決!", ex - 22, cy - 16); ctx.fillText("💀 處決!", ex - 22, cy - 16); ctx.restore();
+      }
+      if (p > 0.42 && p < 0.72) {
+        ctx.save(); ctx.strokeStyle = "#ff4d7d"; ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.moveTo(ex - 16, cy - 16); ctx.lineTo(ex + 16, cy + 16);
+        ctx.moveTo(ex + 16, cy - 16); ctx.lineTo(ex - 16, cy + 16); ctx.stroke(); ctx.restore();
+      }
+      return;
+    }
+
+    if (kind === "gem_leech") {
+      drawArenaBg(ctx, W, H, "🩸 傷害轉化英雄生命回復");
+      const p = (t % 2.0) / 2.0;
+      const healDone = p > 0.72;
+      drawMiniHero(ctx, 50, cy);
+      // Mini hero HP bar rising
+      ctx.fillStyle = "rgba(48,30,18,0.75)"; roundRect(ctx, 34, cy - 24, 32, 4.5, 2); ctx.fill();
+      ctx.fillStyle = "#78e068"; roundRect(ctx, 34, cy - 24, 32 * (healDone ? 0.92 : 0.56), 4.5, 2); ctx.fill();
+      drawGemBadge(ctx, 20, cy + 16, color, accent);
+      drawMiniEnemy(ctx, 174, cy, 11, p > 0.22 && p < 0.42, p > 0.24 ? 0.55 : 1);
+      if (p < 0.25) drawProjectile(ctx, lerp(62, 174, p / 0.25), cy, 5, "#ff7890", "#fff");
+      else if (p < 0.78) {
+        const lp = (p - 0.25) / 0.53;
+        for (let k = 0; k < 3; k++) {
+          const t2 = clamp(lp * 1.25 - k * 0.12, 0, 1);
+          const ox = lerp(174, 50, t2);
+          const oy = cy - Math.sin(t2 * Math.PI) * (20 + k * 6);
+          drawProjectile(ctx, ox, oy, 4.2, "#ff5c7c", "#ffd6de");
+        }
+      } else {
+        drawSparkRing(ctx, 50, cy, (p - 0.78) * 95, "#8be068", 1 - (p - 0.78) * 4.5);
+      }
+      return;
+    }
+
+    if (kind === "gem_homing") {
+      drawArenaBg(ctx, W, H, "🧭 弧線自動追蹤導引");
+      const p = (t % 2.0) / 2.0;
+      drawMiniSlime(ctx, 34, cy + 8, 12, color, accent, p < 0.15 ? 0.8 : 0);
+      drawGemBadge(ctx, 18, cy + 20, color, accent);
+      const ex = 180, ey = 46 + Math.sin(t * 3.5) * 18;
+      drawMiniEnemy(ctx, ex, ey, 9.5, p > 0.78, p > 0.8 ? 0.55 : 1);
+      // Curved quadratic bezier homing path
+      const cx1 = 96, cy1 = 18;
+      ctx.save(); ctx.strokeStyle = "rgba(105,184,245,0.45)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(44, cy + 8); ctx.quadraticCurveTo(cx1, cy1, ex, ey); ctx.stroke(); ctx.restore();
+      const u = Math.min(1, p / 0.82);
+      const bx = (1 - u) * (1 - u) * 44 + 2 * (1 - u) * u * cx1 + u * u * ex;
+      const by = (1 - u) * (1 - u) * (cy + 8) + 2 * (1 - u) * u * cy1 + u * u * ey;
+      drawProjectile(ctx, bx, by, 5.5, color, accent);
+      return;
+    }
+
+    if (kind === "gem_haste") {
+      drawArenaBg(ctx, W, H, "⚡ 冷卻縮短 -28% 極速連發");
+      const p = (t % 1.4) / 1.4;
+      drawMiniSlime(ctx, 36, cy, 12, color, accent, Math.abs(Math.sin(t * 16)) * 0.6);
+      drawGemBadge(ctx, 18, cy + 16, color, accent);
+      drawMiniEnemy(ctx, 190, cy, 11, Math.sin(t * 22) > 0.4, 1 - p * 0.65);
+      for (let k = 0; k < 4; k++) {
+        const u = (p + k * 0.25) % 1;
+        drawProjectile(ctx, lerp(48, 190, u), cy + Math.sin(k * 2) * 5, 4.8, color, accent);
+      }
+      return;
+    }
+
+    if (kind === "gem_boomerang") {
+      drawArenaBg(ctx, W, H, "🪃 穿透折返雙重斬擊");
+      const p = (t % 2.1) / 2.1;
+      drawMiniSlime(ctx, 34, cy, 12, color, accent, p < 0.14 ? 0.75 : 0);
+      drawGemBadge(ctx, 18, cy + 16, color, accent);
+      const going = p < 0.5;
+      const u = going ? easeOut(p * 2) : 1 - easeInOut((p - 0.5) * 2);
+      const bx = lerp(46, 200, u);
+      const by = cy + (going ? -8 : 8) * Math.sin(u * Math.PI);
+      [112, 164].forEach(ex => {
+        const close = Math.abs(bx - ex) < 16;
+        drawMiniEnemy(ctx, ex, cy, 9.5, close, going ? 0.7 : 0.35);
+      });
+      ctx.save(); ctx.translate(bx, by); ctx.rotate(t * 18);
+      ctx.strokeStyle = color; ctx.lineWidth = 4.5; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.arc(0, 0, 10, -1.1, 1.1); ctx.stroke();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(0, 0, 9, -0.8, 0.8); ctx.stroke(); ctx.restore();
+      return;
+    }
+
+    if (kind === "gem_meteor") {
+      drawArenaBg(ctx, W, H, "☄️ 延遲天降巨型隕石");
+      const p = (t % 2.1) / 2.1;
+      drawGemBadge(ctx, 24, cy + 14, color, accent);
+      const tx = 142, ty = cy + 6;
+      const landed = p > 0.62;
+      [[124, 66], [156, 62], [142, 74]].forEach(([ex, ey]) => {
+        const push = landed ? easeOut((p - 0.62) / 0.38) * 16 : 0;
+        drawMiniEnemy(ctx, ex + (ex < tx ? -push : push), ey, 9, landed && p < 0.85, landed ? 0.35 : 1);
+      });
+      if (!landed) {
+        const prog = p / 0.62;
+        ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.arc(tx, ty, 32, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "rgba(255,87,51,0.22)"; ctx.beginPath(); ctx.arc(tx, ty, 32 * prog, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        const mx = lerp(tx + 55, tx, prog), my = lerp(-12, ty, prog);
+        drawProjectile(ctx, mx, my, 12, color, accent);
+      } else {
+        const ep = (p - 0.62) / 0.38;
+        drawSparkRing(ctx, tx, ty, 20 + ep * 42, color, 1 - ep);
+        drawSparkRing(ctx, tx, ty, 12 + ep * 28, accent, 1 - ep);
+      }
+      return;
+    }
+
+    if (kind === "gem_turret") {
+      drawArenaBg(ctx, W, H, "🗼 部署自動索敵果凍砲台");
+      const p = (t % 1.8) / 1.8;
+      drawMiniSlime(ctx, 32, cy + 8, 11, "#9a8a78", "#fff");
+      drawGemBadge(ctx, 18, cy + 20, color, accent);
+      // Turret at center-left
+      const tx = 86, ty = cy + 4;
+      const fireP = (t % 0.6) / 0.6;
+      ctx.save(); ctx.translate(tx, ty);
+      ctx.fillStyle = "#8a603c"; ctx.strokeStyle = "#443123"; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.ellipse(0, 8, 12, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, -1, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(-3, -4, 3, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      drawMiniEnemy(ctx, 188, cy, 10.5, fireP > 0.78, 1 - p * 0.55);
+      drawProjectile(ctx, lerp(tx + 10, 188, fireP), lerp(ty - 2, cy, fireP), 5, color, accent);
+      return;
+    }
+
+    if (kind === "gem_mine") {
+      drawArenaBg(ctx, W, H, "💣 拋灑感應地雷連環爆");
+      const p = (t % 2.2) / 2.2;
+      drawMiniSlime(ctx, 32, cy, 11, color, accent);
+      drawGemBadge(ctx, 18, cy + 16, color, accent);
+      const ex = lerp(208, 134, clamp(p / 0.62, 0, 1));
+      const boom = p > 0.62;
+      drawMiniEnemy(ctx, ex, cy, 10, boom && p < 0.86, boom ? 0.3 : 1);
+      [[102, 54], [134, 62], [116, 78]].forEach(([mx, my], idx) => {
+        if (boom && idx === 1) {
+          drawSparkRing(ctx, mx, my, (p - 0.62) * 95, "#ff7847", 1 - (p - 0.62) * 2.6);
+        } else {
+          ctx.fillStyle = "#b57a30"; ctx.beginPath(); ctx.arc(mx, my, 7, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = Math.sin(t * 14 + idx) > 0 ? "#ff4d3b" : "#ffe066";
+          ctx.beginPath(); ctx.arc(mx, my, 2.8, 0, Math.PI * 2); ctx.fill();
+        }
+      });
+      return;
+    }
+
+    if (kind === "gem_spiral") {
+      drawArenaBg(ctx, W, H, "🌪️ 6 發螺旋風暴彈幕橫掃");
+      const cx = 114, cy2 = cy;
+      drawMiniSlime(ctx, cx, cy2, 11, color, accent, Math.sin(t * 6) * 0.25);
+      drawGemBadge(ctx, 22, cy2 + 16, color, accent);
+      drawMiniEnemy(ctx, 186, 52, 9, Math.sin(t * 7) > 0.5, 0.55);
+      drawMiniEnemy(ctx, 48, 56, 9, Math.sin(t * 7 + 2) > 0.5, 0.55);
+      const p = (t % 1.8) / 1.8;
+      for (let i = 0; i < 6; i++) {
+        const ang = t * 2.2 + (Math.PI * 2 * i) / 6 + p * 1.9;
+        const rad = 14 + p * 56;
+        drawProjectile(ctx, cx + Math.cos(ang) * rad, cy2 + Math.sin(ang) * rad * 0.72, 4.8, color, accent);
+      }
+      return;
+    }
+
+    if (kind === "gem_beam_conv") {
+      drawArenaBg(ctx, W, H, "🔦 穿透掃射高壓雷射光柱");
+      const p = (t % 1.9) / 1.9;
+      drawMiniSlime(ctx, 36, cy, 12, color, accent, p > 0.2 && p < 0.8 ? 0.65 : 0);
+      const sweep = lerp(-0.22, 0.22, p);
+      const firing = p > 0.18 && p < 0.85;
+      [[128, 56], [174, 66], [202, 58]].forEach(([ex, ey]) => {
+        drawMiniEnemy(ctx, ex, ey, 9.5, firing, firing ? 0.45 : 1);
+      });
+      if (firing) {
+        const ex = 44 + Math.cos(sweep) * 180, ey = cy + Math.sin(sweep) * 180;
+        ctx.save(); ctx.lineCap = "round";
+        ctx.strokeStyle = color; ctx.globalAlpha = 0.68; ctx.lineWidth = 14;
+        ctx.beginPath(); ctx.moveTo(44, cy); ctx.lineTo(ex, ey); ctx.stroke();
+        ctx.strokeStyle = "#fff"; ctx.globalAlpha = 0.95; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(44, cy); ctx.lineTo(ex, ey); ctx.stroke(); ctx.restore();
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // B. 12 ACTIVE SLIMES (8 MELEE BRAWLERS vs 4 RANGED SPECIALISTS!)
+    // ------------------------------------------------------------------
+    if (kind === "slime_slime_pinball_2") {
+      drawArenaBg(ctx, W, H, "⚔️ 近戰肉彈本體連續彈撞");
+      const pts = [[38, 66], [116, 46], [180, 62], [136, 84], [48, 66]];
+      const p = (t % 2.1) / 2.1;
+      const seg = Math.min(3, Math.floor(p * 4));
+      const lt = p * 4 - seg;
+      [[116, 46], [180, 62], [136, 84]].forEach(([ex, ey], i) => {
+        drawMiniEnemy(ctx, ex, ey, 9.5, seg === i + 1 && lt < 0.4, seg > i ? 0.5 : 1);
+      });
+      const sx = lerp(pts[seg][0], pts[seg + 1][0], easeInOut(lt));
+      const sy = lerp(pts[seg][1], pts[seg + 1][1], easeInOut(lt));
+      drawMiniSlime(ctx, sx, sy, 12.5, color, accent, 0.75, pts[seg + 1][0] >= pts[seg][0] ? 1 : -1);
+      if (lt < 0.25 && seg > 0) drawSparkRing(ctx, pts[seg][0], pts[seg][1], lt * 110, accent, 1 - lt * 4);
+      return;
+    }
+
+    if (kind === "slime_slime_orbit_2") {
+      drawArenaBg(ctx, W, H, "⚔️ 近戰衝鋒＋自身旋風刀陣");
+      const p = (t % 2.0) / 2.0;
+      const sx = lerp(52, 134, Math.sin(p * Math.PI));
+      drawMiniSlime(ctx, sx, cy, 12, color, accent, 0.25);
+      drawMiniEnemy(ctx, 168, 56, 10, sx > 110, 0.55);
+      drawMiniEnemy(ctx, 158, 80, 9.5, sx > 110, 0.65);
+      for (let i = 0; i < 3; i++) {
+        const a = t * 5.2 + (Math.PI * 2 * i) / 3;
+        drawProjectile(ctx, sx + Math.cos(a) * 26, cy + Math.sin(a) * 22, 5.5, color, accent);
+      }
+      return;
+    }
+
+    if (kind === "slime_slime_magma_3") {
+      drawArenaBg(ctx, W, H, "⚔️ 近戰重錘破盾震飛");
+      const p = (t % 2.1) / 2.1;
+      const lunge = p < 0.45 ? easeInOut(p / 0.45) : (p < 0.65 ? 1 : 1 - (p - 0.65) / 0.35);
+      const sx = lerp(48, 128, lunge);
+      const smashed = p >= 0.45;
+      drawMiniSlime(ctx, sx, cy, 14.5, color, accent, smashed && p < 0.62 ? 0.95 : 0);
+      drawMiniEnemy(ctx, smashed ? lerp(156, 186, clamp((p - 0.45) / 0.35, 0, 1)) : 156, cy, 12, smashed && p < 0.72, smashed ? 0.45 : 1, !smashed);
+      if (smashed && p < 0.78) {
+        drawSparkRing(ctx, 148, cy, (p - 0.45) * 140, "#ffb84d", 1 - (p - 0.45) * 3);
+      }
+      return;
+    }
+
+    if (kind === "slime_slime_acid_4" || kind === "slime_slime_honey_2") {
+      const isHoney = kind === "slime_slime_honey_2";
+      drawArenaBg(ctx, W, H, isHoney ? "⚔️ 近戰撲擊焦糖緩速＋微回血" : "⚔️ 近戰飛撲爆出易傷酸池");
+      const p = (t % 2.1) / 2.1;
+      const jump = p < 0.4 ? p / 0.4 : 1;
+      const sx = lerp(46, 134, easeOut(jump));
+      const sy = cy - (p < 0.4 ? Math.sin((p / 0.4) * Math.PI) * 26 : 0);
+      const landed = p >= 0.4;
+      if (landed) {
+        ctx.save(); ctx.globalAlpha = 0.55; ctx.fillStyle = isHoney ? "#f5b841" : "#92c938";
+        ctx.beginPath(); ctx.ellipse(146, cy + 8, 38, 16, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+      drawMiniSlime(ctx, sx, sy, 13, color, accent, landed && p < 0.55 ? 0.9 : 0);
+      drawMiniEnemy(ctx, 164, cy + 2, 10.5, landed && Math.sin(t * 14) > 0.3, landed ? 0.5 : 1);
+      return;
+    }
+
+    if (kind === "slime_slime_vortex_4") {
+      drawArenaBg(ctx, W, H, "⚔️ 前排開出引力黑洞聚怪");
+      const p = (t % 2.1) / 2.1;
+      drawMiniSlime(ctx, 64, cy, 13.5, color, accent, 0.2);
+      const vx = 148, vy = cy;
+      ctx.save(); ctx.translate(vx, vy); ctx.rotate(t * 5);
+      ctx.fillStyle = "rgba(128,94,214,0.34)"; ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#e4d4ff"; ctx.lineWidth = 2.2; ctx.setLineDash([7, 5]);
+      ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      [[198, 38], [196, 86], [116, 38]].forEach(([sx, sy]) => {
+        const pull = easeInOut(Math.min(1, p / 0.8));
+        drawMiniEnemy(ctx, lerp(sx, vx, pull * 0.72), lerp(sy, vy, pull * 0.72), 8.5, p > 0.78, p > 0.8 ? 0.5 : 1);
+      });
+      return;
+    }
+
+    if (kind === "slime_slime_leaf_2") {
+      drawArenaBg(ctx, W, H, "⚔️ 近距葉斬擊退＋治療友軍");
+      const p = (t % 2.0) / 2.0;
+      drawMiniHero(ctx, 46, cy);
+      const sx = lerp(84, 126, Math.sin(clamp(p / 0.6, 0, 1) * Math.PI));
+      const hit = p > 0.28 && p < 0.55;
+      drawMiniSlime(ctx, sx, cy, 12, color, accent, hit ? 0.8 : 0);
+      drawMiniEnemy(ctx, hit ? 168 : 154, cy, 10, hit, hit ? 0.65 : 1);
+      if (p > 0.3) {
+        drawSparkRing(ctx, 46, cy, (p - 0.3) * 44, "#8be068", 1 - (p - 0.3) * 1.4);
+      }
+      return;
+    }
+
+    if (kind === "slime_slime_fire_4" || (def.category === "active" && def.attackStyle === "melee")) {
+      drawArenaBg(ctx, W, H, "⚔️ 近戰飛撲貼臉重壓衝擊");
+      const p = (t % 2.0) / 2.0;
+      const go = p < 0.42 ? easeOut(p / 0.42) : (p < 0.62 ? 1 : 1 - (p - 0.62) / 0.38);
+      const sx = lerp(46, 134, go);
+      const sy = cy - (p < 0.42 ? Math.sin((p / 0.42) * Math.PI) * 20 : 0);
+      const hit = p >= 0.42 && p < 0.72;
+      drawMiniSlime(ctx, sx, sy, 14, color, accent, hit ? 0.9 : 0);
+      [[156, 56], [174, 72]].forEach(([ex, ey]) => drawMiniEnemy(ctx, ex, ey, 9.5, hit, p > 0.44 ? 0.5 : 1));
+      if (hit) drawSparkRing(ctx, 148, cy, (p - 0.42) * 150, color, 1 - (p - 0.42) * 3.3);
+      return;
+    }
+
+    if (kind === "slime_slime_frost_4" || kind === "slime_slime_volt_1" || kind === "slime_slime_crystal_2" || kind === "slime_slime_cloud_2") {
+      const label = kind.includes("frost") ? "🏹 遠程寒冰減速掩護" : kind.includes("volt") ? "🏹 遠程跳躍連鎖電弧" : kind.includes("crystal") ? "🏹 遠程稜鏡三段彈射" : "🏹 留白格越多威力越強";
+      drawArenaBg(ctx, W, H, label);
+      const p = (t % 1.8) / 1.8;
+      drawMiniSlime(ctx, 38, cy, 12.5, color, accent, p < 0.16 ? 0.75 : 0);
+      const hit = p > 0.68;
+      drawMiniEnemy(ctx, 184, cy, 11, hit && p < 0.88, hit ? 0.55 : 1);
+      if (kind.includes("volt") && p > 0.25 && p < 0.75) {
+        ctx.save(); ctx.strokeStyle = "#ffe869"; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(50, cy); ctx.lineTo(118, cy - 10); ctx.lineTo(184, cy); ctx.stroke(); ctx.restore();
+      } else if (p < 0.72) {
+        drawProjectile(ctx, lerp(50, 184, p / 0.72), cy, 6, color, accent);
+      } else {
+        drawSparkRing(ctx, 184, cy, (p - 0.72) * 110, color, 1 - (p - 0.72) * 3.5);
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // C. SUPPORT MATERIAL SLIMES (Pudding / Metal / Bubble)
+    // ------------------------------------------------------------------
+    if (kind === "slime_pudding") {
+      const g = drawBoardBg(ctx, W, H, "🍮 震動撞上布丁 → 四向放大充能");
+      const p = (t % 2.0) / 2.0;
+      const cx = g.ox + 2.5 * g.cs, cy2 = g.oy + 1.5 * g.cs;
+      const hit = p > 0.38;
+      // Left fire triggers wave -> hits pudding -> expands to right & top slimes!
+      drawMiniSlime(ctx, g.ox + 1.5 * g.cs, cy2, 9.5, "#ee6b47", "#ffd166", p < 0.2 ? 0.8 : 0);
+      drawMiniSlime(ctx, cx, cy2, 11, color, accent, hit && p < 0.65 ? 1.1 : 0);
+      drawMiniSlime(ctx, g.ox + 3.5 * g.cs, cy2, 9.5, "#52b4e3", "#dff6ff", p > 0.62 ? 0.7 : 0);
+      drawMiniSlime(ctx, cx, g.oy + 0.5 * g.cs, 9, "#73bf56", "#dff7c6", p > 0.62 ? 0.7 : 0);
+      if (!hit) drawSparkRing(ctx, g.ox + 1.5 * g.cs, cy2, p * 75, "#fff6dc", 1 - p * 2.4);
+      else drawSparkRing(ctx, cx, cy2, (p - 0.38) * 95, "#ffd95a", 1 - (p - 0.38) * 1.6);
+      return;
+    }
+
+    if (kind === "slime_metal") {
+      const g = drawBoardBg(ctx, W, H, "🪞 剛性反彈震動＋主角護盾 +5");
+      const p = (t % 2.0) / 2.0;
+      const lx = g.ox + 1.5 * g.cs, rx = g.ox + 3.0 * g.cs, cy2 = g.oy + 1.5 * g.cs;
+      drawMiniSlime(ctx, lx, cy2, 10.5, "#ee6b47", "#ffd166", p < 0.16 || p > 0.78 ? 0.8 : 0);
+      // Metal block
+      ctx.fillStyle = color; ctx.strokeStyle = "#e3ebf5"; ctx.lineWidth = 2;
+      roundRect(ctx, rx - 10, cy2 - 10, 20, 20, 5); ctx.fill(); ctx.stroke();
+      const bx = p < 0.5 ? lerp(lx + 10, rx - 10, p * 2) : lerp(rx - 10, lx + 10, (p - 0.5) * 2);
+      drawProjectile(ctx, bx, cy2, 4.8, "#9edbff", "#fff");
+      if (p > 0.45 && p < 0.72) drawSparkRing(ctx, rx, cy2, (p - 0.45) * 90, "#9edbff", 1 - (p - 0.45) * 3.5);
+      return;
+    }
+
+    if (kind === "slime_bubble") {
+      const g = drawBoardBg(ctx, W, H, "🫧 吸收 4 次震動 → 紫波回血");
+      const p = (t % 2.2) / 2.2;
+      const cx = g.ox + 2.5 * g.cs, cy2 = g.oy + 1.5 * g.cs;
+      const burst = p > 0.72;
+      const grow = burst ? 0 : p * 0.5;
+      drawMiniSlime(ctx, cx, cy2, 11 * (1 + grow), color, accent, burst ? 1.1 : 0);
+      if (burst) drawSparkRing(ctx, cx, cy2, (p - 0.72) * 165, "#e4b3ff", 1 - (p - 0.72) * 3.5);
+      else drawSparkRing(ctx, cx, cy2, 24 - ((t * 34) % 16), "#fff0ff", 0.65);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // D. SWALLOWABLE ITEMS, WIND CHIME, SHIELD & 3 SURGERY TOOLS
+    // ------------------------------------------------------------------
+    if (kind === "swallow_item") {
+      const iconMap = { item_sword: "🗡️", item_onigiri: "🍙", item_chili: "🌶️", item_gear: "⚙️", item_clover: "🍀" };
+      const icon = iconMap[def.id] || "✨";
+      const g = drawBoardBg(ctx, W, H, `🫧 拖進史萊姆肚內零佔格吞噬！`);
+      const p = (t % 2.4) / 2.4;
+      const sx = g.ox + 3.2 * g.cs, sy = g.oy + 1.5 * g.cs;
+      const swallowed = p > 0.56;
+      drawMiniSlime(ctx, sx, sy, 17, "#ee6b47", "#ffd166", swallowed && p < 0.75 ? 1.05 : 0);
+      if (!swallowed) {
+        const u = easeInOut(clamp(p / 0.56, 0, 1));
+        const ix = lerp(g.ox + 1.1 * g.cs, sx, u);
+        const iy = lerp(sy, sy - 6, Math.sin(u * Math.PI));
+        ctx.font = "16px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(icon, ix, iy);
+        drawPointerHand(ctx, ix + 6, iy + 13, true);
+      } else {
+        // Item glows inside transparent slime belly!
+        ctx.save(); ctx.globalAlpha = 0.85;
+        ctx.font = "13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(icon, sx, sy + 2);
+        ctx.restore();
+        drawSparkRing(ctx, sx, sy, (p - 0.56) * 95, "#ffe680", 1 - (p - 0.56) * 2.2);
+      }
+      return;
+    }
+
+    if (kind === "item_wind_chime") {
+      const g = drawBoardBg(ctx, W, H, "🎐 周圍留白越多 → 同行同列增傷");
+      const cx = g.ox + 2 * g.cs, cy2 = g.oy + 1 * g.cs;
+      // Highlight empty cells with swaying mint grass
+      const empties = [[1, 0], [2, 0], [3, 0], [1, 1], [3, 1], [1, 2], [2, 2], [3, 2]];
+      empties.forEach(([c, r]) => {
+        ctx.fillStyle = "rgba(122,214,176,0.34)";
+        roundRect(ctx, g.ox + c * g.cs + 2, g.oy + r * g.cs + 2, g.cs - 4, g.cs - 4, 4); ctx.fill();
+      });
+      ctx.font = "15px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("🎐", cx + g.cs * 0.5, cy2 + g.cs * 0.5);
+      drawMiniSlime(ctx, g.ox + 0.5 * g.cs, cy2 + g.cs * 0.5, 9, "#9fd4f5", "#fff", Math.sin(t * 7) * 0.35);
+      drawMiniSlime(ctx, g.ox + 4.5 * g.cs, cy2 + g.cs * 0.5, 9, "#ee6b47", "#ffd166", Math.sin(t * 7) * 0.35);
+      return;
+    }
+
+    if (kind === "item_shield") {
+      drawArenaBg(ctx, W, H, "🛡️ 開戰護盾＋25% 反彈敵彈");
+      const p = (t % 2.0) / 2.0;
+      drawMiniHero(ctx, 52, cy, "#56a06e", "#4da2e8", true);
+      drawMiniEnemy(ctx, 188, cy, 10.5, p > 0.85, p > 0.86 ? 0.6 : 1);
+      if (p < 0.45) {
+        drawProjectile(ctx, lerp(176, 68, p / 0.45), cy, 5, "#ff684a", "#ffe6b3");
+      } else {
+        drawSparkRing(ctx, 68, cy, (p - 0.45) * 65, "#8ce0ff", 1 - (p - 0.45) * 2.5);
+        drawProjectile(ctx, lerp(68, 188, (p - 0.45) / 0.55), cy, 5.5, "#8ce0ff", "#fff");
+      }
+      return;
+    }
+
+    if (kind === "tool_cut") {
+      const g = drawBoardBg(ctx, W, H, "🔪 拖到大型史萊姆 → 一刀切成兩隻");
+      const p = (t % 2.2) / 2.2;
+      const cx = g.ox + 2.5 * g.cs, cy2 = g.oy + 1.5 * g.cs;
+      if (p < 0.52) {
+        drawMiniSlime(ctx, cx, cy2, 16, "#52b4e3", "#dff6ff", p > 0.35 ? 0.6 : 0);
+        const ky = lerp(cy2 - 28, cy2 + 24, easeInOut(p / 0.52));
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(cx, cy2 - 22); ctx.lineTo(cx, ky); ctx.stroke();
+        ctx.font = "15px sans-serif"; ctx.fillText("🔪", cx + 4, ky);
+      } else {
+        const sep = easeOut((p - 0.52) / 0.48) * 24;
+        drawMiniSlime(ctx, cx - sep, cy2, 10.5, "#52b4e3", "#dff6ff", 0.3);
+        drawMiniSlime(ctx, cx + sep, cy2, 10.5, "#52b4e3", "#dff6ff", 0.3);
+      }
+      return;
+    }
+
+    if (kind === "tool_fuse" || kind === "recipe_demo" || kind === "ui_synthesize") {
+      const g = drawBoardBg(ctx, W, H, "✨ 相鄰異色搓合 → 雙色進階進化");
+      const p = (t % 2.2) / 2.2;
+      const cx = g.ox + 2.5 * g.cs, cy2 = g.oy + 1.5 * g.cs;
+      if (p < 0.55) {
+        const pull = easeInOut(p / 0.55);
+        drawMiniSlime(ctx, lerp(cx - 26, cx - 4, pull), cy2, 11.5, def.color || "#ee6b47", "#ffd166");
+        drawMiniSlime(ctx, lerp(cx + 26, cx + 4, pull), cy2, 11.5, def.secondColor || "#52b4e3", "#dff6ff");
+      } else {
+        drawMiniSlime(ctx, cx, cy2, 15.5, def.color || "#ee6b47", def.secondColor || "#52b4e3", p < 0.72 ? 0.9 : 0.15);
+        ctx.font = "13px sans-serif"; ctx.textAlign = "center"; ctx.fillText("👑", cx, cy2 - 19);
+        drawSparkRing(ctx, cx, cy2, (p - 0.55) * 115, "#ffe46b", 1 - (p - 0.55) * 2.2);
+      }
+      return;
+    }
+
+    if (kind === "tool_mold") {
+      const g = drawBoardBg(ctx, W, H, "🍪 重壓變形：2×2 方塊 ↔ 1×4 光柱");
+      const p = (t % 2.4) / 2.4;
+      const cy2 = g.oy + 1.5 * g.cs;
+      const morphed = p > 0.52;
+      ctx.fillStyle = "#ee6b47"; ctx.strokeStyle = "#4f321e"; ctx.lineWidth = 2;
+      if (!morphed) {
+        roundRect(ctx, g.ox + 1.5 * g.cs + 2, g.oy + 0.5 * g.cs + 2, g.cs * 2 - 4, g.cs * 2 - 4, 10); ctx.fill(); ctx.stroke();
+      } else {
+        roundRect(ctx, g.ox + 0.5 * g.cs + 2, g.oy + 1.0 * g.cs + 2, g.cs * 4 - 4, g.cs - 4, 10); ctx.fill(); ctx.stroke();
+        drawSparkRing(ctx, g.ox + 2.5 * g.cs, cy2, (p - 0.52) * 110, "#ffe066", 1 - (p - 0.52) * 2.1);
+      }
+      return;
+    }
+
+    if (kind === "bag_container") {
+      const g = drawBoardBg(ctx, W, H, "🎒 貼鄰棋盤擴張新格子＋特殊加成");
+      const p = (t % 2.0) / 2.0;
+      const pulse = 0.55 + 0.45 * Math.sin(p * Math.PI * 2);
+      const cells = def.cells || [[0, 0], [1, 0]];
+      cells.forEach(([dx, dy]) => {
+        ctx.fillStyle = def.tileTint || "rgba(122,214,176,0.45)";
+        ctx.strokeStyle = "#ffe680"; ctx.lineWidth = 2;
+        roundRect(ctx, g.ox + (1 + dx) * g.cs + 2, g.oy + (1 + dy) * g.cs + 2, g.cs - 4, g.cs - 4, 5);
+        ctx.fill(); ctx.globalAlpha = pulse; ctx.stroke(); ctx.globalAlpha = 1;
+      });
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // E. UI ACTION MICRO-TUTORIALS (Rally Flag / Rotate / Spit / Reroll)
+    // ------------------------------------------------------------------
+    if (kind === "ui_rally") {
+      drawArenaBg(ctx, W, H, "🚩 點擊草地插旗 → 全隊 +25% 衝刺閃紅圈");
+      const p = (t % 2.6) / 2.6;
+      const dangerX = 112, dangerY = 64;
+      // Red chalk telegraph circle
+      const blast = p > 0.72;
+      if (!blast) {
+        const prog = p / 0.72;
+        ctx.save(); ctx.strokeStyle = "#e85a4f"; ctx.lineWidth = 2.4; ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.arc(dangerX, dangerY, 34, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "rgba(232,90,79,0.22)"; ctx.beginPath(); ctx.arc(dangerX, dangerY, 34 * prog, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      } else {
+        drawSparkRing(ctx, dangerX, dangerY, 34 + (p - 0.72) * 50, "#ff5c4d", 1 - (p - 0.72) * 3.5);
+      }
+      // Plant flag on safe left grass at p=0.22!
+      const fx = 42, fy = 62;
+      if (p > 0.20) {
+        ctx.strokeStyle = "#6f4228"; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(fx, fy + 8); ctx.lineTo(fx, fy - 14); ctx.stroke();
+        ctx.fillStyle = "#f26b4e";
+        ctx.beginPath(); ctx.moveTo(fx + 1, fy - 13); ctx.lineTo(fx + 15, fy - 9); ctx.lineTo(fx + 1, fy - 4); ctx.closePath(); ctx.fill();
+      }
+      if (p > 0.14 && p < 0.34) drawPointerHand(ctx, fx, fy + 10, true);
+      const moveU = easeOut(clamp((p - 0.25) / 0.42, 0, 1));
+      const hx = lerp(dangerX, fx + 12, moveU);
+      drawMiniHero(ctx, hx, dangerY);
+      drawMiniSlime(ctx, hx + 16, dangerY + 8, 9.5, "#ee6b47", "#ffd166", moveU > 0 && moveU < 1 ? 0.5 : 0, -1);
+      return;
+    }
+
+    if (kind === "ui_rotate") {
+      const g = drawBoardBg(ctx, W, H, "↻ 旋轉 90° 巧妙塞入窄縫空位");
+      const p = (t % 2.0) / 2.0;
+      const cx = g.ox + 2.5 * g.cs, cy2 = g.oy + 1.5 * g.cs;
+      const ang = p < 0.5 ? 0 : easeOut((p - 0.5) / 0.32) * (Math.PI / 2);
+      ctx.save(); ctx.translate(cx, cy2); ctx.rotate(ang);
+      ctx.fillStyle = "#f59d38"; ctx.strokeStyle = "#4f321e"; ctx.lineWidth = 2;
+      roundRect(ctx, -22, -10, 44, 20, 8); ctx.fill(); ctx.stroke(); ctx.restore();
+      return;
+    }
+
+    if (kind === "ui_spit") {
+      const g = drawBoardBg(ctx, W, H, "🫧 吐出肚內已吞噬的裝備");
+      const p = (t % 2.0) / 2.0;
+      const sx = g.ox + 1.8 * g.cs, sy = g.oy + 1.5 * g.cs;
+      drawMiniSlime(ctx, sx, sy, 15, "#ee6b47", "#ffd166", p > 0.35 && p < 0.55 ? 0.9 : 0);
+      const u = easeOut(clamp((p - 0.35) / 0.5, 0, 1));
+      const ix = lerp(sx, g.ox + 3.8 * g.cs, u);
+      const iy = sy - Math.sin(u * Math.PI) * 18;
+      ctx.font = "15px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("🗡️", ix, iy);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // F. HEROES & CORES
+    // ------------------------------------------------------------------
+    if (kind === "hero_green" || kind === "hero_bobo" || kind === "hero_ding" || kind === "hero_dango") {
+      const map = {
+        hero_green: ["🧢 元素附魔劍氣＋破防易傷", "#56a06e", "#4da2e8"],
+        hero_bobo: ["🫧 吹口哨全隊史萊姆加速回血", "#5cb8e4", "#e88b5a"],
+        hero_ding: ["⚙️ 走位自動埋設高壓地雷", "#d49b38", "#8e6cc4"],
+        hero_dango: ["🍙 拋出飯糰誘餌吸怪聚團", "#e67365", "#f2c14e"]
+      };
+      const [tag, c1, c2] = map[kind];
+      drawArenaBg(ctx, W, H, tag);
+      const p = (t % 2.0) / 2.0;
+      drawMiniHero(ctx, 56, cy, c1, c2, kind === "hero_bobo");
+      if (kind === "hero_green") {
+        drawMiniEnemy(ctx, 182, cy, 11, p > 0.65, p > 0.65 ? 0.55 : 1);
+        drawProjectile(ctx, lerp(68, 182, Math.min(1, p / 0.7)), cy, 6.5, "#69db7c", "#d8f5a2");
+      } else if (kind === "hero_bobo") {
+        drawMiniSlime(ctx, 116, 48, 10, "#52b4e3", "#fff", Math.sin(t * 10) * 0.4);
+        drawMiniSlime(ctx, 128, 76, 10, "#ee6b47", "#ffd166", Math.sin(t * 10) * 0.4);
+        drawSparkRing(ctx, 56, cy, p * 95, "#7fe0ff", 1 - p);
+      } else if (kind === "hero_ding") {
+        ctx.fillStyle = "#c98b32"; ctx.beginPath(); ctx.arc(116, cy, 7.5, 0, Math.PI * 2); ctx.fill();
+        drawMiniEnemy(ctx, lerp(196, 118, Math.min(1, p / 0.68)), cy, 10, p > 0.68, p > 0.68 ? 0.45 : 1);
+        if (p > 0.68) drawSparkRing(ctx, 116, cy, (p - 0.68) * 120, "#ff8c42", 1 - (p - 0.68) * 3);
+      } else {
+        ctx.font = "18px sans-serif"; ctx.textAlign = "center"; ctx.fillText("🍙", 136, cy + 5);
+        [[192, 42], [194, 82]].forEach(([ex, ey]) => drawMiniEnemy(ctx, lerp(ex, 152, p), lerp(ey, cy, p), 9.5));
+      }
+      return;
+    }
+
+    if (kind === "pressure_core" || kind === "bounce_core" || kind === "crystal_core") {
+      const tag = kind === "pressure_core" ? "🔥 夾壓紅溫 → 高壓爆漿爆發" : kind === "bounce_core" ? "⚡ 彈珠共振 → 全盤震動連發" : "💎 吞噬寶石 → 寒晶形態質變";
+      drawArenaBg(ctx, W, H, tag);
+      const p = (t % 2.0) / 2.0;
+      drawMiniSlime(ctx, 116, cy, 15 + (kind === "pressure_core" ? p * 4 : 0), color, accent, p > 0.65 ? 1.0 : 0.2);
+      if (p > 0.65) drawSparkRing(ctx, 116, cy, (p - 0.65) * 140, color, 1 - (p - 0.65) * 2.8);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // G. MONSTER DEMO (Codex) & GENERIC PULSE FALLBACK
+    // ------------------------------------------------------------------
+    drawArenaBg(ctx, W, H, def.name || "效果預覽");
+    const p = (t % 2.0) / 2.0;
+    drawMiniSlime(ctx, 116, cy, 15, color, accent, Math.sin(p * Math.PI * 2) * 0.35);
+    drawSparkRing(ctx, 116, cy, 18 + p * 32, accent, 1 - p);
+  }
+
+  class TooltipDemoEngine {
+    constructor() {
+      this.canvas = null;
+      this.ctx = null;
+      this.spec = null;
+      this.rafId = null;
+      this.startTime = 0;
+      this.lastKey = "";
+    }
+
+    attach(canvasEl, def, instance = null) {
+      if (!canvasEl || !def) { this.stop(); return; }
+      const spec = resolveSpec(def, instance);
+      if (!spec) { this.stop(); return; }
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (canvasEl.width !== Math.round(W * dpr) || canvasEl.height !== Math.round(H * dpr)) {
+        canvasEl.width = Math.round(W * dpr);
+        canvasEl.height = Math.round(H * dpr);
+      }
+      this.canvas = canvasEl;
+      this.ctx = canvasEl.getContext("2d");
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const newKey = `${spec.kind}|${def.id || ""}|${instance?.shapeInfo?.type || ""}|${(instance?.computed?.morphs || []).join(",")}`;
+      this.spec = spec;
+      if (newKey !== this.lastKey) {
+        this.lastKey = newKey;
+        this.startTime = performance.now();
+      }
+      if (!this.rafId) this._loop();
+    }
+
+    stop() {
+      if (this.rafId) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      this.canvas = null;
+      this.ctx = null;
+      this.spec = null;
+      this.lastKey = "";
+    }
+
+    _loop() {
+      if (!this.canvas || !this.ctx || !this.spec || !this.canvas.isConnected) {
+        this.stop();
+        return;
+      }
+      const t = (performance.now() - this.startTime) / 1000;
+      this.ctx.clearRect(0, 0, W, H);
+      renderFrame(this.ctx, this.spec, t);
+      this.rafId = requestAnimationFrame(() => this._loop());
+    }
+  }
+
+  window.TooltipDemoEngine = TooltipDemoEngine;
+})();
