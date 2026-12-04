@@ -121,10 +121,11 @@ interface EnemyAilments {
 ### `BoardEngine` Callbacks
 - `getCore()`, `getHero()`, `getMetaBonuses()`, `getEquipmentBonuses()`, `getCardLevel(defId)`, `getUnlockedStage()`
 - `isLocked(): boolean`
-- `onBoardChanged()`, `onSelect(item)`, `onHover(item, cx, cy)`
+- `onBoardChanged()`, `onSelect(item)`, `onHover(item, cx, cy)`, `onPlacementBlocked(reason: "slime_cap" | "slot_cap")`
 - `onShopPurchase(shopIndex, price, bagBody): boolean`
 - `onCancelGravityDrag(bagBody)`, `onDropToGravityBag(boardItem)`, `onDropToSellChute(dragObj, cx, cy): boolean`
 - `onShapeDiscovered(defId, shapeType)`, `onRecipeDiscovered(recipe)`
+- **v9.0 編隊與格數硬上限不變量**：`board.getActiveSlimeCount() <= board.getMaxActiveSlimes()`（2..4 隻）且 `board.getUnlockedCount() <= board.getMaxUnlockedSlots()`（12..42 格）。
 
 ### `GravityBagEngine` Callbacks
 - `getFreePicksLeft(): number`

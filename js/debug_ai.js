@@ -137,17 +137,30 @@ class AutoTestBot {
       }
     }
 
-    // 4b. Expand container bag if free space <= 3
+    // 4b. Expand container bag if free space <= 3 and scarce bag is in stock & under cap
     const usedCells = board.items.reduce((sum, it) => sum + it.relCells.length, 0);
     const freeCells = board.getUnlockedCount() - usedCells;
-    if (freeCells <= 3 && this.api.getGold() >= 5) {
+    const canBuyBag = this.api.canBuyBag ? this.api.canBuyBag() : true;
+    if (canBuyBag && freeCells <= 3 && this.api.getGold() >= 10) {
       const bagMove = this.findBestBagPlacement();
       if (bagMove) {
         this.api.spendGold(bagMove.bag.price);
         board.placeBag(bagMove.bag, bagMove.gx, bagMove.gy, bagMove.relCells);
+        if (this.api.onBagBought) this.api.onBagBought();
         this.statusText = `狀態：購買並擴張「${bagMove.bag.name}」`;
         this.log(`🎒 擴張容器：${bagMove.bag.name}`);
         this.api.refreshUI();
+        this.updateUI();
+        return;
+      }
+    }
+
+    // 4b2. Merge a matching Slime/Gem from Gravity Bag onto board (crucial under 2-4 active slime cap!)
+    if (this.api.mergeShopItemOntoBoard) {
+      const mergeMove = this.findBestMergeBuy();
+      if (mergeMove && this.api.mergeShopItemOntoBoard(mergeMove.slotIndex, mergeMove.target.uid, mergeMove.mergeInfo)) {
+        this.statusText = `狀態：合併升級「${mergeMove.target.def.name}」至 ${mergeMove.mergeInfo.nextTier} 階！`;
+        this.log(`👑 合併升階：${mergeMove.target.def.name} → T${mergeMove.mergeInfo.nextTier}`);
         this.updateUI();
         return;
       }
@@ -195,7 +208,8 @@ class AutoTestBot {
   findBestBagPlacement() {
     const { board } = this.api;
     const gold = this.api.getGold();
-    const affordable = GAME_DATA.CONTAINERS.filter(b => b.price <= gold).sort((a, b) => b.cells.length - a.cells.length);
+    const offerPool = this.api.getAvailableBags ? this.api.getAvailableBags() : GAME_DATA.CONTAINERS;
+    const affordable = (offerPool || []).filter(b => b && b.price <= gold).sort((a, b) => b.cells.length - a.cells.length);
     for (const bag of affordable) {
       let rel = bag.cells.map(p => [...p]);
       for (let rot = 0; rot < 4; rot++) {
@@ -207,6 +221,23 @@ class AutoTestBot {
         const rp = rel.map(([x, y]) => [-y, x]);
         const mx = Math.min(...rp.map(p => p[0])), my = Math.min(...rp.map(p => p[1]));
         rel = rp.map(([x, y]) => [x - mx, y - my]);
+      }
+    }
+    return null;
+  }
+
+  findBestMergeBuy() {
+    const { board } = this.api;
+    const slots = this.api.getShopSlots();
+    const gold = this.api.getGold();
+    for (let idx = 0; idx < slots.length; idx++) {
+      const slot = slots[idx];
+      if (!slot || slot.sold || slot.def.price > gold) continue;
+      if (!slot.def.isSlime && !slot.def.isMorphGem) continue;
+      const fakeSrc = { uid: -1, defId: slot.def.id, def: slot.def, tier: slot.tier || 1, evolvedRecipeId: null };
+      for (const target of board.items) {
+        const mergeInfo = board.canMergeItems(fakeSrc, target);
+        if (mergeInfo) return { slotIndex: idx, target, mergeInfo };
       }
     }
     return null;
@@ -269,6 +300,7 @@ class AutoTestBot {
       if (!slot || slot.sold || slot.def.category === "bag" || slot.def.category === "tool") continue;
       if (slot.def.price > gold) continue;
       const def = slot.def;
+      if (board.canAddActiveSlime && !board.canAddActiveSlime(def)) continue;
 
       for (let r = 0; r < board.rows; r++) {
         for (let c = 0; c < board.cols; c++) {

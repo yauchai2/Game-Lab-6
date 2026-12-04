@@ -204,7 +204,8 @@ class BattleEngine {
 
   syncCompanionsFromBoard() {
     const stats = this.board.boardStats || this.board.evaluateBoard();
-    const actives = stats.activeSlimes || [];
+    const maxCap = this.board.getMaxActiveSlimes ? this.board.getMaxActiveSlimes() : 4;
+    const actives = (stats.activeSlimes || []).slice(0, maxCap);
     const oldMap = new Map(this.companions.map(c => [c.uid, c]));
     const b = this.getArenaBounds();
 

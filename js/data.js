@@ -268,43 +268,43 @@ window.GAME_DATA = {
   },
 
   // === [SECTION: ITEMS_AND_CONTAINERS — Owner: data / core] ===
-  // 背包容器
+  // 稀缺擴張背包容器（高價限量上架，受棋盤開格上限約束）
   CONTAINERS: [
     {
       id: "bag_haste",
       name: "疾風腰包",
       category: "bag",
       bagType: "haste",
-      price: 5,
-      rarity: "common",
+      price: 10,
+      rarity: "rare",
       color: "#c88d52",
       tileTint: "rgba(240, 179, 77, 0.28)",
       cells: [[0, 0], [1, 0]],
-      desc: "解鎖 2 格。格內史萊姆基礎充能速度 +20%。"
+      desc: "【稀缺擴張袋】開墾 2 格（不可超過棋盤開格上限）。格內史萊姆基礎充能速度 +20%。"
     },
     {
       id: "bag_stamina",
       name: "體力飯糰包",
       category: "bag",
       bagType: "stamina",
-      price: 5,
-      rarity: "common",
+      price: 10,
+      rarity: "rare",
       color: "#76a85c",
       tileTint: "rgba(130, 196, 94, 0.28)",
       cells: [[0, 0], [1, 0]],
-      desc: "解鎖 2 格。格內每有 1 件史萊姆或食物，英雄最大生命 +18、史萊姆生命 +20。"
+      desc: "【稀缺擴張袋】開墾 2 格（不可超過棋盤開格上限）。格內每有 1 件史萊姆或食物，英雄最大生命 +18、史萊姆生命 +20。"
     },
     {
       id: "bag_pressure",
       name: "高壓窄縫袋",
       category: "bag",
       bagType: "pressure",
-      price: 7,
+      price: 14,
       rarity: "rare",
       color: "#b85648",
       tileTint: "rgba(230, 107, 76, 0.26)",
       cells: [[0, 0], [1, 0], [2, 0]],
-      desc: "解鎖 1×3 狹長 3 格！格內史萊姆額外獲得 +25% 壓力傷害，專為硬塞長條光柱設計。"
+      desc: "【極稀有擴張袋】開墾 1×3 狹長 3 格（不可超過棋盤開格上限）！格內史萊姆額外獲得 +25% 壓力傷害。"
     }
   ],
 
@@ -1179,8 +1179,8 @@ window.GAME_DATA = {
       desc: "地底結晶正在共鳴。你可以激怒魔物換取雙倍戰利品，或召喚果凍回復結界。",
       risk: {
         label: "💰 貪婪血契（高風險高回報）",
-        effectText: "本波敵人攻擊 +30%；換取通關額外 +12 金幣與 +15 史萊姆結晶！",
-        enemyDmgMult: 1.3, bonusGold: 12, bonusCrystals: 15
+        effectText: "本波敵人攻擊 +30%；換取通關額外 +12 金幣與 +4 史萊姆結晶！",
+        enemyDmgMult: 1.3, bonusGold: 12, bonusCrystals: 4
       },
       safe: {
         label: "🍓 治癒之泉（安全祝福）",
@@ -1194,8 +1194,8 @@ window.GAME_DATA = {
       desc: "魔龍的氣息籠罩草地。敢不敢以強化魔物為代價，提前啟動全場共振加速？",
       risk: {
         label: "⚡ 共振超頻（高風險高回報）",
-        effectText: "本波敵人血量 +35%；換取本波全隊充能速度 +30% 且通關必定 +10 金幣與 +20 結晶！",
-        enemyHpMult: 1.35, hasteBonus: 0.3, bonusGold: 10, bonusCrystals: 20
+        effectText: "本波敵人血量 +35%；換取本波全隊充能速度 +30% 且通關必定 +10 金幣與 +6 結晶！",
+        enemyHpMult: 1.35, hasteBonus: 0.3, bonusGold: 10, bonusCrystals: 6
       },
       safe: {
         label: "🫧 果凍加護（安全祝福）",
@@ -1239,19 +1239,20 @@ window.GAME_DATA = {
     { id: "enc_mold_pot", icon: "🍪", title: "繪本點心師", desc: "贈送 1 個「🍪 曲奇壓模」與 +2 金幣，可重鑄任一多格史萊姆形狀！" }
   ],
 
-  // 局外永久星象天賦樹
+  // 局外永久星象天賦樹（v9.0 新增史萊姆上場席位上限 2→4 ＋ 棋盤開格上限 12→42 ＋ 收緊結晶消耗）
   // === [SECTION: META_AND_RECIPES — Owner: data / core] ===
   META_UPGRADES: [
-    { id: "root_pact", name: "史萊姆契約", icon: "🫧", branch: "root", x: 50, y: 84, requires: [], desc: "起源天賦：英雄基礎生命 +15、初始金幣 +2。點亮後解鎖三大分支。", maxLevel: 1, baseCost: 10, stepCost: 0 },
-    { id: "start_gold", name: "冒險者錢袋", icon: "💰", branch: "econ", x: 20, y: 60, requires: ["root_pact"], desc: "每局初始金幣 +3。", maxLevel: 4, baseCost: 15, stepCost: 15 },
-    { id: "free_reroll", name: "行商熟客", icon: "🎲", branch: "econ", x: 15, y: 36, requires: ["start_gold"], desc: "重抽費用折扣 -1 金幣（最低 2 金），且每波通關額外 +1 金幣。", maxLevel: 3, baseCost: 22, stepCost: 25 },
-    { id: "extra_slots", name: "雙層行囊", icon: "🎒", branch: "econ", x: 24, y: 14, requires: ["free_reroll"], desc: "開局額外預先解鎖 2 格棋盤。", maxLevel: 3, baseCost: 28, stepCost: 30 },
-    { id: "hero_hp", name: "勇者體魄", icon: "❤️", branch: "vital", x: 50, y: 58, requires: ["root_pact"], desc: "英雄初始最大生命 +22、史萊姆同伴最大生命 +12%。", maxLevel: 5, baseCost: 14, stepCost: 16 },
-    { id: "start_shield", name: "秘銀護符", icon: "🛡️", branch: "vital", x: 50, y: 34, requires: ["hero_hp"], desc: "每波開戰額外獲得 12 點護盾。", maxLevel: 4, baseCost: 20, stepCost: 22 },
-    { id: "hero_agility", name: "疾風步伐", icon: "🥾", branch: "vital", x: 50, y: 12, requires: ["start_shield"], desc: "全隊移動速度 +10%。", maxLevel: 3, baseCost: 26, stepCost: 28 },
-    { id: "synergy_power", name: "高壓共鳴學", icon: "✦", branch: "arcane", x: 80, y: 60, requires: ["root_pact"], desc: "史萊姆壓力與震動威力 +12%。", maxLevel: 5, baseCost: 18, stepCost: 20 },
-    { id: "shop_luck", name: "幸運星象", icon: "🍀", branch: "arcane", x: 85, y: 36, requires: ["synergy_power"], desc: "稀有史萊姆、質變寶石與手術工具出現率 +8%。", maxLevel: 4, baseCost: 20, stepCost: 22 },
-    { id: "synth_mastery", name: "煉金融合學", icon: "👑", branch: "arcane", x: 76, y: 14, requires: ["shop_luck"], desc: "混種融合史萊姆與高壓爆漿傷害 +18%。", maxLevel: 3, baseCost: 30, stepCost: 35 }
+    { id: "root_pact", name: "史萊姆契約", icon: "🫧", branch: "root", x: 50, y: 86, requires: [], desc: "起源天賦：英雄基礎生命 +15、初始金幣 +2。點亮後解鎖三大分支與編隊擴充。", maxLevel: 1, baseCost: 20, stepCost: 0 },
+    { id: "slime_cap", name: "史萊姆編隊席位", icon: "👑", branch: "vital", x: 35, y: 68, requires: ["root_pact"], desc: "提升場上主動史萊姆上場上限 +1 隻（基礎 2 隻，最高 4 隻上限）！", maxLevel: 2, baseCost: 45, stepCost: 65 },
+    { id: "start_gold", name: "冒險者錢袋", icon: "💰", branch: "econ", x: 18, y: 58, requires: ["root_pact"], desc: "每局初始金幣 +3。", maxLevel: 4, baseCost: 30, stepCost: 35 },
+    { id: "free_reroll", name: "行商熟客", icon: "🎲", branch: "econ", x: 14, y: 34, requires: ["start_gold"], desc: "重抽費用折扣 -1 金幣（最低 2 金），且每波通關額外 +1 金幣。", maxLevel: 3, baseCost: 45, stepCost: 50 },
+    { id: "extra_slots", name: "雙層行囊上限", icon: "🎒", branch: "econ", x: 24, y: 12, requires: ["free_reroll"], desc: "棋盤開格上限 +6 格（基礎 12 格，滿級 42 格）、開局多解鎖 1 格且每局可購背包 +1 個！", maxLevel: 5, baseCost: 40, stepCost: 45 },
+    { id: "hero_hp", name: "勇者體魄", icon: "❤️", branch: "vital", x: 52, y: 56, requires: ["root_pact"], desc: "英雄初始最大生命 +22、史萊姆同伴最大生命 +12%。", maxLevel: 5, baseCost: 30, stepCost: 35 },
+    { id: "start_shield", name: "秘銀護符", icon: "🛡️", branch: "vital", x: 52, y: 34, requires: ["hero_hp"], desc: "每波開戰額外獲得 12 點護盾。", maxLevel: 4, baseCost: 42, stepCost: 45 },
+    { id: "hero_agility", name: "疾風步伐", icon: "🥾", branch: "vital", x: 52, y: 12, requires: ["start_shield"], desc: "全隊移動速度 +10%。", maxLevel: 3, baseCost: 55, stepCost: 60 },
+    { id: "synergy_power", name: "高壓共鳴學", icon: "✦", branch: "arcane", x: 82, y: 58, requires: ["root_pact"], desc: "史萊姆壓力與震動威力 +12%。", maxLevel: 5, baseCost: 36, stepCost: 42 },
+    { id: "shop_luck", name: "幸運星象", icon: "🍀", branch: "arcane", x: 86, y: 34, requires: ["synergy_power"], desc: "稀有史萊姆、質變寶石與手術工具出現率 +8%。", maxLevel: 4, baseCost: 45, stepCost: 50 },
+    { id: "synth_mastery", name: "煉金融合學", icon: "✨", branch: "arcane", x: 76, y: 12, requires: ["shop_luck"], desc: "混種融合史萊姆與高壓爆漿傷害 +18%。", maxLevel: 3, baseCost: 65, stepCost: 70 }
   ],
 
   // v8.5 階級合成設定（防指數膨脹校準）
@@ -1592,14 +1593,14 @@ window.GAME_DATA = {
     {
       id: "mech_meta",
       icon: "🌱",
-      title: "漸進成長棋盤、5 階段解鎖與活體補給箱（v8.0）",
-      tag: "漸進成長",
-      summary: "冒險從迷你 3×2（6 格）棋盤與核心原色史萊姆出發，每波棋盤自動向外發芽長大，並隨波次推進逐章開放新機制與繪本開箱玩具！",
+      title: "史萊姆上場上限、稀缺背包開格上限與長線結晶養成（v9.0）",
+      tag: "編隊與成長",
+      summary: "場上主動史萊姆受編隊上限約束（新手 2 隻，天賦最高擴至 4 隻）；棋盤開格上限與擴張背包亦採嚴格稀缺配額，讓每一次合成升階、擴格與結晶消費都極具份量！",
       details: [
-        "動態成長棋盤：開局 3×2（6 格）放大呈現，每通關 1 波邊緣自動免費成長 +2 格，一路擴張至 7×6（42 格）。",
-        "跨局 5 階段漸進開放：初遇草地 → 第 1 章（吞噬與合成＋天賦）→ 第 2 章（波紋共振＋高壓爆漿＋勇者與核心）→ 第 3 章（輔助寶石＋卡池＋困難）→ 第 4 章（形態質變寶石＋留白風道＋手術耗材＋夢魘雙龍）。設定頁可隨時切換「全機制解放」。",
-        "零遮擋繪本補給玩具：通關補給直接於上方戰場草地演出（不遮擋下方棋盤），輪替「🎪 透明玻璃扭蛋罐（連戳 3 下搖爆＋黃金扭蛋爆擊）」、「🍲 營火奶油湯鍋（木勺撈寶＋加香料試手氣）」與「👅 友善貪食寶箱怪（餵 2 金換貨）」。",
-        "嚴格稀缺經濟：取消 0 金免費重抽（最低 2 金、每波限重抽 1～2 次）且未購商店貨不可回收變現，讓每件寶物都珍貴有感。"
+        "場上史萊姆上場上限（2 → 3 → 4 隻）：新手期最多同時上場 2 隻主動史萊姆，可於營地天賦樹升級「👑 史萊姆編隊席位」逐步解鎖至最多 4 隻；滿員時仍可拖曳同種合成升階，或搭配支援史萊姆與質變寶石！",
+        "棋盤開格上限與稀缺背包：開局 3×2（6 格），基礎開格上限 12 格（僅 W2／W4／W6 各免費成長 +1 格）；擴張背包改為 10–14💰 且僅 W3／W5／W7 限量上架 1 個。升級天賦「🎒 雙層行囊上限」可提升格數上限（最高 42 格）與每局購袋配額。",
+        "高價值結晶經濟：新存檔由 0 結晶起步，通關獎勵收斂；驚喜卡包調整為 60💎、主角裝備鍛造調整為 50💎、星象天賦亦全面拉開長線養成跨度。",
+        "零遮擋繪本補給玩具：通關補給直接於上方戰場草地演出（不遮擋下方棋盤），輪替「🎪 透明玻璃扭蛋罐」、「🍲 營火奶油湯鍋」與「👅 友善貪食寶箱怪」。"
       ]
     },
     {

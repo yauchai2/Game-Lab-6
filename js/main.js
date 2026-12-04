@@ -3,11 +3,14 @@
 
 (function () {
   const SAVE_KEY = "slime_grid_proto_v4";
+  const PACK_COST = 60;
+  const FORGE_COST = 50;
+  const getCardUpgradeCost = (lv) => 35 + lv * 25;
 
   const defaultSave = {
-    crystals: 30,
+    crystals: 0,
     upgrades: {
-      root_pact: 0, start_gold: 0, free_reroll: 0, extra_slots: 0,
+      root_pact: 0, slime_cap: 0, start_gold: 0, free_reroll: 0, extra_slots: 0,
       hero_hp: 0, start_shield: 0, hero_agility: 0,
       synergy_power: 0, shop_luck: 0, synth_mastery: 0
     },
@@ -79,6 +82,8 @@
     gold: 3,
     freeBagPicksLeft: 0,
     rerollCountThisWave: 0,
+    bagsBoughtThisRun: 0,
+    bagOfferThisWave: null,
     shopMode: "items",
     shopSlots: [],
     pendingTrialWave: false,
@@ -92,6 +97,7 @@
   const elGold = document.getElementById("gold-indicator");
   const elCrystal = document.getElementById("crystal-indicator");
   const elSlotsCounter = document.getElementById("slots-counter");
+  const elSlimesCapCounter = document.getElementById("slimes-cap-counter");
   const elHeroHp = document.getElementById("hero-hp-text");
   const elHeroShield = document.getElementById("hero-shield-badge");
   const elWaveBanner = document.getElementById("wave-banner");
@@ -219,7 +225,10 @@
       synthMastery: (u.synth_mastery || 0) * 0.18,
       rerollDiscount: (u.free_reroll || 0) + eq.rerollDiscount,
       waveBonusGold: (u.free_reroll || 0),
-      extraSlots: (u.extra_slots || 0) * 2
+      extraSlots: (u.extra_slots || 0),
+      maxUnlockedSlots: Math.min(42, 12 + (u.extra_slots || 0) * 6),
+      maxBagsPerRun: 1 + (u.extra_slots || 0),
+      maxActiveSlimes: Math.min(4, 2 + (u.slime_cap || 0))
     };
   }
 
@@ -286,11 +295,24 @@
       if (!bagBody && state.shopSlots[shopIndex]) {
         state.shopSlots[shopIndex].sold = true;
         state.shopSlots[shopIndex].locked = false;
+        state.bagsBoughtThisRun++;
+        state.bagOfferThisWave = null;
       }
       if (actualCost > 0) SFX.playCoin();
       renderShop(false);
       refreshUI();
       return true;
+    },
+    onPlacementBlocked: (reason) => {
+      if (reason === "slime_cap") {
+        const cur = board.getActiveSlimeCount();
+        const max = board.getMaxActiveSlimes();
+        showWaveBanner(`🫧 場上史萊姆已達上限（${cur}/${max} 隻）！可拖曳同種合成升階，或至天賦樹升級席位（最高 4 隻）！`, "trial");
+      } else if (reason === "slot_cap") {
+        const cur = board.getUnlockedCount();
+        const max = board.getMaxUnlockedSlots();
+        showWaveBanner(`🎒 已達棋盤開格上限（${cur}/${max} 格）！請至天賦樹升級「雙層行囊上限」擴充格數！`, "trial");
+      }
     },
     onCancelGravityDrag: (bagBody) => {
       if (typeof gravityBag !== "undefined" && bagBody && bagBody.def) {
@@ -637,6 +659,8 @@
     state.gold = 3 + meta.startGold;
     state.freeBagPicksLeft = 0;
     state.rerollCountThisWave = 0;
+    state.bagsBoughtThisRun = 0;
+    state.bagOfferThisWave = null;
     state.pityCounter = 0;
     state.shopMode = "items";
     hideTooltip();
@@ -701,7 +725,14 @@
     if (state.shopMode === "bags") {
       if (elGravityBagWrap) elGravityBagWrap.classList.add("hidden");
       elShopTray.classList.remove("hidden");
-      state.shopSlots = GAME_DATA.CONTAINERS.map(def => ({ def, sold: false, locked: false }));
+      const meta = getMetaBonuses();
+      const atSlotCap = board.getUnlockedCount() >= board.getMaxUnlockedSlots();
+      const atBagQuota = state.bagsBoughtThisRun >= meta.maxBagsPerRun;
+      if (!atSlotCap && !atBagQuota && state.bagOfferThisWave) {
+        state.shopSlots = [{ def: state.bagOfferThisWave, sold: false, locked: false }];
+      } else {
+        state.shopSlots = [];
+      }
       renderShop(animate);
       return;
     }
@@ -752,6 +783,20 @@
 
     const onboardingSwallowShop = getOnboardingCue() === "swallow" && !board.items.some(it => it.def.swallowable);
     let pulsedOne = false;
+    if (state.shopMode === "bags" && state.shopSlots.length === 0) {
+      const meta = getMetaBonuses();
+      const atSlotCap = board.getUnlockedCount() >= board.getMaxUnlockedSlots();
+      const atBagQuota = state.bagsBoughtThisRun >= meta.maxBagsPerRun;
+      const msgTitle = atSlotCap
+        ? `🔒 已達棋盤開格上限（${board.getUnlockedCount()}/${board.getMaxUnlockedSlots()} 格）`
+        : atBagQuota
+          ? `🎒 本局擴張背包配額已用盡（${state.bagsBoughtThisRun}/${meta.maxBagsPerRun}）`
+          : "🎒 本波暫無擴張背包進貨";
+      const msgSub = (atSlotCap || atBagQuota)
+        ? "至營地天賦樹升級「雙層行囊上限」可提升格數與購袋上限！"
+        : "擴張背包極度稀缺，僅於第 3 / 5 / 7 波起限量上架 1 個（10–14💰）！";
+      elShopTray.innerHTML = `<div class="bag-empty-notice"><strong>${msgTitle}</strong><span>${msgSub}</span></div>`;
+    }
     state.shopSlots.forEach((slot, idx) => {
       const def = slot.def;
       const lv = getCardLevel(def.id);
@@ -1187,8 +1232,13 @@
 
     const clearedWaveDef = waveDef;
     state.waveIndex++;
-    // v8.0 Organic Growing Board: automatically sprout +2 fresh soil tiles every wave!
-    const grownTiles = board.growBoardBy(2, false);
+    // v9.0 Scarce Board Growth: only +1 free tile on W2/W4/W6 (strictly capped by maxUnlockedSlots!)
+    const grownTiles = [2, 4, 6].includes(clearedWaveDef.wave) ? board.growBoardBy(1, false) : 0;
+    const nextWaveNum = state.waveIndex + 1;
+    // Scarce Bag Restock: only 1 random expensive bag appears on W3/W5/W7/W9/W11!
+    state.bagOfferThisWave = [3, 5, 7, 9, 11].includes(nextWaveNum)
+      ? GAME_DATA.CONTAINERS[Math.floor(Math.random() * GAME_DATA.CONTAINERS.length)]
+      : null;
     state.freeBagPicksLeft = 0;
     state.rerollCountThisWave = 0;
     state.shopMode = "items";
@@ -1198,7 +1248,8 @@
     const nextWave = GAME_DATA.WAVES[state.waveIndex];
     const bannerType = nextWave.type === "boss" ? "boss" : nextWave.type === "trial" ? "trial" : "normal";
     const growText = grownTiles > 0 ? ` · 🌱 棋盤長大 +${grownTiles} 格` : "";
-    showWaveBanner(`波次通過！+${clearedWaveDef.reward + extraGold}💰${growText} · 下一波：${nextWave.title}`, bannerType);
+    const bagText = state.bagOfferThisWave ? ` · 🎒 稀有背包進貨` : "";
+    showWaveBanner(`波次通過！+${clearedWaveDef.reward + extraGold}💰${growText}${bagText} · 下一波：${nextWave.title}`, bannerType);
 
     if (clearedWaveDef.milestone) {
       openMilestoneModal(clearedWaveDef.wave);
@@ -1274,7 +1325,7 @@
   }
 
   function awardRunEquipment(victory, wavesCleared) {
-    if (!victory && wavesCleared < 1) return null;
+    if (!victory && wavesCleared < 4) return null;
     const pool = Object.values(GAME_DATA.HERO_EQUIPMENT);
     const weighted = pool.map(eq => {
       let w = eq.rarity === "common" ? 3 : eq.rarity === "rare" ? (victory ? 3.5 : 1.8) : (victory ? 2.5 : 0.7);
@@ -1298,7 +1349,8 @@
     const mode = getActiveMode();
     const diff = getActiveDifficulty();
     const wavesCleared = victory ? mode.maxWaves : state.waveIndex;
-    const baseReward = Math.max(8, wavesCleared * 8 + Math.floor(battle.killsThisRun * 0.4) + (victory ? 30 : 0));
+    // v9.0 Tight Crystal Economy: every booster pack (60💎) & talent upgrade is earned over real runs!
+    const baseReward = Math.max(2, Math.floor(wavesCleared * 2.5) + Math.floor(battle.killsThisRun * 0.06) + (victory ? 12 : 0));
     const reward = Math.round(baseReward * (mode.crystalMult || 1) * (diff.crystalMult || 1));
 
     state.save.crystals += reward;
@@ -1446,7 +1498,16 @@
     elCore.removeAttribute("title");
     elGold.textContent = `💰 ${state.gold}`;
     elCrystal.textContent = `💎 ${state.save.crystals}`;
-    elSlotsCounter.textContent = `${board.getUnlockedCount()} / ${GAME_DATA.GRID_COLS * GAME_DATA.GRID_ROWS} 格`;
+    const unlockedSlots = board.getUnlockedCount();
+    const maxSlots = board.getMaxUnlockedSlots();
+    elSlotsCounter.textContent = `${unlockedSlots} / ${maxSlots} 格`;
+    elSlotsCounter.classList.toggle("at-cap", unlockedSlots >= maxSlots);
+    if (elSlimesCapCounter) {
+      const curSlimes = board.getActiveSlimeCount();
+      const maxSlimes = board.getMaxActiveSlimes();
+      elSlimesCapCounter.textContent = `🫧 ${curSlimes} / ${maxSlimes} 隻`;
+      elSlimesCapCounter.classList.toggle("at-cap", curSlimes >= maxSlimes);
+    }
 
     elHeroHp.textContent = `${Math.ceil(battle.hero.hp)} / ${battle.hero.maxHp}`;
     if (battle.hero.shield > 0) { elHeroShield.textContent = `🛡 ${Math.ceil(battle.hero.shield)}`; elHeroShield.classList.remove("hidden"); }
@@ -1668,17 +1729,17 @@
     if (!btns || btns.length === 0) return;
     const stage = getUnlockedStage();
     const crys = state.save.crystals || 0;
-    const canForge = stage >= 2 && crys >= 20;
+    const canForge = stage >= 2 && crys >= FORGE_COST;
     const canTalent = stage >= 1 && (GAME_DATA.META_UPGRADES || []).some(node => {
       const lv = state.save.upgrades[node.id] || 0;
       return lv < node.maxLevel && isNodeUnlocked(node) && crys >= (node.baseCost + lv * node.stepCost);
     });
     const canDeck = stage >= 3 && (
-      crys >= 15 ||
+      crys >= PACK_COST ||
       Object.values(GAME_DATA.ITEMS || {}).some(def => {
         if (def.category === "tool" || !isCardUnlocked(def)) return false;
         const lv = getCardLevel(def.id);
-        return lv < 5 && crys >= (10 + lv * 6);
+        return lv < 5 && crys >= getCardUpgradeCost(lv);
       })
     );
     const dotMap = { heroes: canForge, talents: canTalent, deck: canDeck };
@@ -1731,7 +1792,7 @@
     const stage = getUnlockedStage();
     const onboardHint = document.getElementById("altar-onboarding-hint");
     const btnForge = document.getElementById("btn-forge-equip");
-    if (btnForge) btnForge.disabled = state.save.crystals < 20;
+    if (btnForge) btnForge.disabled = state.save.crystals < FORGE_COST;
     if (onboardHint) {
       const stInfo = (GAME_DATA.PROGRESSIVE_STAGES || [])[stage];
       onboardHint.classList.toggle("hidden", stage >= 4);
@@ -1853,7 +1914,7 @@
     }
 
     const packBtn = document.getElementById("btn-open-pack");
-    if (packBtn) packBtn.disabled = state.save.crystals < 15;
+    if (packBtn) packBtn.disabled = state.save.crystals < PACK_COST;
 
     const grid = document.getElementById("deck-grid");
     grid.innerHTML = "";
@@ -1862,7 +1923,7 @@
       const unlocked = isCardUnlocked(def);
       const lv = getCardLevel(def.id);
       const isMax = lv >= 5;
-      const upgCost = 10 + lv * 6;
+      const upgCost = getCardUpgradeCost(lv);
       const el = document.createElement("div");
       el.className = `deck-card${unlocked ? "" : " locked"} rarity-${def.rarity || "common"}`;
       el.innerHTML = `
@@ -1899,15 +1960,15 @@
     const btnPack = document.getElementById("btn-open-pack");
     if (btnPack) {
       const unlocked = isDeckUnlocked();
-      btnPack.disabled = !unlocked || state.save.crystals < 15;
-      btnPack.textContent = unlocked ? "開啟卡包 (15 💎) ✨" : "🔒 完成1場或第3波解鎖";
+      btnPack.disabled = !unlocked || state.save.crystals < PACK_COST;
+      btnPack.textContent = unlocked ? `開啟卡包 (${PACK_COST} 💎) ✨` : "🔒 完成1場或第3波解鎖";
     }
     modalDeck.classList.remove("hidden");
   }
 
   document.getElementById("btn-open-pack").addEventListener("click", () => {
-    if (state.save.crystals < 15) { SFX.playShiver(); return; }
-    state.save.crystals -= 15;
+    if (state.save.crystals < PACK_COST) { SFX.playShiver(); return; }
+    state.save.crystals -= PACK_COST;
     const lockedPool = Object.values(GAME_DATA.ITEMS).filter(it => it.lockable && !state.save.unlockedCards.includes(it.id));
     let msg = "";
     if (lockedPool.length > 0) {
@@ -1922,8 +1983,8 @@
         state.save.cardLevels[picked.id] = nextLv;
         msg = `✨ 卡包重複強化：【${picked.name}】提升至 Lv.${nextLv}！`;
       } else {
-        state.save.crystals += 15;
-        msg = "所有卡片皆已解鎖並滿級，已退回 15 結晶！";
+        state.save.crystals += PACK_COST;
+        msg = `所有卡片皆已解鎖並滿級，已退回 ${PACK_COST} 結晶！`;
       }
     }
     writeSave(state.save);
@@ -2227,8 +2288,8 @@
   const btnForgeEquip = document.getElementById("btn-forge-equip");
   if (btnForgeEquip) {
     btnForgeEquip.addEventListener("click", () => {
-      if (state.save.crystals < 20) { SFX.playShiver(); return; }
-      state.save.crystals -= 20;
+      if (state.save.crystals < FORGE_COST) { SFX.playShiver(); return; }
+      state.save.crystals -= FORGE_COST;
       const loot = awardRunEquipment(true, 8);
       writeSave(state.save);
       SFX.playSynthesize();
@@ -2340,13 +2401,25 @@
   });
   bindHoverDemo(document.getElementById("slots-counter"), () => {
     const unlocked = board.getUnlockedCount();
-    const total = GAME_DATA.GRID_COLS * GAME_DATA.GRID_ROWS;
+    const cap = board.getMaxUnlockedSlots();
+    const meta = getMetaBonuses();
     return {
       id: "hud_slots_chip",
       demoKind: "hud_slots",
-      name: `🌱 動態成長棋盤（${unlocked} / ${total} 格）`,
-      customChips: [unlocked < total ? "每波自動長大 +2 格" : "已完全擴張!", `留白空格 ${board.boardStats?.emptyCount || 0} 格`],
-      desc: "棋盤從 3×2 迷你盆栽起步，每通關 1 波邊緣會自動長出 +2 格新泥土，亦可購買擴張容器袋自由延伸擺陣！"
+      name: `🌱 棋盤格數上限（${unlocked} / ${cap} 格）`,
+      customChips: [`可購背包 ${Math.max(0, meta.maxBagsPerRun - state.bagsBoughtThisRun)}/${meta.maxBagsPerRun}`, `最高上限 42 格`, `留白空格 ${board.boardStats?.emptyCount || 0} 格`],
+      desc: "新手初始棋盤開格上限為 12 格（W2/W4/W6 各長 +1 格）；可至天賦樹升級「🎒 雙層行囊上限」提升格數上限與每局可購背包額度！"
+    };
+  });
+  bindHoverDemo(document.getElementById("slimes-cap-counter"), () => {
+    const cur = board.getActiveSlimeCount();
+    const max = board.getMaxActiveSlimes();
+    return {
+      id: "hud_slime_cap_chip",
+      demoKind: "ui_synthesize",
+      name: `🫧 場上史萊姆上場上限（${cur} / ${max} 隻）`,
+      customChips: [cur >= max ? "🔥 已滿員（可合成升階！）" : `還可上場 ${max - cur} 隻`, "天賦最高解鎖 4 隻"],
+      desc: "限制同時出戰的主動史萊姆數量（新手上限 2 隻，至天賦樹點亮「👑 史萊姆編隊席位」最高擴充至 4 隻）；滿員時仍可拖曳同款合成升階或搭配支援史萊姆與寶石！"
     };
   });
   bindHoverDemo(document.getElementById("pity-badge"), () => ({
@@ -2366,13 +2439,17 @@
       desc: "替換目前尚未購買的行囊貨品並推進稀有保底進度（每波限重抽 1～2 次，確保經濟稀缺與決策張力）。"
     };
   });
-  bindHoverDemo(document.getElementById("btn-buy-bag"), () => ({
-    id: "hud_bag_btn",
-    demoKind: "bag_container",
-    name: state.shopMode === "bags" ? "🧺 返回重力行囊" : "🎒 購買棋盤擴張格數",
-    customChips: [state.shopMode === "bags" ? "切回道具行囊" : "手動拓寬 7×6 邊界"],
-    desc: "切換檢視「擴張容器袋」，拖曳至鎖定的棕色泥土格即可立即開墾更多擺陣空間！"
-  }));
+  bindHoverDemo(document.getElementById("btn-buy-bag"), () => {
+    const meta = getMetaBonuses();
+    const left = Math.max(0, meta.maxBagsPerRun - state.bagsBoughtThisRun);
+    return {
+      id: "hud_bag_btn",
+      demoKind: "bag_container",
+      name: state.shopMode === "bags" ? "🧺 返回重力行囊" : "🎒 稀缺擴張背包專櫃",
+      customChips: [`本局剩餘配額 ${left}/${meta.maxBagsPerRun}`, state.bagOfferThisWave ? `本波限量：${state.bagOfferThisWave.name} (${state.bagOfferThisWave.price}💰)` : "W3/W5/W7 限量進貨"],
+      desc: "擴張背包極度稀缺且高價（10–14💰），僅於第 3 / 5 / 7 波起限量上架 1 個，且不可超過目前棋盤開格上限！"
+    };
+  });
   bindHoverDemo(document.getElementById("btn-sell"), () => {
     const sel = board.items.find(it => it.uid === board.selectedUid);
     const refund = sel ? Math.max(1, Math.floor((sel.def.price || 4) * 0.5)) : null;
@@ -2400,10 +2477,10 @@
       id: `hud_start_w${waveDef.wave}`,
       demoKind: primaryEnemy ? `monster_${primaryEnemy.kind}` : "ui_rally",
       name: battle.inBattle ? "⚔️ 戰鬥進行中" : `⚔️ 出戰：${waveDef.title}`,
-      customChips: [`通關獎勵 +${waveDef.reward}💰`, waveDef.milestone ? "🎁 過波開補給玩具!" : "🌱 過波棋盤 +2 格"],
+      customChips: [`通關獎勵 +${waveDef.reward}💰`, waveDef.milestone ? "🎁 過波開補給玩具!" : "🌱 W2/4/6 棋盤 +1 格"],
       desc: battle.inBattle
         ? "點擊上方草地插旗即可引導英雄與史萊姆衝刺閃避紅圈！"
-        : "確認棋盤擺陣後點擊開戰！過波將自動成長 +2 格棋盤並進入下一次補給。"
+        : "確認棋盤擺陣後點擊開戰！過波將領取金幣並於指定波次成長棋盤或限量進貨擴張背包。"
     };
   });
   bindHoverDemo(document.getElementById("core-indicator"), () => getActiveCore());
@@ -2413,16 +2490,16 @@
   bindHoverDemo(document.getElementById("btn-forge-equip"), () => ({
     id: "hud_forge_btn",
     demoKind: "hud_equip",
-    name: "⚒️ 鍛造主角永久裝備 (20💎)",
+    name: `⚒️ 鍛造主角永久裝備 (${FORGE_COST}💎)`,
     customChips: [`持有 ${state.save.crystals}💎`, "重複鍛造自動升等"],
-    desc: "消耗 20 顆史萊姆結晶鍛造隨機武器／護甲／飾品，為全場所有冒險提供永久數值與開局護盾加成！"
+    desc: `消耗 ${FORGE_COST} 顆史萊姆結晶鍛造隨機武器／護甲／飾品，為全場所有冒險提供永久數值與開局護盾加成！`
   }));
   bindHoverDemo(document.getElementById("btn-open-pack"), () => ({
     id: "hud_pack_btn",
     demoKind: "hud_pack",
-    name: "🎁 開啟史萊姆驚喜卡包 (15💎)",
+    name: `🎁 開啟史萊姆驚喜卡包 (${PACK_COST}💎)`,
     customChips: [`持有 ${state.save.crystals}💎`, "優先解鎖新卡／自動強化 +10%"],
-    desc: "優先解鎖商店未解鎖的稀有史萊姆與質變寶石；若抽中已解鎖卡片則永久強化該卡等級（每級威力 +10%）！"
+    desc: `消耗 ${PACK_COST} 顆結晶開啟驚喜卡包，優先解鎖商店未解鎖的稀有史萊姆與質變寶石；抽中已解鎖卡片則永久強化該卡等級（每級威力 +10%）！`
   }));
   const campTabMeta = {
     home: { demoKind: "mode_standard", name: "⚔️ 冒險主頁", desc: "挑選難度與冒險模式，一鍵出發展開史萊姆拼圖防衛戰！" },
@@ -2535,6 +2612,7 @@
       const body = gravityBag.bodies[slotIdx];
       const effPrice = body ? gravityBag.getEffectivePrice(body) : 999;
       if (!body || state.gold < effPrice) return false;
+      if (board.canAddActiveSlime && !board.canAddActiveSlime(body.def)) return false;
       if (!board.canPlaceCells(gx, gy, relCells)) return false;
       state.gold -= effPrice;
       if (!body.stashed && body.free && state.freeBagPicksLeft > 0) state.freeBagPicksLeft--;
@@ -2546,6 +2624,21 @@
       battle.syncCompanionsFromBoard(); renderShop(false); refreshUI();
       return true;
     },
+    mergeShopItemOntoBoard: (slotIdx, targetUid, mergeInfo) => {
+      const body = gravityBag.bodies[slotIdx];
+      const target = board.items.find(i => i.uid === targetUid);
+      const effPrice = body ? gravityBag.getEffectivePrice(body) : 999;
+      if (!body || !target || state.gold < effPrice) return false;
+      state.gold -= effPrice;
+      gravityBag.removeBody(body.uid);
+      const src = board.createItemInstance(body.def.id, 0, 0, body.shapeCells || body.def.cells, { isShiny: Boolean(body.isShiny), tier: body.tier || 1 });
+      board.mergeItems(src, target, mergeInfo);
+      battle.syncCompanionsFromBoard(); renderShop(false); refreshUI();
+      return true;
+    },
+    canBuyBag: () => Boolean(state.bagOfferThisWave) && state.bagsBoughtThisRun < getMetaBonuses().maxBagsPerRun && board.getUnlockedCount() < board.getMaxUnlockedSlots(),
+    getAvailableBags: () => state.bagOfferThisWave ? [state.bagOfferThisWave] : [],
+    onBagBought: () => { state.bagsBoughtThisRun++; state.bagOfferThisWave = null; renderShop(false); refreshUI(); },
     triggerReroll: () => btnReroll.click(),
     startCurrentWave: () => btnStartWave.click(),
     refreshUI,
@@ -2791,6 +2884,11 @@
       SFX.playDrop(true, false);
       showWaveBanner(`✂️ 手術耗材「${def.name}」已免費丟入行囊！`, "normal");
       refreshUI();
+      return;
+    }
+    if (!board.canAddActiveSlime(def)) {
+      showWaveBanner(`🫧 場上史萊姆已達上限（${board.getActiveSlimeCount()}/${board.getMaxActiveSlimes()} 隻）！請改按「入行囊」合成升階，或於天賦樹升級席位！`, "trial");
+      SFX.playShiver();
       return;
     }
     const placed = board.tryAutoPlace(dbgSpawnSelect.value);
