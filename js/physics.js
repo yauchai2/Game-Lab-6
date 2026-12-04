@@ -86,14 +86,29 @@
       e.stunTimer = 0;
       e.wallSlamCd = 0;
       e.dominoCd = 0;
+      e.kbRecentHits = 0;
+      e.kbWindowTimer = 0;
+      e.poiseTimer = 0;
       e.onIce = false;
       return e;
     }
 
     applyImpulse(body, ix, iy) {
       this.initBody(body);
-      if (body.affix === "armored") return; // 🛡️ Armored affix is knockback-immune
-      const resist = (body.def?.isBoss || body.def?.elite) ? 0.55 : 1.0;
+      if (body.affix === "armored" || (body.shieldStanceTimer || 0) > 0) return; // 🛡️ Armored / Shield-Raising is knockback-immune
+      const mag = Math.hypot(ix, iy);
+      const isHeavy = mag >= 90;
+      let poiseMult = (body.poiseTimer || 0) > 0 ? 0.2 : 1.0;
+      if (isHeavy && (body.poiseTimer || 0) <= 0) {
+        body.kbRecentHits = (body.kbRecentHits || 0) + 1;
+        body.kbWindowTimer = 2.5;
+        const maxHits = (body.def?.isBoss || body.def?.elite) ? 1 : 2;
+        if (body.kbRecentHits >= maxHits) {
+          body.poiseTimer = (body.def?.isBoss || body.def?.elite) ? 4.0 : 3.0;
+          body.kbRecentHits = 0;
+        }
+      }
+      const resist = ((body.def?.isBoss || body.def?.elite) ? 0.48 : 0.92) * poiseMult;
       const invMass = resist / Math.max(0.5, body.mass);
       body.kbx += ix * invMass;
       body.kby += iy * invMass;
@@ -142,6 +157,11 @@
         if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
         if (e.wallSlamCd > 0) e.wallSlamCd = Math.max(0, e.wallSlamCd - dt);
         if (e.dominoCd > 0) e.dominoCd = Math.max(0, e.dominoCd - dt);
+        if (e.poiseTimer > 0) e.poiseTimer = Math.max(0, e.poiseTimer - dt);
+        if (e.kbWindowTimer > 0) {
+          e.kbWindowTimer = Math.max(0, e.kbWindowTimer - dt);
+          if (e.kbWindowTimer <= 0) e.kbRecentHits = 0;
+        }
         e.onIce = false;
 
         // Elemental Physics Fields (ice / vortex / steam_push / caramel)
