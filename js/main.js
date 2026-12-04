@@ -2014,8 +2014,8 @@
   // v8.6 Micro-Tutorial Hover Animations on key Action Buttons!
   bindHoverDemo(document.getElementById("battle-rally-hint"), {
     demoKind: "ui_rally",
-    name: "🚩 戰場插旗走位教學",
-    desc: "戰鬥中點擊草地任何位置插旗，英雄與全體史萊姆將立即獲得 +25% 戰術衝刺，輕鬆躲避怪物紅圈預警或繞背反打！再次點擊旗幟即可收回。"
+    name: "🚩 戰場插旗與完美閃避",
+    desc: "點擊草地插旗即獲 +25% 戰術衝刺！在怪物紅圈引爆前靠插旗及時撤出，將觸發「✨ 完美閃避」令全隊 2.2 秒充能加速 +22% 反打！"
   });
   bindHoverDemo(document.getElementById("btn-rotate"), {
     demoKind: "ui_rotate",

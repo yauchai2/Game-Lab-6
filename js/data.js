@@ -5,11 +5,11 @@ window.GAME_DATA = {
   GRID_COLS: 7,
   GRID_ROWS: 6,
 
-  // 3 階難度選擇（v8.5 近戰肉搏有來有往＋非秒殺 TTK 校準）
+  // 3 階難度選擇（v8.7 長節奏 45–65s 有來有往＋完美閃避反打校準）
   DIFFICULTIES: [
-    { id: "normal", name: "普通", icon: "🌿", hpMult: 1.05, dmgMult: 0.35, spdMult: 0.94, spawnRateMult: 0.94, atkSpeedMult: 0.94, crystalMult: 1.0, desc: "標準有來有往節奏：前排近戰交鋒、預警閃避與破綻反打" },
-    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.24, dmgMult: 0.42, spdMult: 1.01, spawnRateMult: 1.01, atkSpeedMult: 1.01, crystalMult: 1.5, desc: "高壓硬核交戰：厚實精英詞綴與重傷考驗，結晶 ×1.5" },
-    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.48, dmgMult: 0.52, spdMult: 1.08, spawnRateMult: 1.07, atkSpeedMult: 1.08, crystalMult: 2.2, desc: "極限煉獄：考驗精準插旗走位與陣型極致構築，結晶 ×2.2" }
+    { id: "normal", name: "普通", icon: "🌿", hpMult: 1.14, dmgMult: 0.28, spdMult: 0.94, spawnRateMult: 0.94, atkSpeedMult: 0.94, crystalMult: 1.0, desc: "標準長節奏有來有往：45–65 秒陣線拉扯、紅圈預警與完美閃避反打" },
+    { id: "hard", name: "困難", icon: "🔥", hpMult: 1.36, dmgMult: 0.36, spdMult: 1.01, spawnRateMult: 1.01, atkSpeedMult: 1.01, crystalMult: 1.5, desc: "高壓硬核交戰：厚實精英詞綴與重傷考驗，結晶 ×1.5" },
+    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.62, dmgMult: 0.46, spdMult: 1.08, spawnRateMult: 1.07, atkSpeedMult: 1.08, crystalMult: 2.2, desc: "極限煉獄：考驗精準插旗閃避與陣型極致構築，結晶 ×2.2" }
   ],
 
   // 4 種隨進度開放的遊戲模式（不同勝負規則）
@@ -42,7 +42,7 @@ window.GAME_DATA = {
       crystalMult: 1.4,
       unlockText: "通關第 6 波或通關標準模式解鎖",
       isUnlocked: (prog) => (prog.bestWave || 0) >= 6 || (prog.victories || 0) >= 1,
-      desc: "每波限時 95 秒（Boss 波 135 秒）內全滅魔物，超時未清場即算戰敗！結晶獎勵 +40%。"
+      desc: "每波限時 115 秒（Boss 波 160 秒）內全滅魔物，超時未清場即算戰敗！結晶獎勵 +40%。"
     },
     {
       id: "endless",
@@ -1130,8 +1130,8 @@ window.GAME_DATA = {
 
   // 12 波次設計（v7.2 四級體型層次：W1 即見中型頭目、W2 見大型精英、W4 巨型史萊姆大王中繼 Boss！）
   WAVES: [
-    { wave: 1, title: "第 1 波 · 草原初遇", type: "normal", reward: 4, enemies: [{ kind: "goblin", count: 6, interval: 1.3 }, { kind: "shroom_brute", count: 1, interval: 4.0 }] },
-    { wave: 2, title: "第 2 波 · 丘陵巡邏隊", type: "normal", reward: 5, milestone: true, enemies: [{ kind: "goblin", count: 4, interval: 1.15 }, { kind: "bat", count: 3, interval: 1.35 }, { kind: "shroom_brute", count: 1, interval: 3.0 }, { kind: "elite_slime_guard", count: 1, interval: 5.0 }] },
+    { wave: 1, title: "第 1 波 · 草原初遇", type: "normal", reward: 4, enemies: [{ kind: "goblin", count: 8, interval: 1.3 }, { kind: "shroom_brute", count: 2, interval: 4.0 }] },
+    { wave: 2, title: "第 2 波 · 丘陵巡邏隊", type: "normal", reward: 5, milestone: true, enemies: [{ kind: "goblin", count: 6, interval: 1.15 }, { kind: "bat", count: 5, interval: 1.35 }, { kind: "shroom_brute", count: 2, interval: 3.0 }, { kind: "elite_slime_guard", count: 1, interval: 5.0 }] },
     { wave: 3, title: "審判波次 · 疾風突襲", type: "trial", reward: 6, trialEvent: true, enemies: [{ kind: "bat", count: 11, interval: 0.52 }, { kind: "goblin", count: 6, interval: 0.9 }, { kind: "knight", count: 3, interval: 2.2 }, { kind: "elite_slime_guard", count: 1, interval: 5.5 }] },
     { wave: 4, title: "BOSS 戰 · 史萊姆大王駕臨", type: "boss", reward: 8, milestone: true, enemies: [{ kind: "boss_king_slime", count: 1, interval: 1.0 }, { kind: "shroom_brute", count: 2, interval: 3.5 }, { kind: "goblin", count: 5, interval: 1.4 }, { kind: "mage", count: 2, interval: 2.8 }] },
     { wave: 5, title: "第 5 波 · 幽暗法陣", type: "normal", reward: 7, enemies: [{ kind: "golem", count: 1, interval: 4.5 }, { kind: "elite_slime_guard", count: 1, interval: 4.0 }, { kind: "mage", count: 6, interval: 1.2 }, { kind: "knight", count: 6, interval: 1.25 }] },
@@ -1205,9 +1205,9 @@ window.GAME_DATA = {
     elite_slime_guard: { name: "重甲史萊姆衛士", hp: 560, speed: 39, dmg: 22, radius: 34, sizeTier: "large", mass: 8.4, restitution: 0.32, drag: 6.2, color: "#4d89c4", accent: "#ffe17d", ranged: false, elite: true },
     golem: { name: "遺跡巨像", hp: 920, speed: 32, dmg: 28, radius: 38, sizeTier: "large", mass: 11.5, restitution: 0.20, drag: 6.8, color: "#b6a997", accent: "#71c4d9", ranged: false, elite: true },
     // 超巨型頭目與 Boss (54-62px)
-    boss_king_slime: { name: "史萊姆大王", hp: 2800, speed: 30, dmg: 22, radius: 54, sizeTier: "boss", mass: 18.0, restitution: 0.24, drag: 6.6, color: "#4ca6f0", accent: "#ffd447", ranged: true, range: 220, isBoss: true, isKingSlime: true, elite: true },
-    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 6800, speed: 30, dmg: 30, radius: 60, sizeTier: "boss", mass: 22.0, restitution: 0.16, drag: 7.0, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 240, isBoss: true, elite: true },
-    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 9200, speed: 32, dmg: 32, radius: 62, sizeTier: "boss", mass: 24.0, restitution: 0.16, drag: 7.0, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 255, isBoss: true, elite: true, isFrostBoss: true },
+    boss_king_slime: { name: "史萊姆大王", hp: 3800, speed: 30, dmg: 22, radius: 54, sizeTier: "boss", mass: 18.0, restitution: 0.24, drag: 6.6, color: "#4ca6f0", accent: "#ffd447", ranged: true, range: 220, isBoss: true, isKingSlime: true, elite: true },
+    boss_dragon: { name: "熔岩魔龍「赤鱗」", hp: 8600, speed: 30, dmg: 30, radius: 60, sizeTier: "boss", mass: 22.0, restitution: 0.16, drag: 7.0, color: "#d95b3c", accent: "#f6c951", ranged: true, range: 240, isBoss: true, elite: true },
+    boss_frost_dragon: { name: "極寒冰龍「霜牙」", hp: 11200, speed: 32, dmg: 32, radius: 62, sizeTier: "boss", mass: 24.0, restitution: 0.16, drag: 7.0, color: "#3d8ec9", accent: "#cceeff", ranged: true, range: 255, isBoss: true, elite: true, isFrostBoss: true },
     mimic: { name: "黃金寶箱怪", hp: 360, speed: 62, dmg: 0, radius: 22, sizeTier: "medium", mass: 2.6, restitution: 0.7, drag: 4.5, color: "#e6a82e", accent: "#fff3b0", ranged: false, isMimic: true }
   },
 
@@ -1571,7 +1571,7 @@ window.GAME_DATA = {
       summary: "多數史萊姆化身前排近戰衝鋒手，與敵陣正面交鋒；善用「點擊草地插旗」衝刺閃避怪物紅圈招式，並在敵人暈眩破綻窗集中爆發！",
       details: [
         "【近戰為主・遠程為輔】：赤焰、熔岩重錘、彈珠衝鋒、酸液、蜂蜜、迴旋刀陣、重力漩渦與療癒史萊姆皆會主動貼近前排肉搏或肉彈衝撞；寒晶、電火花、晶鏡與雷雲則在後排提供控場與遠程掩護。把近戰史萊姆壓成 1×4 光柱或裝備遠程質變寶石可改寫射程！",
-        "【繪本粉筆預警與插旗衝刺】：紅菇怪孢子重砸、圓盔騎士舉盾減傷、紫帽術士落雷法陣、重甲衛士直線猛撞、史萊姆大王泰山壓頂與魔龍吐息皆有清晰預警；點擊草地插旗即刻令全隊獲得 +25% 戰術衝刺閃招！",
+        "【繪本粉筆預警、插旗衝刺與完美閃避】：紅菇怪孢子重砸、圓盔騎士舉盾減傷、紫帽術士落雷法陣、重甲衛士直線猛撞、史萊姆大王泰山壓頂與魔龍吐息皆有清晰預警；點擊草地插旗全隊獲 +25% 衝刺，在紅圈爆破前及時撤出更可觸發「✨ 完美閃避（全隊 2.2 秒充能 +22% 反打）」！",
         "【破綻窗口反打】：躲開重甲衛士衝撞、閃開大王泰山壓頂，或擊破巨像岩殼／魔龍 50% 龍鱗護盾後，頭目會進入 1.6～2.2 秒暈眩破綻狀態（頭頂轉星星、受擊傷害 +30%～35%），把握時機集火爆打！"
       ]
     },

@@ -40,6 +40,7 @@ class BattleEngine {
 
     this.rallyFlag = null;
     this.rallySprintTimer = 0;
+    this.dodgeFrenzyTimer = 0;
 
     this.companions = [];
     this.enemies = [];
@@ -222,7 +223,7 @@ class BattleEngine {
     this.enemies = []; this.telegraphs = []; this.projectiles = []; this.enemyProjectiles = [];
     this.groundZones = []; this.vortices = []; this.beams = [];
     this.mines = []; this.decoys = []; this.fieldDrops = [];
-    this.effects = []; this.floatingNums = []; this.meadowCoins = []; this.rallyFlag = null; this.rallySprintTimer = 0;
+    this.effects = []; this.floatingNums = []; this.meadowCoins = []; this.rallyFlag = null; this.rallySprintTimer = 0; this.dodgeFrenzyTimer = 0;
     this.physicsFields = [];
     this.pendingEchoes = [];
     this.meteors = [];
@@ -271,7 +272,7 @@ class BattleEngine {
       this.base.x = this.width * 0.5; this.base.y = this.height * 0.52;
       this.base.hp = Math.min(this.base.maxHp, this.base.hp + 22);
     }
-    this.waveTimeLimit = this.gameMode === "time_attack" ? (waveDef.type === "boss" ? 135 : 95) : 0;
+    this.waveTimeLimit = this.gameMode === "time_attack" ? (waveDef.type === "boss" ? 160 : 115) : 0;
     this.waveTimeLeft = this.waveTimeLimit;
 
     this.clearTransientBattleState();
@@ -299,36 +300,39 @@ class BattleEngine {
       c.hitFlash = 0;
     }
 
-    // v8.5 Tight Squad-Based Formation Pacing (3 cohesive squads in 26-40s -> 5-10 simultaneous monsters, zero empty dead-air!)
+    // v8.7 Extended 4-Squad Tactical Wave Pacing (45-65s rich continuous back-and-forth battles, zero dead-air!)
     this.spawnQueue = [];
     const spawnRate = this.difficulty?.spawnRateMult || 1.0;
     const isBossWave = waveDef.type === "boss";
-    const squadTimes = isBossWave ? [1.2, 12.5, 24.5] : [1.0, Math.min(14.5, 10.5 + waveDef.wave * 0.55), Math.min(28.5, 20.5 + waveDef.wave * 1.0)];
+    const squadTimes = waveDef.wave === 1
+      ? [1.0, 14.0, 27.5]
+      : isBossWave
+        ? [1.2, 16.5, 32.0, 46.0]
+        : [1.0, 14.5, 28.0, 42.0];
     let idx = 0;
     for (const group of waveDef.enemies) {
       const def = GAME_DATA.ENEMIES[group.kind];
       if (def && def.isBoss) {
-        // Boss enters early & dramatically so the entire wave revolves around the Boss duel!
         for (let i = 0; i < group.count; i++) {
           const pt = this.pickEdgeSpawn(group.kind, idx++);
-          const enterAt = i === 0 ? 2.8 : 18.0;
-          this.spawnQueue.push({ time: enterAt + i * 2.5, kind: group.kind, ...pt });
+          const enterAt = i === 0 ? 3.8 : 24.0;
+          this.spawnQueue.push({ time: enterAt + i * 3.0, kind: group.kind, ...pt });
         }
         continue;
       }
       const isLargeElite = !!(def && def.elite);
       const isMedium = def && def.sizeTier === "medium";
-      // v8.5 Hand-crafted exact squad counts (no obsolete 2.1x trash-mob inflation now that each mob has real 3-12s TTK!)
-      const totalCount = group.count;
-      const numSquads = waveDef.wave === 1 ? 2 : 3;
+      const totalCount = isLargeElite
+        ? group.count
+        : (waveDef.wave <= 2 ? group.count : Math.max(group.count, Math.round(group.count * (isMedium ? 1.15 : 1.25))));
+      const numSquads = squadTimes.length;
       for (let i = 0; i < totalCount; i++) {
-        // Assign into cohesive tactical squads (Elites lead Squad 2 & 3!)
         const squadIdx = isLargeElite
-          ? (totalCount === 1 ? Math.min(1, numSquads - 1) : (i % 2 === 0 ? 1 : Math.min(2, numSquads - 1)))
+          ? (totalCount === 1 ? Math.min(1, numSquads - 1) : (1 + (i % Math.max(1, numSquads - 1))))
           : (i % numSquads);
-        const withinIdx = Math.floor(i / (isLargeElite ? 2 : numSquads));
+        const withinIdx = Math.floor(i / (isLargeElite ? Math.max(1, numSquads - 1) : numSquads));
         const baseT = squadTimes[squadIdx] / Math.pow(spawnRate, 0.35);
-        const t = Math.max(0.8, baseT + withinIdx * (isMedium ? 0.95 : 0.55) + Math.random() * 0.35);
+        const t = Math.max(0.8, baseT + withinIdx * (isMedium ? 1.1 : 0.65) + Math.random() * 0.4);
         const pt = this.pickEdgeSpawn(group.kind, idx++);
         this.spawnQueue.push({ time: t, kind: group.kind, ...pt });
       }
@@ -449,6 +453,7 @@ class BattleEngine {
       if (this.rallyFlag.life <= 0) this.rallyFlag = null;
     }
     if (this.rallySprintTimer > 0) this.rallySprintTimer = Math.max(0, this.rallySprintTimer - dt);
+    if (this.dodgeFrenzyTimer > 0) this.dodgeFrenzyTimer = Math.max(0, this.dodgeFrenzyTimer - dt);
 
     this.hero.hitFlash = Math.max(0, this.hero.hitFlash - dt * 4);
     this.hero.slashAnim = Math.max(0, this.hero.slashAnim - dt * 4.5);
@@ -488,7 +493,8 @@ class BattleEngine {
     this.updateHeroClassAbility(dt);
 
     const evHaste = 1 + (this.activeEventMod?.hasteBonus || 0);
-    const rate = (this.hero.overdriveTimer > 0 ? 1.7 : (this.hero.whistleBuffTimer > 0 ? 1.25 : 1.0)) * evHaste;
+    const dodgeHaste = this.dodgeFrenzyTimer > 0 ? 1.22 : 1.0;
+    const rate = (this.hero.overdriveTimer > 0 ? 1.7 : (this.hero.whistleBuffTimer > 0 ? 1.25 : 1.0)) * evHaste * dodgeHaste;
     const minCastGap = this.hero.overdriveTimer > 0 ? 0.55 : 0.78;
     const stats = this.board.boardStats || this.board.evaluateBoard();
     for (const item of stats.activeSlimes) {
@@ -1818,8 +1824,15 @@ class BattleEngine {
     const boboMit = heroDef.id === "hero_bobo" ? Math.min(0.4, livingComps.length * 0.08) : 0;
     this.effects.push({ type: "ring", x, y, radius, color: color || "#ff785a", life: 0.38, maxLife: 0.38 });
     this.screenShake = Math.max(this.screenShake, radius >= 75 ? 6 : 3.5);
-    if (Math.hypot(this.hero.x - x, this.hero.y - y) <= radius + 18) {
+    const heroDist = Math.hypot(this.hero.x - x, this.hero.y - y);
+    if (heroDist <= radius + 18) {
       this.damageHero(Math.max(1, Math.round(dmg * (1 - boboMit))));
+    } else if (this.rallySprintTimer > 0 && heroDist <= radius + 135) {
+      // ✨ PERFECT RALLY DODGE! Reward active flag dodging with +22% counter-attack frenzy!
+      this.dodgeFrenzyTimer = 2.2;
+      this.effects.push({ type: "ring", x: this.hero.x, y: this.hero.y, radius: 46, color: "#ffe570", life: 0.35, maxLife: 0.35 });
+      this.floatingNums.push({ x: this.hero.x, y: this.hero.y - 38, text: "✨ 完美閃避！", color: "#ffe570", scale: 1.15, life: 0.95 });
+      if (SFX.playPurr) SFX.playPurr();
     }
     if (this.base.active && Math.hypot(this.base.x - x, this.base.y - y) <= radius + 28) {
       this.damageBase(dmg);
@@ -2131,7 +2144,7 @@ class BattleEngine {
       if (!e.def.isBoss && !e.def.isMimic && e.x < this.width - 14 && (e.windupTimer || 0) <= 0) {
         e.skillTimer = (e.skillTimer ?? 99) - dt;
         if (e.skillTimer <= 0) {
-          const skillDmg = Math.max(4, Math.round(e.def.dmg * evDmgMult * 1.25));
+          const skillDmg = Math.max(6, Math.round(e.def.dmg * evDmgMult * 1.55));
           if (e.kind === "shroom_brute" && dist <= 135) {
             // 🍄 Spore Slam: 1.15s chalk red circle around itself!
             e.skillTimer = 5.4;
@@ -2207,7 +2220,7 @@ class BattleEngine {
           const baseCd = e.def.isKingSlime ? 4.4 : (e.def.isFrostBoss ? 4.2 : 4.0);
           e.bossSkillTimer = e.enraged ? baseCd * 0.78 : baseCd;
           e.bossPatternIdx = (e.bossPatternIdx || 0) + 1;
-          const bossDmg = Math.max(8, Math.round(e.def.dmg * evDmgMult));
+          const bossDmg = Math.max(10, Math.round(e.def.dmg * evDmgMult * 1.45));
 
           if (e.def.isKingSlime) {
             if (e.bossPatternIdx % 2 === 1) {

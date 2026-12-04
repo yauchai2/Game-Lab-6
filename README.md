@@ -1,6 +1,6 @@
 # Game-Lab-6：《史萊姆拼圖防衛戰》（Slime Grid Auto-Battler）
 
-- **目前版本**：`v8.6 Universal Hover Demo Animations, Melee-Majority Back-and-Forth Combat, Glass Gacha Jar Toy & Progressive 5-Stage Growing Board`
+- **目前版本**：`v8.7 Extended 45–65s Back-and-Forth Waves, Perfect Rally Dodge Frenzy, Hover Demo Animations, Glass Gacha Jar & Progressive Growing Board`
 - **公開試玩連結**：`https://yauchai2.github.io/Game-Lab-6/`
 - **技術棧**：零建置原生 HTML5 Canvas 2D + **Phaser 3 (`3.87.0`) WebGL GPU 特效／相機／生態天氣層**（`js/phaser_fx.js`）+ 自研輕量 2D 物理模組（`js/physics.js`, `js/gravity_bag.js`）+ Web Audio API 程式合成音樂與音效
 - **視覺方向**：Amelicart 暖色水彩繪本風＋極簡去 UI 化（以動畫、果汁水位、水彩混色與表情傳達狀態）
