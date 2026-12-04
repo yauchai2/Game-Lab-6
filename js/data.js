@@ -21,7 +21,7 @@ window.GAME_DATA = {
   DIFFICULTIES: [
     { id: "normal", name: "普通", icon: "🌿", hpMult: 0.88, dmgMult: 0.20, spdMult: 0.94, spawnRateMult: 0.94, atkSpeedMult: 0.94, crystalMult: 1.0, desc: "標準長節奏有來有往：45–65 秒陣線拉扯、紅圈預警與完美閃避反打" },
     { id: "hard", name: "困難", icon: "🔥", hpMult: 1.14, dmgMult: 0.28, spdMult: 1.01, spawnRateMult: 1.01, atkSpeedMult: 1.01, crystalMult: 1.5, desc: "高壓硬核交戰：厚實精英詞綴與重傷考驗，結晶 ×1.5" },
-    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.32, dmgMult: 0.34, spdMult: 1.08, spawnRateMult: 1.07, atkSpeedMult: 1.08, crystalMult: 2.2, desc: "極限煉獄：考驗精準插旗閃避與陣型極致構築，結晶 ×2.2" }
+    { id: "nightmare", name: "夢魘", icon: "💀", hpMult: 1.32, dmgMult: 0.34, spdMult: 1.08, spawnRateMult: 1.07, atkSpeedMult: 1.08, crystalMult: 2.2, desc: "極限煉獄：考驗前排坦克排陣與棋盤極致構築，結晶 ×2.2" }
   ],
 
   // 4 種隨進度開放的遊戲模式（不同勝負規則）
@@ -74,12 +74,12 @@ window.GAME_DATA = {
     {
       id: "hero_green",
       name: "旅人「小綠」",
-      title: "活體附魔劍士",
+      title: "百兵武器大師",
       icon: "🧢",
       color: "#56a06e",
       tunic: "#4da2e8",
-      boardRule: "透明史萊姆吞噬武器或裝備後，額外獲得 +20% 附魔傷害。",
-      battleRule: "吞噬同步：史萊姆肚內吞了劍，主角即獲得對應元素附魔劍！",
+      boardRule: "棋盤上所有主角武器傷害 +25%、主角攻速 +10%，開局附贈勇者木劍！",
+      battleRule: "武器專精：站前排揮斬武器或站後排持弓／杖遠程射擊皆獲額外強化！",
       starterItem: "item_sword",
       unlockStage: 0,
       unlockHint: "初始解鎖"
@@ -988,12 +988,16 @@ window.GAME_DATA = {
       cells: [[0, 0]],
       desc: "【留白空格流】周圍 8 格每有 1 個「已解鎖空白格」，令同行與同列所有史萊姆獲得 +14% 傷害與 +8% 充能速度！"
     },
+    // === v12.0 主角專屬武器庫與防具（擺棋盤強化主角＋硬質夾壓史萊姆，史萊姆不可吞食！） ===
     item_sword: {
       id: "item_sword",
       name: "勇者木劍",
       category: "item",
+      heroGear: true,
+      gearSlot: "weapon",
+      weaponStyle: "melee",
       isHard: true,
-      swallowable: true,
+      swallowable: false,
       volume: 1,
       subType: "weapon",
       element: "weapon",
@@ -1002,8 +1006,189 @@ window.GAME_DATA = {
       color: "#d4894a",
       accent: "#f5dec0",
       cells: [[0, 0]],
+      heroAtkBonus: 9,
+      heroAspdBonus: 0.10,
+      desc: "【主角近戰武器·1格】擺棋盤直接裝備於主角！主角近戰順劈攻 +9、攻速 +10%，擺在史萊姆旁可夾壓增傷。"
+    },
+    item_bow: {
+      id: "item_bow",
+      name: "橡木獵弓",
+      category: "item",
+      heroGear: true,
+      gearSlot: "weapon",
+      weaponStyle: "ranged",
+      canHitAir: true,
+      isHard: true,
+      swallowable: false,
+      volume: 2,
+      subType: "weapon",
+      element: "wind",
+      rarity: "common",
+      price: 4,
+      color: "#9e7042",
+      accent: "#f3e2c4",
+      cells: [[0, 0], [1, 0]],
+      heroAtkBonus: 9,
+      heroRange: 360,
+      desc: "【主角遠程武器·2格】主角轉為後排弓箭手（射程 360），對空中魔物傷害 +25%、攻 +9！可把硬史萊姆放前排扛傷。"
+    },
+    item_crossbow: {
+      id: "item_crossbow",
+      name: "連發手弩",
+      category: "item",
+      heroGear: true,
+      gearSlot: "weapon",
+      weaponStyle: "ranged",
+      canHitAir: true,
+      isHard: true,
+      swallowable: false,
+      volume: 2,
+      subType: "weapon",
+      element: "volt",
+      rarity: "rare",
+      price: 6,
+      color: "#6b5a4e",
+      accent: "#ffe08a",
+      cells: [[0, 0], [1, 0]],
+      heroAtkBonus: 7,
+      heroAspdBonus: 0.18,
+      heroMultiShot: 2,
+      heroRange: 340,
+      desc: "【主角遠程武器·2格】主角連續齊射 2 支高速弩箭（可對空），攻速 +18%、攻 +7！"
+    },
+    item_staff: {
+      id: "item_staff",
+      name: "星光法杖",
+      category: "item",
+      heroGear: true,
+      gearSlot: "weapon",
+      weaponStyle: "ranged",
+      canHitAir: true,
+      isHard: true,
+      swallowable: false,
+      volume: 2,
+      subType: "weapon",
+      element: "arcane",
+      rarity: "rare",
+      price: 6,
+      color: "#7b5cc4",
+      accent: "#ffe680",
+      cells: [[0, 0], [0, 1]],
       heroAtkBonus: 8,
-      desc: "【可吞噬 1 格】拖進史萊姆肚內零佔格！令該史萊姆施法附帶劍氣斬擊（傷害+28%），且主角獲得元素附魔劍！"
+      heroHoming: true,
+      heroRange: 355,
+      teamHasteBonus: 0.10,
+      desc: "【主角遠程武器·2格】發射追蹤星光彈（可對空），並令全隊史萊姆充能加速 +10%、攻 +8！"
+    },
+    item_chakram: {
+      id: "item_chakram",
+      name: "迴旋飛輪",
+      category: "item",
+      heroGear: true,
+      gearSlot: "weapon",
+      weaponStyle: "ranged",
+      canHitAir: true,
+      isHard: true,
+      swallowable: false,
+      volume: 1,
+      subType: "weapon",
+      element: "wind",
+      rarity: "epic",
+      price: 7,
+      color: "#3ab7a5",
+      accent: "#e2fff9",
+      cells: [[0, 0]],
+      heroAtkBonus: 10,
+      heroBoomerang: true,
+      heroRange: 320,
+      desc: "【主角創意遠程·1格】拋出穿透折返迴旋刃往復切割整排敵人（可對空），極省格高輸出，攻 +10！"
+    },
+    item_greataxe: {
+      id: "item_greataxe",
+      name: "巨木戰斧",
+      category: "item",
+      heroGear: true,
+      gearSlot: "weapon",
+      weaponStyle: "melee",
+      isHard: true,
+      swallowable: false,
+      volume: 3,
+      subType: "weapon",
+      element: "fire",
+      rarity: "rare",
+      price: 6,
+      color: "#b84b34",
+      accent: "#ffd199",
+      cells: [[0, 0], [0, 1], [1, 1]],
+      heroAtkBonus: 16,
+      heroAoe: 72,
+      heroKbMult: 1.85,
+      desc: "【主角重型近戰·L型3格】廣域旋風重劈（範圍 72）＋強力擊飛撞牆，攻 +16！適合前排戰士主角。"
+    },
+    item_halberd: {
+      id: "item_halberd",
+      name: "騎士長槍",
+      category: "item",
+      heroGear: true,
+      gearSlot: "weapon",
+      weaponStyle: "mid",
+      isHard: true,
+      swallowable: false,
+      volume: 3,
+      subType: "weapon",
+      element: "rock",
+      rarity: "rare",
+      price: 6,
+      color: "#808b99",
+      accent: "#fff1c7",
+      cells: [[0, 0], [1, 0], [2, 0]],
+      heroAtkBonus: 14,
+      heroRange: 150,
+      heroPierce: 3,
+      desc: "【主角中距穿刺·1×3格】150 距離直線穿透突刺 3 名敵人！可讓主角站在前排史萊姆身後安全戳敵，攻 +14！"
+    },
+    item_tuning_hammer: {
+      id: "item_tuning_hammer",
+      name: "音叉共振錘",
+      category: "item",
+      heroGear: true,
+      gearSlot: "weapon",
+      weaponStyle: "melee",
+      isHard: true,
+      swallowable: false,
+      volume: 2,
+      subType: "weapon",
+      element: "volt",
+      rarity: "epic",
+      price: 7,
+      color: "#d99f2b",
+      accent: "#fff6cc",
+      cells: [[0, 0], [1, 0]],
+      heroAtkBonus: 12,
+      heroStun: 0.65,
+      heroWakeDeflate: 0.35,
+      desc: "【主角創意武器·2格】重敲發出共振波暈眩敵人 0.65 秒，且每次揮錘為所有漏氣小睡中的史萊姆縮短 0.35 秒休息！"
+    },
+    item_magnet_glove: {
+      id: "item_magnet_glove",
+      name: "磁石手套",
+      category: "item",
+      heroGear: true,
+      gearSlot: "weapon",
+      weaponStyle: "melee",
+      isHard: true,
+      swallowable: false,
+      volume: 1,
+      subType: "weapon",
+      element: "arcane",
+      rarity: "rare",
+      price: 5,
+      color: "#c94b5b",
+      accent: "#dbe7ff",
+      cells: [[0, 0]],
+      heroAtkBonus: 6,
+      heroMagnet: true,
+      desc: "【主角創意功能·1格】自動磁吸全場掉落金幣與史萊姆蛋，並週期將遠處敵人輕微拉向戰線聚怪，攻 +6！"
     },
     item_gear: {
       id: "item_gear",
@@ -1077,6 +1262,8 @@ window.GAME_DATA = {
       id: "item_shield",
       name: "圓木重盾",
       category: "item",
+      heroGear: true,
+      gearSlot: "armor",
       isHard: true,
       swallowable: false,
       volume: 2,
@@ -1087,9 +1274,74 @@ window.GAME_DATA = {
       color: "#8e6b4e",
       accent: "#d6c0a5",
       cells: [[0, 0], [1, 0]],
-      heroShieldStart: 22,
+      heroHpBonus: 18,
+      heroShieldStart: 28,
       reflectProjectiles: true,
-      desc: "【硬質施壓牆】開戰給 22 護盾並反彈 25% 敵方彈幕；擺在史萊姆旁邊可強力夾壓推高壓力值！"
+      desc: "【主角防具盾牌·2格】主角生命 +18、開戰護盾 +28 並反彈 25% 敵方彈幕；擺在史萊姆旁可強力夾壓！"
+    },
+    item_tower_shield: {
+      id: "item_tower_shield",
+      name: "尖刺塔盾",
+      category: "item",
+      heroGear: true,
+      gearSlot: "armor",
+      isHard: true,
+      swallowable: false,
+      volume: 4,
+      subType: "armor",
+      element: "rock",
+      rarity: "epic",
+      price: 7,
+      color: "#5d6878",
+      accent: "#ffd685",
+      cells: [[0, 0], [1, 0], [0, 1], [1, 1]],
+      heroHpBonus: 55,
+      heroShieldStart: 32,
+      heroDmgReduction: 0.25,
+      heroThorns: 0.45,
+      heroTauntBonus: 40,
+      desc: "【主角主坦神裝·2×2格】主角生命 +55、開戰護盾 +32、減傷 25%、反彈 45% 近戰尖刺傷害並強烈吸引前排仇恨！"
+    },
+    item_gummy_mail: {
+      id: "item_gummy_mail",
+      name: "軟糖鎖子甲",
+      category: "item",
+      heroGear: true,
+      gearSlot: "armor",
+      isHard: true,
+      swallowable: false,
+      volume: 2,
+      subType: "armor",
+      element: "armor",
+      rarity: "rare",
+      price: 5,
+      color: "#6b99c4",
+      accent: "#e3f2ff",
+      cells: [[0, 0], [0, 1]],
+      heroHpBonus: 35,
+      heroRegenShield: 10,
+      desc: "【主角防具護甲·2格】主角最大生命 +35，戰鬥中每 4 秒自動為主角回復 +10 護盾，前排續航必備！"
+    },
+    item_wind_boots: {
+      id: "item_wind_boots",
+      name: "疾風布靴",
+      category: "item",
+      heroGear: true,
+      gearSlot: "armor",
+      isHard: true,
+      swallowable: false,
+      volume: 1,
+      subType: "armor",
+      element: "wind",
+      rarity: "rare",
+      price: 5,
+      color: "#52b38c",
+      accent: "#e6fff4",
+      cells: [[0, 0]],
+      heroDodge: 0.15,
+      heroAspdBonus: 0.10,
+      teamHasteBonus: 0.10,
+      desc: "【主角防具靴子·1格】主角閃避率 +15%、攻速 +10%，並令全隊史萊姆充能加速 +10%！"
     },
 
     // === 外科手術稀有耗材 ===
@@ -1581,7 +1833,7 @@ window.GAME_DATA = {
       tag: "雙線與對空",
       summary: "第 1 波後半與第 2 波起，魔物會同時從戰場左右兩側湧出夾擊；並新增夜羽小蝠、毒刺飛蜂與疾風獅鷲等空中單位！",
       details: [
-        "左右雙線警戒：主角與史萊姆於戰場中央迎敵，左右邊緣皆有『!』紅色箭頭預警來襲方向，善用插旗走位避免腹背受敵！",
+        "左守右攻陣線：主角與史萊姆可自由拖曳配置在左側後排／中排／前排，魔物皆從右側登場並受推進紅線約束，絕不堵門秒殺！",
         "空中優勢與對空反制：飛行中的魔物會飄浮於半空（腳下有深色地面影子），純近戰無法直接打到半空目標；藍色／黃色／紫色遠程與對空史萊姆可直擊空中目標並享有 +25% 對空加傷！",
         "擊墜破防與防卡關：紫色『重力漩渦』黑洞或『冰凍滿層』可將空中魔物直接擊墜落地 3.5 秒（暈眩冒星）；追蹤／隕石／雷射／砲台／星環寶石亦可賦予近戰對空能力；此外空中魔物亦會週期俯衝落地 1.8 秒，絕不卡關！"
       ]
@@ -1642,7 +1894,7 @@ window.GAME_DATA = {
       details: [
         "重力背包挑貨：每波自動跌入 3 件戰利品，限免費取出 1 件（其餘需付金幣）；右鍵或拖至右下角「💰回收」可直接變現；點空白處可搖晃背包。",
         "精英詞綴：🛡️ 堅韌（免疫擊退、AoE/撞牆減傷 40%）、🩸 裂傷（施加 4 秒重傷，治療減半）、⚡ 狂怒（半血移速攻速 +40%）。",
-        "戰場走位與歸因：點擊戰場任意位置即可直接插旗引導主角與史萊姆移動走位（再點旗幟取消）；每波結束後，傷害最高的史萊姆頭頂會戴上 👑 MVP 皇冠！",
+        "戰場排陣與歸因：拖曳左側主角與史萊姆即可自由指定前排坦克與後排遠程；每波結束後，傷害最高的史萊姆頭頂會戴上 👑 MVP 皇冠！",
         "留白風道：留白風鈴周圍的薄荷草空白格可為同行同列史萊姆提供高額增傷與加速！"
       ]
     },
@@ -1675,13 +1927,24 @@ window.GAME_DATA = {
     {
       id: "mech_back_and_forth",
       icon: "⚔️",
-      title: "近戰前排肉搏、紅圈預警與破綻反打（v8.5）",
-      tag: "有來有往",
-      summary: "多數史萊姆化身前排近戰衝鋒手，與敵陣正面交鋒；善用「點擊草地插旗」衝刺閃避怪物紅圈招式，並在敵人暈眩破綻窗集中爆發！",
+      title: "戰場自由排陣、左守右攻與主角百兵武器庫（v12.0）",
+      tag: "戰術排陣",
+      summary: "全面取消插旗！改回左方守陣、右方出怪（內建防堵門推進紅線與進場保護）；備戰與戰中可直接拖曳主角與史萊姆分配前排坦克／後排遠程！",
       details: [
-        "【近戰為主・遠程為輔】：赤焰、熔岩重錘、彈珠衝鋒、酸液、蜂蜜、迴旋刀陣、重力漩渦與療癒史萊姆皆會主動貼近前排肉搏或肉彈衝撞；寒晶、電火花、晶鏡與雷雲則在後排提供控場與遠程掩護。把近戰史萊姆壓成 1×4 光柱或裝備遠程質變寶石可改寫射程！",
-        "【繪本粉筆預警、插旗衝刺與完美閃避】：紅菇怪孢子重砸、圓盔騎士舉盾減傷、紫帽術士落雷法陣、重甲衛士直線猛撞、史萊姆大王泰山壓頂與魔龍吐息皆有清晰預警；點擊草地插旗全隊獲 +25% 衝刺，在紅圈爆破前及時撤出更可觸發「✨ 完美閃避（全隊 2.2 秒充能 +22% 反打）」！",
-        "【破綻窗口反打】：躲開重甲衛士衝撞、閃開大王泰山壓頂，或擊破巨像岩殼／魔龍 50% 龍鱗護盾後，頭目會進入 1.6～2.2 秒暈眩破綻狀態（頭頂轉星星、受擊傷害 +30%～35%），把握時機集火爆打！"
+        "【自由拖曳排陣】：直接在戰場左側拖拉主角與每一隻史萊姆，決定誰頂在最前排扛怪、誰留在後排安全輸出！你可以給主角裝「尖刺塔盾＋鎖子甲」放前排當坦克，或反過來把「秘銀重甲衛士」放前排扛傷、主角裝「橡木獵弓／連發手弩／星光法杖」在後排遠程射擊！",
+        "【防堵門推進紅線】：我方近戰最多推進至戰場中線偏右即停步，清敵後優雅退回專屬陣型錨點；敵人自右側進場享有短暫安全保護，徹底杜絕堵門秒殺！",
+        "【主角專屬 13 件武器防具】：武器與防具擺上棋盤即專屬武裝主角（史萊姆不可吞食），支援站前排自動切近戰、站後排自動切遠程；寶石與食物仍可貼鄰或吞進史萊姆透明肚，選中史萊姆點擊肚內物品小膠囊即可一鍵拎出（滿盤自動退回行囊）！"
+      ]
+    },
+    {
+      id: "mech_evolution_trees",
+      icon: "👑",
+      title: "真·三階外觀與技能質變進化樹＋拖曳換手（v12.0）",
+      tag: "進化與手感",
+      summary: "兩隻同款同階史萊姆合成不再只是加數字！將真正蛻變為全新手繪外觀（角盔／冰翼／聖盾／王冠）與質變技能的新物種；不可合成的拖曳重疊則自動換手！",
+      details: [
+        "【真·質變進化樹】：13 條史萊姆皆具備「T1 幼體 → T2 進階形態 → T3 終極傳說形態」專屬進化路線（例如赤焰 → 熔火角盔騎士 → 炎魔領主、迴旋果凍 → 秘銀重甲衛士 → 聖殿果凍聖騎士、療癒 → 花語祭司 → 世界樹聖靈），同時保留跨系隱藏配方！",
+        "【無縫拖曳換手（Swap-to-Hand）】：把新物品拖到不可合成的舊物品上重疊放下時，新物品直接落位、舊物品自動拎起在你手上繼續拖曳，排棋盤零卡頓！"
       ]
     },
     {
@@ -1706,7 +1969,7 @@ window.GAME_DATA = {
       details: [
         "戰場即時檢視：將滑鼠移到戰場上的 Boss、魔物、史萊姆同伴、主角或聖樹基地，腳下會亮起金色虛線光環並即時顯示剩餘生命、實際攻防、護盾、破綻暈眩與該魔物的紅圈招式動畫。",
         "全域介面覆蓋：棋盤、重力行囊、補給玩具氣泡、局內所有狀態列與按鈕、營地模式／難度／勇者／裝備／天賦節點／卡池，以及《史萊姆編年史》4 大分頁均內建對應示範動畫。",
-        "紅圈流汗預警與營地提示紅點：英雄或史萊姆站在怪物紅圈預警內未衝刺閃避時，頭頂會冒冷汗與『!』抖動提醒插旗；營地分頁在結晶足夠強化或鍛造時會亮起紅點提示。"
+        "紅圈流汗預警與營地提示紅點：英雄或史萊姆站在怪物紅圈預警內時頭頂會冒冷汗與『!』抖動提醒微調站位；營地分頁在結晶足夠強化或鍛造時會亮起紅點提示。"
       ]
     },
     {
@@ -1722,6 +1985,166 @@ window.GAME_DATA = {
       ]
     }
   ],
+
+  // === [SECTION: V120_EVOLUTION_TREES — v12.0 真·三階進化合成樹（外觀＋技能質變）] ===
+  EVOLUTION_TREES: {
+    slime_fire_4: {
+      2: {
+        name: "熔火角盔騎士", icon: "🔥", visualStyle: "horned_helm", color: "#e04828", accent: "#ffe07d",
+        skillTag: "扇形烈焰＋火池", dmgMult: 1.72, hpMult: 1.65, projAdd: 1, aoeMult: 1.18, lavaPool: true,
+        desc: "戴上火焰雙角盔！衝鋒噴射扇形雙火浪並留下 3 秒灼燒熔岩池。"
+      },
+      3: {
+        name: "炎魔領主史萊姆", icon: "🌋", visualStyle: "flame_wings_crown", color: "#c2271b", accent: "#fff099",
+        skillTag: "隕石火雨×3", dmgMult: 2.75, hpMult: 2.50, projAdd: 2, aoeMult: 1.35, lavaPool: true, meteorCount: 3,
+        desc: "展開雙焰翅與烈焰王冠！每次施法召喚 3 顆灼熱隕石火雨轟炸全場！"
+      }
+    },
+    slime_magma_3: {
+      2: {
+        name: "黑曜震地巨坦", icon: "🔨", visualStyle: "obsidian_armor", color: "#8c2d1f", accent: "#ffae42",
+        skillTag: "超坦震暈 1.2s", dmgMult: 1.68, hpMult: 1.95, aoeMult: 1.28, tankDR: 0.28, stunDur: 1.2,
+        desc: "披掛黑曜重甲！減傷 28% 頂前排，重錘震地暈眩魔物 1.2 秒！"
+      },
+      3: {
+        name: "泰坦熔核巨神", icon: "☄️", visualStyle: "titan_halo", color: "#6e1c14", accent: "#ffd966",
+        skillTag: "熔岩裂縫＋反傷", dmgMult: 2.65, hpMult: 2.95, aoeMult: 1.45, projAdd: 2, tankDR: 0.42, thornsPct: 0.35, stunDur: 1.5,
+        desc: "背浮熔岩神環！42% 減傷＋反傷的終極肉盾，雙向撕裂大地熔岩！"
+      }
+    },
+    slime_frost_4: {
+      2: {
+        name: "霜冠冰槍法師", icon: "❄️", visualStyle: "ice_crown", color: "#3898d4", accent: "#e8fbff",
+        skillTag: "穿透冰槍＋裂冰", dmgMult: 1.70, hpMult: 1.55, projAdd: 1, slowAdd: 0.15, shatterIce: true,
+        desc: "加冕冰晶尖冠！射出穿透冰槍並於命中處炸裂 4 枚冰錐（對空極強）。"
+      },
+      3: {
+        name: "冰河女皇史萊姆", icon: "🧊", visualStyle: "frost_wings", color: "#2575b8", accent: "#ffffff",
+        skillTag: "全場暴風雪擊墜", dmgMult: 2.65, hpMult: 2.30, projAdd: 2, aoeMult: 1.4, slowAdd: 0.25, blizzard: true,
+        desc: "張開晶瑩冰翼！降下大範圍暴風雪，持續凍結並將全場空中怪擊墜落地！"
+      }
+    },
+    slime_cloud_2: {
+      2: {
+        name: "雷雲風暴精靈", icon: "⛅", visualStyle: "sun_halo", color: "#7cc2f2", accent: "#fff29c",
+        skillTag: "留白加倍＋風刃", dmgMult: 1.72, hpMult: 1.50, projAdd: 1, aoeMult: 1.25,
+        desc: "頭頂金色日輪！留白加成再提升，並額外射出追蹤風刃攔截空軍。"
+      },
+      3: {
+        name: "蒼穹風暴主宰", icon: "🌪️", visualStyle: "storm_wings", color: "#56a6e6", accent: "#ffe680",
+        skillTag: "颶風擊退＋落雷", dmgMult: 2.70, hpMult: 2.25, projAdd: 2, chainsAdd: 3, aoeMult: 1.4,
+        desc: "化作旋轉氣旋光翼！捲起颶風吹退魔物並降下密集連鎖天雷！"
+      }
+    },
+    slime_acid_4: {
+      2: {
+        name: "劇毒煉金怪", icon: "🧪", visualStyle: "alchemy_flask", color: "#72b82a", accent: "#ecff9e",
+        skillTag: "雙重毒彈＋45%破甲", dmgMult: 1.70, hpMult: 1.60, projAdd: 1, aoeMult: 1.22, acidVuln: 0.45,
+        desc: "背負冒泡綠藥瓶！投擲雙重腐蝕毒彈，破甲易傷大幅升至 +45%。"
+      },
+      3: {
+        name: "腐蝕九頭史萊姆", icon: "🐉", visualStyle: "hydra_crown", color: "#4d9c1f", accent: "#d9ff70",
+        skillTag: "三路酸河＋自療", dmgMult: 2.68, hpMult: 2.55, projAdd: 2, aoeMult: 1.4, healAdd: 10, acidVuln: 0.55,
+        desc: "長出三葉毒龍冠！同時噴吐三路酸液狂潮並為全隊持續回血！"
+      }
+    },
+    slime_leaf_2: {
+      2: {
+        name: "花語祭司史萊姆", icon: "🌸", visualStyle: "flower_crown", color: "#68c468", accent: "#ffd6e8",
+        skillTag: "大治癒＋護盾", dmgMult: 1.60, hpMult: 1.70, healAdd: 10, castShield: 10,
+        desc: "頭頂綻放櫻花冠！治療量倍增並為主角附加護盾、淨化重傷！"
+      },
+      3: {
+        name: "世界樹聖靈史萊姆", icon: "🌳", visualStyle: "world_tree", color: "#42a858", accent: "#fff2a6",
+        skillTag: "大補＋復活夥伴", dmgMult: 2.45, hpMult: 2.60, healAdd: 22, castShield: 16, teamCharge: 0.14, reviveOnce: true,
+        desc: "綻放發光聖樹金枝！全隊大補、加速充能，且每波自動復活 1 次倒地史萊姆！"
+      }
+    },
+    slime_pinball_2: {
+      2: {
+        name: "彗星尖刺戰車", icon: "☄️", visualStyle: "spike_helm", color: "#f28123", accent: "#fff0b3",
+        skillTag: "6連撞＋火花波", dmgMult: 1.72, hpMult: 1.75, bouncesAdd: 3, pinballNova: true,
+        desc: "戴上銀色尖刺頭盔！連撞次數暴增，每次衝撞爆開雷火震波！"
+      },
+      3: {
+        name: "超新星破壞神", icon: "⭐", visualStyle: "nova_star", color: "#e65c19", accent: "#fff8a6",
+        skillTag: "星芒折返大爆炸", dmgMult: 2.80, hpMult: 2.50, projAdd: 1, bouncesAdd: 5, aoeMult: 1.35, pinballNova: true,
+        desc: "燃起燦金星芒尾焰！雙星超高速貫穿折返全場引發連鎖大爆炸！"
+      }
+    },
+    slime_volt_1: {
+      2: {
+        name: "雷霆磁暴球", icon: "⚡", visualStyle: "tesla_rings", color: "#f5be2e", accent: "#ffffff",
+        skillTag: "6段連鎖感電", dmgMult: 1.72, hpMult: 1.55, chainsAdd: 3,
+        desc: "環繞雙層旋轉電流環！釋放 6 段超遠連鎖閃電橫掃空陸！"
+      },
+      3: {
+        name: "雷神果凍王", icon: "🌩️", visualStyle: "thunder_crown", color: "#e6a117", accent: "#c7f9ff",
+        skillTag: "三道天雷柱＋護盾", dmgMult: 2.85, hpMult: 2.30, projAdd: 2, chainsAdd: 5, castShield: 8,
+        desc: "加冕浮空金雷皇冠！同時劈下 3 道連鎖天雷柱並為主角補充護盾！"
+      }
+    },
+    slime_honey_2: {
+      2: {
+        name: "蜂巢守衛熊凍", icon: "🍯", visualStyle: "bear_ears", color: "#eb9e24", accent: "#fff2b2",
+        skillTag: "超廣蜜域＋蜂彈", dmgMult: 1.65, hpMult: 1.75, projAdd: 1, aoeMult: 1.3, slowAdd: 0.15, healAdd: 6,
+        desc: "長出圓圓蜜熊雙耳！展開超廣黏滯蜜域並放出追蹤小蜜蜂彈！"
+      },
+      3: {
+        name: "黃金蜂后史萊姆", icon: "🐝", visualStyle: "queen_bee", color: "#d98414", accent: "#fff8cc",
+        skillTag: "蜂群風暴＋群療", dmgMult: 2.60, hpMult: 2.55, projAdd: 3, aoeMult: 1.45, slowAdd: 0.25, healAdd: 14,
+        desc: "戴上金色蜜冠與透明蜂翼！召喚 4 路追蹤蜂群風暴並持續大補全隊！"
+      }
+    },
+    slime_vortex_4: {
+      2: {
+        name: "虛空獨眼吞噬者", icon: "🌑", visualStyle: "void_ring", color: "#6842c2", accent: "#f0d4ff",
+        skillTag: "超廣黑洞＋擊墜5s", dmgMult: 1.72, hpMult: 1.70, aoeMult: 1.32, groundingDur: 5.0,
+        desc: "環繞行星光環！張開巨型黑洞強拉全場並強制擊墜空中魔物 5 秒！"
+      },
+      3: {
+        name: "星海創世魔", icon: "🌌", visualStyle: "nebula_crown", color: "#4e28a8", accent: "#ffe3ff",
+        skillTag: "雙重奇點坍縮", dmgMult: 2.80, hpMult: 2.60, projAdd: 1, aoeMult: 1.5, groundingDur: 6.0, shieldBreak: true,
+        desc: "佩戴紫金星雲王冠！開啟雙重奇點黑洞坍縮爆發並撕裂敵人護盾！"
+      }
+    },
+    slime_crystal_2: {
+      2: {
+        name: "折射星盤法師", icon: "🔮", visualStyle: "prism_ring", color: "#9c5ee0", accent: "#ffffff",
+        skillTag: "雙發彈射星球", dmgMult: 1.72, hpMult: 1.55, projAdd: 1, bouncesAdd: 2,
+        desc: "浮現旋轉菱形晶環！齊射 2 顆多段折射晶鏡星光球壓制空軍！"
+      },
+      3: {
+        name: "幻光天鏡使徒", icon: "✨", visualStyle: "hex_halo", color: "#803fd6", accent: "#fff3b0",
+        skillTag: "四向無限折返星陣", dmgMult: 2.80, hpMult: 2.30, projAdd: 3, bouncesAdd: 4,
+        desc: "背後綻放六芒星光陣！四向高速折返晶鏡星束無死角清屏！"
+      }
+    },
+    slime_orbit_2: {
+      2: {
+        name: "秘銀重甲衛士", icon: "🛡️", visualStyle: "knight_shield", color: "#47a898", accent: "#e8fffb",
+        skillTag: "前排主坦 40%減傷", dmgMult: 1.65, hpMult: 2.15, projAdd: 1, tankDR: 0.40, thornsPct: 0.25,
+        desc: "戴上重鐵頭盔與亮銀盾！極硬前排坦克史萊姆：40% 減傷＋反傷飛刃！"
+      },
+      3: {
+        name: "聖殿果凍聖騎士", icon: "⚔️", visualStyle: "paladin_wings", color: "#2d9184", accent: "#ffe885",
+        skillTag: "聖光大盾＋彈幕反彈", dmgMult: 2.65, hpMult: 3.10, projAdd: 2, tankDR: 0.50, thornsPct: 0.40, castShield: 10,
+        desc: "身披金羽聖盔與聖光大盾！50% 減傷、反彈傷害並繞行 4 把聖光飛刃！"
+      }
+    },
+    slime_rainbow_1: {
+      2: {
+        name: "虹光幻神", icon: "🌈", visualStyle: "prism_halo", color: "#ff66b2", accent: "#fff9cc",
+        skillTag: "雙倍混色＋光環+25%", dmgMult: 1.85, hpMult: 1.80, projAdd: 1, chainsAdd: 2, healAdd: 8,
+        desc: "綻放七彩環狀神光！全色萬用百搭＋強力連鎖七彩光瀑！"
+      },
+      3: {
+        name: "太古七彩造物主", icon: "👑", visualStyle: "rainbow_seraph", color: "#ff4da6", accent: "#ffffff",
+        skillTag: "七彩星瀑大審判", dmgMult: 3.10, hpMult: 2.90, projAdd: 3, chainsAdd: 4, healAdd: 18,
+        desc: "張開七彩熾天使光翼與皇冠！空地全屏彩虹星瀑碾壓一切魔物！"
+      }
+    }
+  },
 
   // === [SECTION: V115_MILESTONES_PUMP_STARDUST — v11.5 質變里程碑、果凍打氣與星屑扭蛋] ===
   PUMP_CONFIG: {
@@ -1809,7 +2232,7 @@ window.GAME_DATA = {
       stage: 0,
       icon: "🌱",
       title: "第 0 章 · 初遇草地",
-      shortHint: "由 6 格迷你棋盤出發：拖放史萊姆、旋轉擺位、點擊草地插旗走位與基礎水彩混色！"
+      shortHint: "由 6 格迷你棋盤出發：拖放史萊姆與主角武器、拖曳左側前後排陣型與基礎水彩混色！"
     },
     {
       stage: 1,
@@ -1841,17 +2264,20 @@ window.GAME_DATA = {
 // v8.0 自動為全數物品標註跨局解鎖章節 (unlockStage: 0..4) 與單局出現波次 (minWave: 1..7)
 (function annotateItemProgression() {
   const stageMap = {
-    // Stage 0: 初遇草地（最純粹核心 4 原色史萊姆 + 3 基礎裝備）
+    // Stage 0: 初遇草地（最純粹核心 4 原色史萊姆 + 主角近戰/遠程/護甲基礎裝備）
     slime_fire_4: [0, 1], slime_frost_4: [0, 1], slime_leaf_2: [0, 1], slime_volt_1: [0, 1],
-    item_sword: [0, 1], item_onigiri: [0, 1], item_shield: [0, 1],
-    // Stage 1: 吞噬與合成（靈巧史萊姆 + 可吞噬裝備）
+    item_sword: [0, 1], item_bow: [0, 1], item_onigiri: [0, 1], item_shield: [0, 1], item_gummy_mail: [0, 2],
+    // Stage 1: 吞噬與合成（靈巧史萊姆 + 可吞噬食物 + 進階主角武器防具）
     slime_pinball_2: [1, 1], slime_orbit_2: [1, 2], slime_honey_2: [1, 2],
     item_chili: [1, 2], item_gear: [1, 2], item_clover: [1, 3],
-    // Stage 2: 波紋共振與重型主力
+    item_crossbow: [1, 2], item_greataxe: [1, 2], item_halberd: [1, 3], item_wind_boots: [1, 2],
+    // Stage 2: 光環與重型主力 + 創意主角武器/主坦塔盾
     slime_pudding: [2, 3], slime_metal: [2, 3], slime_bubble: [2, 4],
     slime_acid_4: [2, 3], slime_magma_3: [2, 3],
-    // Stage 3: 輔助寶石與稀有主力
+    item_staff: [2, 2], item_magnet_glove: [2, 3], item_tower_shield: [2, 3],
+    // Stage 3: 輔助寶石與稀有主力 + 史詩創意武器
     slime_vortex_4: [3, 4], slime_crystal_2: [3, 4],
+    item_chakram: [3, 4], item_tuning_hammer: [3, 4],
     gem_chain: [3, 3], gem_fork: [3, 4], gem_echo: [3, 4], gem_conc_aoe: [3, 3],
     gem_inc_aoe: [3, 3], gem_heavy_kb: [3, 3], gem_execute: [3, 4], gem_leech: [3, 3],
     gem_homing: [3, 3], gem_multistrike: [3, 4],
