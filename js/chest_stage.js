@@ -1,8 +1,8 @@
-// v8.0 Zero-Blocking Storybook Supply Chest Toys (Lives inside #battle-pane, never covers the 7x6 board!)
+// v8.5 Zero-Blocking Storybook Supply Chest Toys (Lives inside #battle-pane, never covers the 7x6 board!)
 // 3 Rotating Toys:
-//   1. "pinata" — 🧸 活體果凍寶箱 (Poke 3x to POP + 35% Golden Hiccup Crit + 3 Floating Jelly Bubbles)
-//   2. "pot"    — 🍲 營火奶油湯鍋 (Scoop 1 of 3 floating treats + 1x Add Spice for 2💰 to upgrade broth)
-//   3. "mimic"  — 👅 友善貪食寶箱怪 (3 floating jelly bubbles + Feed 2💰 to swap for fresh loot up to 2x)
+//   1. "pinata" (alias "gacha") — 🎪 透明玻璃扭蛋罐 (Poke/crank 3x to POP + 35% Golden Crit + 3 Floating Jelly Bubbles)
+//   2. "pot"                    — 🍲 營火奶油湯鍋 (Scoop 1 of 3 floating treats + 1x Add Spice for 2💰 to upgrade broth)
+//   3. "mimic"                  — 👅 友善貪食寶箱怪 (3 floating jelly bubbles + Feed 2💰 to swap for fresh loot up to 2x)
 
 class ChestStageController {
   constructor(rootEl, opts = {}) {
@@ -43,7 +43,7 @@ class ChestStageController {
     // Pick toy organically by wave & stage (or forced from Debug)
     const stage = this.opts.getUnlockedStage ? this.opts.getUnlockedStage() : 4;
     if (forcedKind) {
-      this.toyKind = forcedKind;
+      this.toyKind = forcedKind === "gacha" ? "pinata" : forcedKind;
     } else if (stage === 0) {
       this.toyKind = "pinata";
     } else if (waveNum === 4 || waveNum === 7 || waveNum === 11) {
@@ -103,10 +103,10 @@ class ChestStageController {
     if (this.toyKind === "pot") return this.spiceUsed ? "🍲 黃金秘製奶油湯鍋（已加料升級！）" : "🍲 營火奶油湯鍋 · 撈取 1 件戰利品";
     if (this.toyKind === "mimic") return "👅 友善貪食寶箱怪 · 戳破 1 顆氣泡";
     if (!this.opened) {
-      if (this.goldenCrit) return "👑 黃金打嗝升級！再狂戳 2 下爆出珍品！";
-      return `🧸 活體果凍寶箱 · 連戳 ${Math.max(1, this.tapsNeeded - this.taps)} 下拍開！`;
+      if (this.goldenCrit) return "👑 黃金扭蛋爆擊！再連戳 2 下擠出珍品！";
+      return `🎪 透明玻璃扭蛋罐 · 連戳 ${Math.max(1, this.tapsNeeded - this.taps)} 下擠爆！`;
     }
-    return this.goldenCrit ? "👑 皇冠金箱大爆發！戳破 1 顆果凍氣泡" : "🫧 戳破 1 顆果凍氣泡（其餘化作小金幣）";
+    return this.goldenCrit ? "👑 黃金扭蛋大爆發！戳破 1 顆果凍氣泡" : "🫧 扭蛋擠爆！戳破 1 顆果凍氣泡（其餘化作小金幣）";
   }
 
   renderChestSvg() {
@@ -146,30 +146,83 @@ class ChestStageController {
           <path d="M58 78 Q70 88 82 78" fill="none" stroke="#4a2e19" stroke-width="3" stroke-linecap="round"/>
         </svg>`;
     }
-    // Pinata Living Squishy Chest
+    // 🎪 Transparent Glass Gacha Jar (Poke 3x to rattle capsules, spin gold crank & POP!)
     const openCls = this.opened ? "open" : "";
+    const rattleY = this.opened ? -4 : -this.taps * 3.5;
+    const rattleRot = this.opened ? 0 : (this.taps % 2 === 1 ? -6 : (this.taps > 0 ? 6 : 0));
+    const crankRot = this.opened ? 150 : this.taps * 48;
+    const lidTransform = this.opened
+      ? "translate(10,-16) rotate(22 70 20)"
+      : (this.taps > 0 ? `translate(0,${-this.taps * 2.2}) rotate(${rattleRot * 0.6} 70 20)` : "");
     const crown = this.goldenCrit
-      ? `<path d="M48 22 L44 6 L59 15 L70 2 L81 15 L96 6 L92 22 Z" fill="#ffd447" stroke="#8a5a14" stroke-width="2.5"/>`
+      ? `<path d="M52 15 L48 2 L61 10 L70 -1 L79 10 L92 2 L88 15 Z" fill="#ffd447" stroke="#8a5a14" stroke-width="2.2"/>`
       : "";
-    const lidTransform = this.opened ? "translate(0,-14) rotate(-14 30 50)" : (this.taps > 0 ? `translate(0,${-this.taps * 2})` : "");
-    const eyes = this.taps >= 2 && !this.opened
-      ? `<path d="M48 56 L58 61 L48 66 M92 56 L82 61 L92 66" fill="none" stroke="#4a2e19" stroke-width="3.2" stroke-linecap="round"/>`
-      : `<circle cx="54" cy="62" r="7.5" fill="#fff" stroke="#4a2e19" stroke-width="2"/><circle cx="55" cy="62" r="3.6" fill="#3a2314"/>
-         <circle cx="86" cy="62" r="7.5" fill="#fff" stroke="#4a2e19" stroke-width="2"/><circle cx="85" cy="62" r="3.6" fill="#3a2314"/>`;
+    const rimColor = this.goldenCrit ? "#f2b830" : "#966039";
+    const woodBase = this.goldenCrit ? "#c98b24" : "#8f5936";
+    const woodDark = this.goldenCrit ? "#754c0d" : "#4f2f1a";
+    const glassFill = this.goldenCrit ? "rgba(255,244,196,0.52)" : "rgba(218,247,255,0.52)";
+    const capsules = this.opened
+      ? `
+        <g opacity="0.55">
+          <circle cx="54" cy="64" r="9.5" fill="#9ce6a8" stroke="#4f7a58" stroke-width="1.8"/>
+          <circle cx="76" cy="66" r="9.5" fill="#d9a6ff" stroke="#6c4b8a" stroke-width="1.8"/>
+        </g>`
+      : `
+        <g transform="translate(0,${rattleY}) rotate(${rattleRot} 66 52)">
+          <!-- Orange Slime Capsule -->
+          <circle cx="56" cy="40" r="11.5" fill="#ff9d7a" stroke="#7d4430" stroke-width="1.8"/>
+          <path d="M45 40 A11.5 11.5 0 0 1 67 40 Z" fill="rgba(255,255,255,0.42)"/>
+          <circle cx="53" cy="42" r="1.5" fill="#4a2819"/><circle cx="59" cy="42" r="1.5" fill="#4a2819"/>
+          <!-- Golden Yellow Slime Capsule -->
+          <circle cx="76" cy="43" r="11.5" fill="#ffe070" stroke="#8a681c" stroke-width="1.8"/>
+          <path d="M65 43 A11.5 11.5 0 0 1 87 43 Z" fill="rgba(255,255,255,0.45)"/>
+          <circle cx="73" cy="45" r="1.5" fill="#4a2819"/><circle cx="79" cy="45" r="1.5" fill="#4a2819"/>
+          <!-- Sky Blue Capsule -->
+          <circle cx="88" cy="57" r="10.5" fill="#9ee2ff" stroke="#3c6e8a" stroke-width="1.8"/>
+          <path d="M78 57 A10.5 10.5 0 0 1 98 57 Z" fill="rgba(255,255,255,0.45)"/>
+          <circle cx="85" cy="59" r="1.4" fill="#2d4859"/><circle cx="91" cy="59" r="1.4" fill="#2d4859"/>
+          <!-- Lavender Purple Capsule -->
+          <circle cx="48" cy="58" r="11" fill="#d5a6ff" stroke="#634085" stroke-width="1.8"/>
+          <path d="M37 58 A11 11 0 0 1 59 58 Z" fill="rgba(255,255,255,0.42)"/>
+          <circle cx="45" cy="60" r="1.5" fill="#3a234f"/><circle cx="51" cy="60" r="1.5" fill="#3a234f"/>
+          <!-- Mint Green Capsule -->
+          <circle cx="67" cy="63" r="11.5" fill="#9ce8a8" stroke="#3b7546" stroke-width="1.8"/>
+          <path d="M56 63 A11.5 11.5 0 0 1 78 63 Z" fill="rgba(255,255,255,0.42)"/>
+          <circle cx="64" cy="65" r="1.5" fill="#264a2d"/><circle cx="70" cy="65" r="1.5" fill="#264a2d"/>
+        </g>`;
     return `
-      <svg class="toy-hero-svg pinata-svg ${openCls} ${this.goldenCrit ? "golden" : ""}" viewBox="0 0 140 112" aria-hidden="true">
-        <ellipse cx="70" cy="100" rx="46" ry="9" fill="rgba(68,42,20,0.22)"/>
-        ${this.opened ? `<ellipse cx="70" cy="54" rx="34" ry="14" fill="#ffe680" opacity="0.85"/>` : ""}
-        <rect x="28" y="50" width="84" height="46" rx="14" fill="${this.goldenCrit ? "#e8a832" : "#b57742"}" stroke="#543318" stroke-width="3"/>
-        <rect x="28" y="50" width="84" height="10" rx="4" fill="#ffd966" stroke="#543318" stroke-width="2"/>
+      <svg class="toy-hero-svg pinata-svg gacha-jar-svg ${openCls} ${this.goldenCrit ? "golden" : ""}" viewBox="0 0 156 126" aria-hidden="true">
+        <ellipse cx="68" cy="116" rx="46" ry="8.5" fill="rgba(68,42,20,0.22)"/>
+        <!-- Hand-Crank Brass Handle (spins on each poke!) -->
+        <g transform="rotate(${crankRot} 108 92)">
+          <rect x="104" y="88" width="16" height="8" rx="4" fill="#f0c446" stroke="#6e4a12" stroke-width="2.2"/>
+          <path d="M116 92 L124 72 L138 74" fill="none" stroke="#f0c446" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M116 92 L124 72 L138 74" fill="none" stroke="#6e4a12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="128" y="67" width="18" height="12" rx="5" fill="#9e6338" stroke="#4f2f1a" stroke-width="2.2"/>
+        </g>
+        <!-- Sculpted Wooden Pedestal Base -->
+        <path d="M36 78 L100 78 L110 108 Q68 118 26 108 Z" fill="${woodBase}" stroke="${woodDark}" stroke-width="2.8" stroke-linejoin="round"/>
+        <ellipse cx="68" cy="79" rx="34" ry="8" fill="${rimColor}" stroke="${woodDark}" stroke-width="2.4"/>
+        <!-- Brass Coin Plate & Glowing Dispenser Chute -->
+        <rect x="57" y="84" width="22" height="7" rx="3.5" fill="#ffd966" stroke="#6e4a12" stroke-width="2"/>
+        <path d="M51 94 L85 94 L88 112 L48 112 Z" fill="#4f2f1a" stroke="#2e1a0e" stroke-width="2"/>
+        <ellipse cx="68" cy="105" rx="13" ry="8" fill="${this.opened ? "#ffe680" : "#6b4328"}" opacity="${this.opened ? "0.95" : "0.75"}"/>
+        ${this.opened ? `<circle cx="38" cy="111" r="9.5" fill="#9ee2ff" stroke="#4f7a8a" stroke-width="2"/><path d="M29 111 A9.5 9.5 0 0 1 47 111 Z" fill="#fff6d6" opacity="0.7"/>` : ""}
+        <!-- Translucent Glass Dome Globe -->
+        <circle cx="68" cy="49" r="35" fill="${glassFill}" stroke="#6ca6ba" stroke-width="2.8"/>
+        ${capsules}
+        <!-- Glossy Curved Glass Specular Highlight -->
+        <path d="M43 37 A28 28 0 0 1 65 21" fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cx="40" cy="45" r="2.6" fill="rgba(255,255,255,0.8)"/>
+        <!-- Wooden Jar Lid + Knob (pops open on poke #3!) -->
         <g transform="${lidTransform}">
-          <path d="M24 50 Q28 20 70 20 Q112 20 116 50 Z" fill="${this.goldenCrit ? "#f7c443" : "#cc8b4e"}" stroke="#543318" stroke-width="3"/>
-          <rect x="61" y="42" width="18" height="16" rx="5" fill="#ffe066" stroke="#543318" stroke-width="2.5"/>
+          <ellipse cx="68" cy="18" rx="23" ry="6.5" fill="${rimColor}" stroke="${woodDark}" stroke-width="2.6"/>
+          <circle cx="68" cy="11" r="5.5" fill="#b87b4b" stroke="${woodDark}" stroke-width="2.2"/>
           ${crown}
         </g>
-        ${eyes}
-        <ellipse cx="42" cy="74" rx="7" ry="4" fill="#f27a7a" opacity="0.65"/>
-        <ellipse cx="98" cy="74" rx="7" ry="4" fill="#f27a7a" opacity="0.65"/>
+        ${this.taps > 0 && !this.opened ? `
+          <path d="M22 38 Q18 49 23 60" fill="none" stroke="#fff4d6" stroke-width="2.6" stroke-linecap="round"/>
+          <path d="M114 38 Q118 49 113 60" fill="none" stroke="#fff4d6" stroke-width="2.6" stroke-linecap="round"/>` : ""}
       </svg>`;
   }
 
@@ -201,7 +254,7 @@ class ChestStageController {
       const pips = Array.from({ length: this.tapsNeeded }, (_, i) =>
         `<span class="tap-pip ${i < this.taps ? "lit" : ""}"></span>`
       ).join("");
-      bubblesHtml = `<div class="toy-tap-prompt"><div class="tap-pips">${pips}</div><small>👆 點擊寶箱拍開！</small></div>`;
+      bubblesHtml = `<div class="toy-tap-prompt"><div class="tap-pips">${pips}</div><small>👆 連戳扭蛋罐擠爆！</small></div>`;
     }
 
     this.root.innerHTML = `

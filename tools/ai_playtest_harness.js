@@ -581,8 +581,8 @@ function generateMarkdownReport(records, bugs, elapsedSec) {
     if (k.includes("| normal | MetaLv.0") && wr < 0.25 && s.n >= 8) {
       findings.push(`- **[BALANCE] 普通難度偏難**：\`${k}\` 勝率僅 ${(wr * 100).toFixed(0)}%（新手體驗可能過於挫敗）。`);
     }
-    if (avgSec > 0 && (avgSec < 55 || avgSec > 125)) {
-      findings.push(`- **[PACING] 波次節奏偏離 60–120s 目標**：\`${k}\` 單波均時 ${avgSec.toFixed(1)}s。`);
+    if (avgSec > 0 && (avgSec < 22 || avgSec > 75)) {
+      findings.push(`- **[PACING] 波次節奏偏離 24–70s 緊湊目標**：\`${k}\` 單波均時 ${avgSec.toFixed(1)}s。`);
     }
   }
 

@@ -1022,19 +1022,24 @@ class BoardEngine {
       if (onStamina) staminaHpBonus += 18;
 
       if (item.def.isSlime) {
-        let hardPressSides = 0;
-        for (const [dx, dy] of item.relCells) {
-          for (const [ox, oy] of this.ORTHO_DIRS) {
-            const nx = item.gx + dx + ox, ny = item.gy + dy + oy;
-            if (item.relCells.some(([sx, sy]) => item.gx + sx === nx && item.gy + sy === ny)) continue;
-            const outOrLocked = nx < 0 || nx >= this.cols || ny < 0 || ny >= this.rows || !this.grid[ny][nx].unlocked;
-            const nb = outOrLocked ? null : this.getItemAtCell(nx, ny, item.uid);
-            if (outOrLocked || nb?.def.isHard || nb?.effectiveRigidity === "rigid") hardPressSides++;
+        if (this.getUnlockedStage() < 2) {
+          item.pressure = 0;
+        } else {
+          let hardPressSides = 0;
+          for (const [dx, dy] of item.relCells) {
+            for (const [ox, oy] of this.ORTHO_DIRS) {
+              const nx = item.gx + dx + ox, ny = item.gy + dy + oy;
+              if (item.relCells.some(([sx, sy]) => item.gx + sx === nx && item.gy + sy === ny)) continue;
+              const isOuterBorder = nx < 0 || nx >= this.cols || ny < 0 || ny >= this.rows;
+              const isLockedInterior = !isOuterBorder && !this.grid[ny][nx].unlocked;
+              const nb = (isOuterBorder || isLockedInterior) ? null : this.getItemAtCell(nx, ny, item.uid);
+              if (isOuterBorder || nb?.def.isHard || nb?.effectiveRigidity === "rigid") hardPressSides++;
+            }
           }
+          const pressPerSide = hero?.id === "hero_ding" ? 15 : 8;
+          const chiliPress = item.swallowed.filter(id => id === "item_chili").length * 32;
+          item.pressure = Math.min(100, item.shapeInfo.shapePressure + Math.min(44, hardPressSides * pressPerSide) + (onPressureBag ? 22 : 0) + chiliPress);
         }
-        const pressPerSide = hero?.id === "hero_ding" ? 16 : 9;
-        const chiliPress = item.swallowed.filter(id => id === "item_chili").length * 35;
-        item.pressure = Math.min(100, item.shapeInfo.shapePressure + Math.min(48, hardPressSides * pressPerSide) + (onPressureBag ? 25 : 0) + chiliPress);
         if (item.pressure >= 75) item.mood = "pressured";
         else if (item.pressure >= 35 || item.bleedKinds.length > 0 || item.swallowed.length > 0 || item.isHybrid) item.mood = "happy";
       }
@@ -1069,29 +1074,29 @@ class BoardEngine {
           cloudAoeBonus = cappedEmpty * 4;
         }
 
-        const bleedDmgBonus = item.bleedKinds.includes("steam") ? 0.25 : (item.bleedKinds.length > 0 ? 0.12 : 0);
-        const bleedHeal = item.bleedKinds.includes("caramel") ? 8 : 0;
+        const bleedDmgBonus = item.bleedKinds.includes("steam") ? 0.16 : (item.bleedKinds.length > 0 ? 0.08 : 0);
+        const bleedHeal = item.bleedKinds.includes("caramel") ? 5 : 0;
         const bleedProj = item.bleedKinds.includes("prism") ? 1 : 0;
-        const bleedSlow = item.bleedKinds.includes("steam") ? 0.45 : 0;
+        const bleedSlow = item.bleedKinds.includes("steam") ? 0.35 : 0;
         const bleedChains = item.bleedKinds.includes("superconduct") ? 2 : 0;
 
         const cardLv = getCardLv(item.defId);
-        const cardLvBonus = (cardLv - 1) * 0.10;
-        const volScale = 0.55 + item.volume * 0.14;
-        const shapeDmgBonus = item.shapeInfo.type === "beam" ? 0.32 : item.shapeInfo.type === "bent" ? 0.22 : 0;
+        const cardLvBonus = (cardLv - 1) * 0.08;
+        const volScale = 0.56 + item.volume * 0.13;
+        const shapeDmgBonus = item.shapeInfo.type === "beam" ? 0.24 : item.shapeInfo.type === "bent" ? 0.16 : 0;
         const blockHpBonus = item.shapeInfo.type === "block" ? 0.25 : 0;
-        const pressDmg = item.pressure * (0.006 + ((core?.pressureDmgBonus || 0) + (equip.pressureBonus || 0)) * 0.004);
-        const hybridBonus = item.isHybrid ? (0.28 + (meta.synthMastery || 0)) : 0;
+        const pressDmg = item.pressure * (0.0048 + ((core?.pressureDmgBonus || 0) + (equip.pressureBonus || 0)) * 0.003);
+        const hybridBonus = item.isHybrid ? (0.22 + (meta.synthMastery || 0)) : 0;
 
         let swDmg = 0, swHeal = 0, swCrit = 0, hasSword = false;
         const coreSwBonus = core?.swallowDmgBonus || 0;
-        const greenSwBonus = hero?.id === "hero_green" ? 0.16 : 0;
+        const greenSwBonus = hero?.id === "hero_green" ? 0.12 : 0;
         for (const swId of item.swallowed) {
           swDmg += coreSwBonus + greenSwBonus;
-          if (swId === "item_sword") { swDmg += 0.28 + (hero?.id === "hero_green" ? 0.22 : 0); hasSword = true; }
-          if (swId === "item_chili") swDmg += 0.35;
-          if (swId === "item_onigiri") swHeal += 7;
-          if (swId === "item_clover") swCrit += 0.25;
+          if (swId === "item_sword") { swDmg += 0.22 + (hero?.id === "hero_green" ? 0.16 : 0); hasSword = true; }
+          if (swId === "item_chili") swDmg += 0.26;
+          if (swId === "item_onigiri") swHeal += 4;
+          if (swId === "item_clover") swCrit += 0.20;
         }
 
         let evoDmg = 0, evoHeal = 0, evoSlow = 0, evoChains = 0, evoAoeMult = 1.0;
@@ -1133,12 +1138,21 @@ class BoardEngine {
         const slimeHpMult = (1.0 + (meta.slimeHpPct || 0) + (equip.slimeHpPct || 0) + (hero?.id === "hero_bobo" ? 0.25 : 0) + blockHpBonus + cardLvBonus * 0.5 + shinyHp) * (tierCfg.hpMult || 1.0);
         const maxHp = Math.round(((item.def.baseHp || 75) * (0.72 + item.volume * 0.14) + (onStamina ? 20 : 0)) * slimeHpMult);
 
+        // v8.5 Determine effective attackStyle (melee majority; stretching into beam or slotting ranged morph gems converts reach!)
+        const rangedMorphSet = ["meteor", "boomerang", "spiral", "beam_conv", "turret", "mine"];
+        const hasRangedMorph = [...morphs].some(m => rangedMorphSet.includes(m));
+        const baseStyle = item.def.attackStyle || "melee";
+        const effectiveAttackStyle = (baseStyle === "ranged" || item.shapeInfo.type === "beam" || hasRangedMorph) ? "ranged" : "melee";
+
         item.computed = {
-          finalDamage: Math.max(5, Math.round((item.def.damage || 15) * volScale * totalMult)),
+          finalDamage: Math.max(4, Math.round((item.def.damage || 12) * volScale * totalMult)),
           maxHp,
           cardLv,
           tier: item.tier || 1,
-          cooldown: Math.max(0.45, cd),
+          cooldown: Math.max(0.55, cd),
+          attackStyle: effectiveAttackStyle,
+          baseAttackStyle: baseStyle,
+          meleeRange: item.def.meleeRange || 64,
           shapeType: item.shapeInfo.type,
           pressure: item.pressure,
           projectiles: (item.def.projectiles || 1) + (tierCfg.extraProj || 0) + (morphs.has("split") ? 2 + ((morphTiers.get("split") || 1) - 1) : 0) + bleedProj,

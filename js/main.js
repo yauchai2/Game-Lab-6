@@ -725,6 +725,8 @@
     }
     if (instance && instance.computed) {
       const c = instance.computed;
+      const styleChip = c.attackStyle === "ranged" ? "🏹 遠程" : "⚔️ 近戰";
+      chips.push(styleChip);
       chips.push(`⚔ ${c.finalDamage}`);
       chips.push(`❤ ${c.maxHp}`);
       chips.push(`⏱ ${c.cooldown.toFixed(1)}s`);
