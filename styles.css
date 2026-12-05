@@ -3020,3 +3020,116 @@ body.in-camp #btn-toggle-sandbox { grid-column: 1 / -1; }
   color: #bfe8ff;
   margin-top: 2px;
 }
+
+/* ================================================================
+   v12.7 Miracle Alchemy Pot 2-into-1 Reforge Modal
+   ================================================================ */
+.modal-alchemy-card {
+  max-width: 640px !important;
+  text-align: center;
+}
+.alchemy-inputs-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 14px;
+  margin: 4px auto 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #eaf9f4, #fff5dc);
+  border: 1.8px solid #76c7b4;
+  color: #215447;
+  font-size: 12px;
+  font-weight: 900;
+}
+.alchemy-jackpot-badge {
+  display: inline-block;
+  margin: 0 auto 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffe26a, #ffba42);
+  border: 2px solid #9e5a04;
+  color: #542c00;
+  font-size: 12px;
+  font-weight: 900;
+  box-shadow: 0 3px 10px rgba(235, 165, 24, 0.35);
+}
+.alchemy-choices-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 6px 0 14px;
+}
+@media (max-width: 640px) {
+  .alchemy-choices-grid { grid-template-columns: 1fr; }
+}
+.alchemy-choice-card {
+  background: linear-gradient(180deg, #fffdf6, #f7edd6);
+  border: 2.2px solid #d9bf90;
+  border-radius: 16px;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.alchemy-choice-card:hover {
+  border-color: #2ea388;
+  background: linear-gradient(180deg, #ffffff, #eefaf6);
+  box-shadow: 0 6px 16px rgba(34, 128, 108, 0.22);
+}
+.alchemy-choice-card.recipe-match {
+  border-color: #e6a422;
+  background: linear-gradient(180deg, #fffef2, #fff1cc);
+  box-shadow: 0 0 0 2px rgba(242, 180, 42, 0.28);
+}
+.alchemy-choice-svg {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.alchemy-choice-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.alchemy-choice-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+.alchemy-choice-tags span {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #efe2c4;
+  color: #5a3c1f;
+}
+.alchemy-choice-tags span.tag-recipe {
+  background: #ffe066;
+  color: #5c2f00;
+}
+.alchemy-choice-tags span.tag-tier {
+  background: #ffd166;
+  color: #6b3800;
+}
+.alchemy-choice-tags span.tag-shiny {
+  background: #e5d4ff;
+  color: #4f228c;
+}
+.alchemy-choice-desc {
+  font-size: 11px;
+  color: #5e442c;
+  line-height: 1.38;
+  font-weight: 700;
+  margin: 0;
+}

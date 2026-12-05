@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <title>史萊姆拼圖防衛戰 — 鍛造連線版 v12.6</title>
+  <title>史萊姆拼圖防衛戰 — 奇蹟煉金版 v12.7</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='26' fill='%23ff7a59'/><circle cx='23' cy='28' r='5' fill='%23fff'/><circle cx='41' cy='28' r='5' fill='%23fff'/><circle cx='24' cy='28' r='2.5' fill='%23332211'/><circle cx='42' cy='28' r='2.5' fill='%23332211'/></svg>" />
-  <link rel="stylesheet" href="styles.css?v=12.6.0" />
+  <link rel="stylesheet" href="styles.css?v=12.7.0" />
 </head>
 <body class="portrait-storybook in-camp">
   <div id="app" class="storybook-shell">
@@ -22,7 +22,7 @@
         <span class="drawer-title only-in-camp">⚙️ 營地設定</span>
         <span class="pill pill-core only-in-run" id="core-indicator" title="目前主角與核心">🧢 🔥</span>
         <span class="pill pill-crystal only-in-run" id="crystal-indicator">💎 0</span>
-        <span class="drawer-ver">v12.6</span>
+        <span class="drawer-ver">v12.7</span>
       </div>
       <div class="drawer-btn-grid">
         <button id="btn-resume-battle" type="button" class="btn btn-primary only-in-run" style="grid-column:1/-1;">▶ 繼續冒險</button>
@@ -494,6 +494,20 @@
       </div>
     </div>
 
+    <!-- v12.7 奇蹟煉金鍋（2 合 1 定向 3 選 1 重鑄彈窗，取消可完好退回兩件材料） -->
+    <div id="modal-alchemy" class="modal-backdrop hidden">
+      <div class="modal-card modal-alchemy-card">
+        <div class="modal-kicker">MIRACLE ALCHEMY · 2-INTO-1</div>
+        <h2 id="alchemy-title">🍲 奇蹟煉金重鑄（3 選 1）</h2>
+        <div id="alchemy-inputs-bar" class="alchemy-inputs-bar"></div>
+        <div id="alchemy-jackpot-badge" class="alchemy-jackpot-badge hidden">✨ 煉金大成功！產出自動升階！</div>
+        <div id="alchemy-choices-grid" class="alchemy-choices-grid"></div>
+        <div class="modal-footer">
+          <button id="btn-alchemy-cancel" type="button" class="btn btn-soft">↩ 取消（兩件材料退回行囊）</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Debug & AI 自動測試浮動面板（預設隱藏，快捷鍵 D 或設定開啟） -->
     <aside id="debug-drawer" class="debug-drawer hidden">
       <div class="debug-header">
@@ -569,18 +583,18 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-  <script src="js/phaser_fx.js?v=12.6.0"></script>
-  <script src="js/audio.js?v=12.6.0"></script>
-  <script src="js/data.js?v=12.6.0"></script>
-  <script src="js/physics.js?v=12.6.0"></script>
-  <script src="js/board.js?v=12.6.0"></script>
-  <script src="js/battle.js?v=12.6.0"></script>
-  <script src="js/codex.js?v=12.6.0"></script>
-  <script src="js/gravity_bag.js?v=12.6.0"></script>
-  <script src="js/chest_stage.js?v=12.6.0"></script>
-  <script src="js/gacha_anim.js?v=12.6.0"></script>
-  <script src="js/tooltip_demo.js?v=12.6.0"></script>
-  <script src="js/debug_ai.js?v=12.6.0"></script>
-  <script src="js/main.js?v=12.6.0"></script>
+  <script src="js/phaser_fx.js?v=12.7.0"></script>
+  <script src="js/audio.js?v=12.7.0"></script>
+  <script src="js/data.js?v=12.7.0"></script>
+  <script src="js/physics.js?v=12.7.0"></script>
+  <script src="js/board.js?v=12.7.0"></script>
+  <script src="js/battle.js?v=12.7.0"></script>
+  <script src="js/codex.js?v=12.7.0"></script>
+  <script src="js/gravity_bag.js?v=12.7.0"></script>
+  <script src="js/chest_stage.js?v=12.7.0"></script>
+  <script src="js/gacha_anim.js?v=12.7.0"></script>
+  <script src="js/tooltip_demo.js?v=12.7.0"></script>
+  <script src="js/debug_ai.js?v=12.7.0"></script>
+  <script src="js/main.js?v=12.7.0"></script>
 </body>
 </html>

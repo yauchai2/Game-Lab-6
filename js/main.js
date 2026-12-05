@@ -86,6 +86,7 @@
     bagsDroppedThisRun: 0,
     rainbowDroppedThisRun: false,
     bagOfferThisWave: null,
+    alchemyPotItem: null,
     shopMode: "items",
     shopSlots: [],
     pendingTrialWave: false,
@@ -384,6 +385,7 @@
       }
       if (!dragging && typeof gravityBag !== "undefined") {
         gravityBag.sellChuteHighlight = false;
+        gravityBag.alchemyPotHighlight = false;
         if (gravityBag.updateDragHover) gravityBag.updateDragHover(null, 0, 0);
       }
     },
@@ -410,6 +412,7 @@
       const py = clientY - rect.top;
       const inBounds = px >= 0 && px <= rect.width && py >= 0 && py <= rect.height;
       gravityBag.sellChuteHighlight = inBounds && gravityBag.isInSellChute(px, py);
+      gravityBag.alchemyPotHighlight = inBounds && gravityBag.isInAlchemyPot(px, py);
       if (gravityBag.updateDragHover) {
         gravityBag.updateDragHover(dragging?.item || null, clientX, clientY);
       }
@@ -488,6 +491,58 @@
         }
       }
       if (gravityBag.updateDragHover) gravityBag.updateDragHover(null, 0, 0);
+      refreshUI();
+      return true;
+    },
+    onDropToAlchemyPot: (dragObj, clientX, clientY) => {
+      if (typeof gravityBag === "undefined" || !gravityBag.canvas) return false;
+      const rect = gravityBag.canvas.getBoundingClientRect();
+      const px = clientX - rect.left;
+      const py = clientY - rect.top;
+      if (!(px >= 0 && px <= rect.width && py >= 0 && py <= rect.height && gravityBag.isInAlchemyPot(px, py))) {
+        return false;
+      }
+      gravityBag.alchemyPotHighlight = false;
+      const def = dragObj.item?.def;
+      if (!def) return false;
+      const isFreePick = Boolean(dragObj.bagBody && !dragObj.bagBody.stashed && dragObj.bagBody.free && state.freeBagPicksLeft > 0);
+      if (dragObj.isFromShop && dragObj.bagBody && !dragObj.bagBody.stashed && !dragObj.bagBody.earned && !isFreePick) {
+        SFX.playShiver();
+        showWaveBanner("尚未購買的商店貨品無法投入煉金鍋！", "normal");
+        return false;
+      }
+      if (def.category === "bag" || def.category === "tool") {
+        SFX.playShiver();
+        showWaveBanner("擴張背包與手術耗材無法投入煉金鍋重鑄！", "normal");
+        return false;
+      }
+      if (isFreePick) state.freeBagPicksLeft--;
+      const packed = {
+        def,
+        tier: dragObj.item.tier || 1,
+        isShiny: Boolean(dragObj.item.isShiny),
+        swallowed: [...(dragObj.item.swallowed || [])],
+        swallowedTiers: [...(dragObj.item.swallowedTiers || [])],
+        shapeCells: dragObj.item.relCells ? dragObj.item.relCells.map(p => [...p]) : (def.cells || [[0, 0]]).map(p => [...p]),
+        evolvedRecipeId: dragObj.item.evolvedRecipeId || null,
+        evolvedName: dragObj.item.evolvedName || null,
+        evolvedIcon: dragObj.item.evolvedIcon || null,
+        isHybrid: Boolean(dragObj.item.isHybrid),
+        secondColor: dragObj.item.secondColor || null,
+        secondElement: dragObj.item.secondElement || null
+      };
+      if (!state.alchemyPotItem) {
+        state.alchemyPotItem = packed;
+        gravityBag.alchemyStored = packed;
+        SFX.playSwallow();
+        showWaveBanner(`🍲 已投入【${packed.evolvedName || def.name}】(1/2)！再拖入 1 件即可重鑄 3 選 1（點擊鍋子可取出）`, "normal");
+        refreshUI();
+        return true;
+      }
+      const firstItem = state.alchemyPotItem;
+      state.alchemyPotItem = null;
+      gravityBag.alchemyStored = null;
+      openAlchemyModal(firstItem, packed);
       refreshUI();
       return true;
     },
@@ -588,6 +643,44 @@
           }
         : null;
       showTooltip(body.def, previewInst, cx, cy);
+    },
+    onHoverAlchemyPot: (cx, cy) => {
+      const stored = state.alchemyPotItem;
+      const catLabel = stored ? getAlchemyCategoryLabel(classifyAlchemyCategory(stored.def)) : null;
+      showTooltip({
+        id: "hud_alchemy_pot",
+        demoKind: "ui_synthesize",
+        name: stored ? `🍲 奇蹟煉金鍋（熬煮中 1/2）` : "🍲 奇蹟煉金鍋（2 合 1 定向重鑄）",
+        customChips: stored
+          ? [`鍋內：${stored.evolvedName || stored.def.name}`, `建議再丟 1 件${catLabel}`, "點擊鍋子可取出"]
+          : ["💎 2寶石➔換新寶石", "⚔️ 2裝備➔配方偏向", "🫧 2史萊姆➔25%閃光", "✨ 20%大成功升階"],
+        desc: stored
+          ? `鍋裡正熬煮著「${stored.evolvedName || stored.def.name}」！再拖入 1 件已擁有物品即可觸發 3 選 1 定向重鑄（保底繼承最高階數，20% 機率大成功再升 1 階）；反悔直接點擊鍋子即可取出！`
+          : "拖入任意 2 件多餘的已擁有物品（輔助寶石、裝備、史萊姆或配件），即可煉金 3 選 1 重鑄成同類全新好物（必排除原物、裝備優先偏向場上缺件配方、20% 機率大成功升階）！"
+      }, null, cx, cy);
+    },
+    onClickAlchemyPot: () => {
+      if (battle.inBattle) {
+        SFX.playShiver();
+        showWaveBanner("戰鬥中無法操作煉金鍋，請等本波結束！", "normal");
+        return;
+      }
+      if (state.alchemyPotItem) {
+        const st = state.alchemyPotItem;
+        state.alchemyPotItem = null;
+        gravityBag.alchemyStored = null;
+        gravityBag.spawnBody(st.def, true, null, null, true, st.shapeCells, st.isShiny, st.tier || 1, true, {
+          swallowed: st.swallowed, isHybrid: st.isHybrid,
+          evolvedRecipeId: st.evolvedRecipeId, evolvedName: st.evolvedName, evolvedIcon: st.evolvedIcon,
+          secondColor: st.secondColor, secondElement: st.secondElement
+        });
+        SFX.playBoing(0);
+        showWaveBanner(`🍲 已從煉金鍋取出「${st.evolvedName || st.def.name}」放回行囊！`, "normal");
+        refreshUI();
+      } else {
+        SFX.playRotate();
+        showWaveBanner("🍲 拖入 2 件已擁有物品（寶石／裝備／史萊姆／配件）至此鍋，即可 3 選 1 定向重鑄！", "normal");
+      }
     },
     onTapBody: (body) => openBagMiniSheet(body),
     canMergeBodies: (dragItem, targetBody) => {
@@ -888,6 +981,8 @@
     state.bagsDroppedThisRun = 0;
     state.rainbowDroppedThisRun = false;
     state.bagOfferThisWave = null;
+    state.alchemyPotItem = null;
+    if (typeof gravityBag !== "undefined") gravityBag.alchemyStored = null;
     state.pityCounter = 0;
     state.shopMode = "items";
     hideTooltip();
@@ -1421,6 +1516,257 @@
   if (elModalSellConfirm) {
     elModalSellConfirm.addEventListener("click", (e) => {
       if (e.target === elModalSellConfirm) closeSellConfirmModal(true);
+    });
+  }
+
+  // ================================================================
+  // v12.7 Miracle Alchemy Pot Engine (2-into-1 Targeted 3-Choose-1 Reforge)
+  // ================================================================
+  const elModalAlchemy = document.getElementById("modal-alchemy");
+  const elAlchemyTitle = document.getElementById("alchemy-title");
+  const elAlchemyInputs = document.getElementById("alchemy-inputs-bar");
+  const elAlchemyJackpot = document.getElementById("alchemy-jackpot-badge");
+  const elAlchemyChoices = document.getElementById("alchemy-choices-grid");
+  const btnAlchemyCancel = document.getElementById("btn-alchemy-cancel");
+  let pendingAlchemyPair = null;
+
+  function classifyAlchemyCategory(def) {
+    if (!def) return "misc";
+    if (def.isMorphGem) return "gem";
+    if (def.heroGear) return "gear";
+    if (def.isSlime) return "slime";
+    if (def.category === "item") return "accessory";
+    return "misc";
+  }
+
+  function getAlchemyCategoryLabel(cat) {
+    return {
+      gem: "💎 輔助／質變寶石",
+      gear: "⚔️ 主角裝備",
+      slime: "🫧 史萊姆",
+      accessory: "🌶️ 配件／食物",
+      misc: "✨ 物品"
+    }[cat] || "✨ 物品";
+  }
+
+  function findRecipeHelperCandidates(excludeSet) {
+    const ownedIds = new Set();
+    for (const it of (board?.items || [])) ownedIds.add(it.defId);
+    for (const b of (gravityBag?.bodies || [])) {
+      if (b.stashed || b.earned) ownedIds.add(b.def?.id);
+    }
+    const helpers = [];
+    for (const gr of (GAME_DATA.GEAR_RECIPES || [])) {
+      const [a, b] = gr.ingredients;
+      if (ownedIds.has(a) && !ownedIds.has(b) && !excludeSet.has(b) && GAME_DATA.ITEMS[b]) {
+        helpers.push({ def: GAME_DATA.ITEMS[b], targetName: GAME_DATA.ITEMS[gr.resultId]?.name || "" });
+      }
+      if (ownedIds.has(b) && !ownedIds.has(a) && !excludeSet.has(a) && GAME_DATA.ITEMS[a]) {
+        helpers.push({ def: GAME_DATA.ITEMS[a], targetName: GAME_DATA.ITEMS[gr.resultId]?.name || "" });
+      }
+    }
+    return helpers;
+  }
+
+  function generateAlchemyChoices(itemA, itemB) {
+    const catA = classifyAlchemyCategory(itemA.def);
+    const catB = classifyAlchemyCategory(itemB.def);
+    const sameCat = catA === catB ? catA : "mixed";
+    const exclude = new Set([itemA.def.id, itemB.def.id]);
+    const baseTier = Math.max(1, Math.min(3, Math.max(itemA.tier || 1, itemB.tier || 1)));
+    const isJackpot = Math.random() < 0.20;
+    const outTier = isJackpot ? Math.min(3, baseTier + 1) : baseTier;
+    const bonusGoldOnMaxJackpot = isJackpot && baseTier >= 3 ? 3 : 0;
+
+    const allItems = Object.values(GAME_DATA.ITEMS || {}).filter(d => !d.unbuyable && !d.craftOnly && d.category !== "tool" && d.category !== "bag" && !d.isRainbow);
+    const gemPool = allItems.filter(d => d.isMorphGem && !exclude.has(d.id));
+    const gearPool = allItems.filter(d => d.heroGear && !exclude.has(d.id));
+    const slimePool = allItems.filter(d => d.isSlime && !exclude.has(d.id));
+    const accPool = allItems.filter(d => d.category === "item" && !d.heroGear && !exclude.has(d.id));
+
+    const shuffle = (arr) => {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    };
+
+    const choices = [];
+    const usedIds = new Set(exclude);
+    const pushChoice = (def, extra = {}) => {
+      if (!def || usedIds.has(def.id)) return false;
+      usedIds.add(def.id);
+      const isShiny = Boolean(extra.isShiny || (def.isSlime && (isJackpot || Math.random() < 0.25)));
+      choices.push({
+        def,
+        tier: extra.tier || outTier,
+        isShiny,
+        recipeTag: extra.recipeTag || null
+      });
+      return true;
+    };
+
+    let title = "🍲 奇蹟大雜燴（3 選 1）";
+    if (sameCat === "gem") {
+      title = "💎 寶石定向重鑄（3 選 1）";
+      for (const g of shuffle(gemPool)) {
+        if (choices.length >= 3) break;
+        pushChoice(g);
+      }
+    } else if (sameCat === "gear") {
+      title = "⚒️ 裝備定向重鑄（3 選 1）";
+      // Smart Recipe-Helper Bias for Slot 1 (75% chance if a needed crafting partner exists!)
+      const helpers = shuffle(findRecipeHelperCandidates(usedIds));
+      if (helpers.length > 0 && Math.random() < 0.75) {
+        pushChoice(helpers[0].def, { recipeTag: `🔥 可鍛造【${helpers[0].targetName}】` });
+      }
+      // If both inputs were T2+, offer a rare direct Legend Gear option!
+      if ((itemA.tier || 1) >= 2 && (itemB.tier || 1) >= 2 && choices.length < 3) {
+        const legends = shuffle(Object.values(GAME_DATA.ITEMS || {}).filter(d => d.craftOnly && !usedIds.has(d.id)));
+        if (legends.length > 0) pushChoice(legends[0], { tier: Math.min(3, baseTier), recipeTag: "⚒️ 傳說神兵奇蹟" });
+      }
+      for (const g of shuffle(gearPool)) {
+        if (choices.length >= 3) break;
+        pushChoice(g);
+      }
+    } else if (sameCat === "slime") {
+      title = "🫧 史萊姆孵化重鑄（3 選 1）";
+      // Slot 1 favors a slime species already on board (helps chase ★2 / 👑3 Evolution Trees!)
+      const boardSlimeIds = new Set((board?.items || []).filter(i => i.def?.isSlime && !usedIds.has(i.defId)).map(i => i.defId));
+      const matchSlimes = shuffle(slimePool.filter(s => boardSlimeIds.has(s.id)));
+      if (matchSlimes.length > 0) {
+        pushChoice(matchSlimes[0], { recipeTag: "✨ 場上已有同種可進化" });
+      }
+      for (const s of shuffle(slimePool)) {
+        if (choices.length >= 3) break;
+        pushChoice(s);
+      }
+    } else if (sameCat === "accessory") {
+      title = "🌶️ 配件與寶石煉金（3 選 1）";
+      const helpers = shuffle(findRecipeHelperCandidates(usedIds));
+      if (helpers.length > 0) {
+        pushChoice(helpers[0].def, { recipeTag: `🔥 可鍛造【${helpers[0].targetName}】` });
+      }
+      for (const a of shuffle(accPool)) {
+        if (choices.length >= 2) break;
+        pushChoice(a);
+      }
+      for (const g of shuffle(gemPool)) {
+        if (choices.length >= 3) break;
+        pushChoice(g, { recipeTag: "💎 煉金昇華寶石" });
+      }
+    } else {
+      title = "🌈 跨類奇蹟大雜燴（3 選 1）";
+      const sPick = shuffle(slimePool)[0];
+      const gPick = shuffle(gearPool)[0];
+      const mPick = shuffle(gemPool)[0];
+      if (sPick) pushChoice(sPick);
+      if (gPick) pushChoice(gPick);
+      if (mPick) pushChoice(mPick);
+    }
+
+    // Fallback fill to always guarantee 3 distinct choices
+    for (const f of shuffle(allItems)) {
+      if (choices.length >= 3) break;
+      pushChoice(f);
+    }
+
+    return { title, choices, isJackpot, bonusGoldOnMaxJackpot };
+  }
+
+  function returnAlchemyItemToBag(entry) {
+    if (!entry || !entry.def) return;
+    gravityBag.spawnBody(entry.def, true, null, null, true, entry.shapeCells, Boolean(entry.isShiny), entry.tier || 1, true, {
+      swallowed: entry.swallowed || [],
+      isHybrid: Boolean(entry.isHybrid),
+      evolvedRecipeId: entry.evolvedRecipeId || null,
+      evolvedName: entry.evolvedName || null,
+      evolvedIcon: entry.evolvedIcon || null,
+      secondColor: entry.secondColor || null,
+      secondElement: entry.secondElement || null
+    });
+  }
+
+  function openAlchemyModal(itemA, itemB) {
+    const res = generateAlchemyChoices(itemA, itemB);
+    if (typeof bot !== "undefined" && bot.enabled) {
+      const pick = res.choices[0];
+      if (pick) {
+        gravityBag.dropItems([{ def: pick.def, free: true, earned: true, tier: pick.tier, isShiny: pick.isShiny }]);
+      }
+      if (res.bonusGoldOnMaxJackpot > 0) state.gold += res.bonusGoldOnMaxJackpot;
+      refreshUI();
+      return;
+    }
+    if (!elModalAlchemy || !elAlchemyChoices) return;
+    pendingAlchemyPair = { itemA, itemB, res };
+    const tLabel = (it) => `${(it.tier || 1) >= 3 ? "👑" : (it.tier || 1) === 2 ? "★" : ""}${it.evolvedName || it.def.name}`;
+    if (elAlchemyTitle) elAlchemyTitle.textContent = res.title;
+    if (elAlchemyInputs) elAlchemyInputs.textContent = `${tLabel(itemA)} ＋ ${tLabel(itemB)} ➔ 免費任選 1 件帶走`;
+    if (elAlchemyJackpot) {
+      elAlchemyJackpot.classList.toggle("hidden", !res.isJackpot);
+      elAlchemyJackpot.textContent = res.bonusGoldOnMaxJackpot > 0
+        ? `✨ 煉金大成功！滿階回饋 +${res.bonusGoldOnMaxJackpot}💰！`
+        : "✨ 煉金大成功！產出自動升階！";
+    }
+    elAlchemyChoices.innerHTML = "";
+    res.choices.forEach((ch) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = `alchemy-choice-card${ch.recipeTag ? " recipe-match" : ""}`;
+      const tierBadge = ch.tier >= 3 ? `<span class="tag-tier">👑 3階</span>` : ch.tier === 2 ? `<span class="tag-tier">★ 2階</span>` : "";
+      const shinyBadge = ch.isShiny ? `<span class="tag-shiny">✨ 閃光</span>` : "";
+      const recBadge = ch.recipeTag ? `<span class="tag-recipe">${ch.recipeTag}</span>` : "";
+      const volBadge = `<span>${ch.def.volume || (ch.def.cells || [[0, 0]]).length}格</span>`;
+      const tierPrefix = ch.tier >= 3 ? "👑 " : ch.tier === 2 ? "★ " : "";
+      card.innerHTML = `
+        <div class="alchemy-choice-svg">${renderMiniPolyominoSVG(ch.def)}</div>
+        <div class="alchemy-choice-title">${tierPrefix}${ch.def.name}</div>
+        <div class="alchemy-choice-tags">${recBadge}${tierBadge}${shinyBadge}${volBadge}</div>
+        <p class="alchemy-choice-desc">${ch.def.desc || ""}</p>
+      `;
+      card.addEventListener("pointerenter", (e) => {
+        if (e.pointerType !== "touch") showTooltip(ch.def, { def: ch.def, tier: ch.tier, isShiny: ch.isShiny }, e.clientX, e.clientY);
+      });
+      card.addEventListener("pointermove", (e) => {
+        if (e.pointerType !== "touch") showTooltip(ch.def, { def: ch.def, tier: ch.tier, isShiny: ch.isShiny }, e.clientX, e.clientY);
+      });
+      card.addEventListener("pointerleave", () => hideTooltip());
+      card.addEventListener("click", () => {
+        hideTooltip();
+        pendingAlchemyPair = null;
+        elModalAlchemy.classList.add("hidden");
+        gravityBag.dropItems([{ def: ch.def, free: true, earned: true, tier: ch.tier, isShiny: ch.isShiny }]);
+        if (res.bonusGoldOnMaxJackpot > 0) state.gold += res.bonusGoldOnMaxJackpot;
+        SFX.playSynthesize(ch.tier >= 2 ? 3 : 2);
+        showWaveBanner(`🍲 煉金成功！【${tierPrefix}${ch.def.name}】已掉入重力行囊！`, res.isJackpot ? "trial" : "normal");
+        refreshUI();
+      });
+      elAlchemyChoices.appendChild(card);
+    });
+    elModalAlchemy.classList.remove("hidden");
+    SFX.playSynthesize(res.isJackpot ? 3 : 1);
+  }
+
+  function cancelAlchemyModal() {
+    if (!pendingAlchemyPair) return;
+    const { itemA, itemB } = pendingAlchemyPair;
+    pendingAlchemyPair = null;
+    if (elModalAlchemy) elModalAlchemy.classList.add("hidden");
+    hideTooltip();
+    returnAlchemyItemToBag(itemA);
+    returnAlchemyItemToBag(itemB);
+    SFX.playDrop(false, false);
+    showWaveBanner("↩ 已取消煉金，兩件材料已完好退回重力行囊！", "normal");
+    refreshUI();
+  }
+
+  if (btnAlchemyCancel) btnAlchemyCancel.addEventListener("click", cancelAlchemyModal);
+  if (elModalAlchemy) {
+    elModalAlchemy.addEventListener("click", (e) => {
+      if (e.target === elModalAlchemy) cancelAlchemyModal();
     });
   }
 

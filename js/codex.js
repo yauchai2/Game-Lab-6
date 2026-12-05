@@ -314,7 +314,8 @@ class CodexController {
       mech_meta: "mech_growing_board",
       mech_hover_demos: "monster_boss_king_slime",
       mech_v115_milestones_pump_stardust: "ui_synthesize",
-      mech_v125_craft_links_ux: "item_bow"
+      mech_v125_craft_links_ux: "item_bow",
+      mech_v127_alchemy_pot: "ui_synthesize"
     };
     const enemyTips = {
       goblin: "輕巧快速的前鋒雜兵，從左右兩側成群湧向我方陣地。",
