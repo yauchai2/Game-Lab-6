@@ -2181,6 +2181,16 @@ class BoardEngine {
       if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(null);
     };
 
+    // v12.7 Check if released directly over Gravity Bag's Miracle Alchemy Pot (2-into-1 Reforge)!
+    if (clientX !== null && clientY !== null && this.callbacks.onDropToAlchemyPot && this.callbacks.onDropToAlchemyPot(d, clientX, clientY)) {
+      if (!d.isFromShop) {
+        this.evaluateBoard();
+        if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+      }
+      clearDrag();
+      return;
+    }
+
     // Check if released directly over Gravity Bag's Coin Sell Chute!
     if (clientX !== null && clientY !== null && this.callbacks.onDropToSellChute && this.callbacks.onDropToSellChute(d, clientX, clientY)) {
       if (!d.isFromShop) {

@@ -18,6 +18,9 @@ class GravityBagEngine {
     this.dragHoverTargetUid = null;
     this.dragHoverMode = null;
     this.sellChuteHighlight = false;
+    this.alchemyPotHighlight = false;
+    this.alchemyHovered = false;
+    this.alchemyStored = null;
     this.pendingDrops = []; // staggered drop queue { delay, def, free }
     this.maxCapacity = 6; // v10.0 Satchel capacity 6 (room for free bag drops & in-bag synthesis!)
 
@@ -83,7 +86,7 @@ class GravityBagEngine {
     const vol = def.volume || resolvedCells.length || 1;
     const r = def.isSlime ? (vol >= 4 ? 23 : vol === 3 ? 20 : vol === 2 ? 18 : 15) : (def.category === "bag" ? 18 : 16);
     const pad = r + 14;
-    const maxW = Math.max(pad + 20, this.width - 66); // keep clear of bottom-right sell chute
+    const maxW = Math.max(pad + 20, this.width - 126); // keep clear of bottom-right alchemy pot & sell chute
     const x = dropX !== null ? Math.max(pad, Math.min(maxW, dropX)) : (pad + Math.random() * Math.max(20, maxW - pad));
     const y = dropY !== null ? dropY : (-r - Math.random() * 14);
     const body = {
@@ -186,6 +189,10 @@ class GravityBagEngine {
     return px >= this.width - 58 && py >= this.height - 44;
   }
 
+  isInAlchemyPot(px, py) {
+    return px >= this.width - 124 && px < this.width - 58 && py >= this.height - 46;
+  }
+
   removeBody(uid) {
     const idx = this.bodies.findIndex(b => b.uid === uid);
     if (idx === -1) return null;
@@ -219,15 +226,20 @@ class GravityBagEngine {
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
       const hit = this.getBodyAt(px, py);
+      const overPot = !hit && this.isInAlchemyPot(px, py);
       this.hoveredUid = hit ? hit.uid : null;
-      this.canvas.style.cursor = hit ? "grab" : "default";
-      if (this.callbacks.onHover) {
+      this.alchemyHovered = overPot;
+      this.canvas.style.cursor = hit ? "grab" : (overPot ? (this.alchemyStored ? "pointer" : "help") : "default");
+      if (overPot && this.callbacks.onHoverAlchemyPot) {
+        this.callbacks.onHoverAlchemyPot(e.clientX, e.clientY);
+      } else if (this.callbacks.onHover) {
         this.callbacks.onHover(hit, e.clientX, e.clientY);
       }
     });
 
     this.canvas.addEventListener("pointerleave", () => {
       this.hoveredUid = null;
+      this.alchemyHovered = false;
       if (this.callbacks.onHover) this.callbacks.onHover(null, 0, 0);
     });
 
@@ -243,6 +255,10 @@ class GravityBagEngine {
         return;
       }
       if (e.button !== 0) return;
+      if (!hit && this.isInAlchemyPot(px, py)) {
+        if (this.callbacks.onClickAlchemyPot) this.callbacks.onClickAlchemyPot();
+        return;
+      }
       if (!hit) {
         // Clicking empty space playfully shakes all slimes in the satchel!
         this.shakeAll();
@@ -432,7 +448,65 @@ class GravityBagEngine {
       ctx.restore();
     }
 
-    // Bottom-right Coin Sell Chute (right-click OR drag-and-drop to sell!)
+    // v12.7 Miracle Alchemy Pot (2-into-1 Targeted 3-Choose-1 Reforge, left of Sell Chute!)
+    const potHot = Boolean(this.alchemyPotHighlight || this.alchemyHovered);
+    const hasPotItem = Boolean(this.alchemyStored);
+    ctx.save();
+    const potW = potHot ? 60 : 56;
+    const potH = potHot ? 36 : 30;
+    const potX = w - 60 - potW;
+    const potY = h - (potHot ? 41 : 36);
+    ctx.fillStyle = potHot
+      ? "rgba(84, 212, 184, 0.36)"
+      : hasPotItem
+        ? "rgba(84, 200, 178, 0.24)"
+        : "rgba(62, 134, 120, 0.11)";
+    ctx.strokeStyle = potHot ? "#21967e" : (hasPotItem ? "#2fa88e" : "rgba(47, 146, 124, 0.62)");
+    ctx.lineWidth = potHot ? 2.6 : (hasPotItem ? 2.2 : 1.6);
+    ctx.setLineDash(potHot || hasPotItem ? [] : [4, 3]);
+    ctx.beginPath();
+    ctx.roundRect(potX, potY, potW, potH, 9);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Rising simmering bubbles when pot has an item or is hot!
+    if (hasPotItem || potHot) {
+      for (let bi = 0; bi < 3; bi++) {
+        const phase = (this.time * 1.4 + bi * 0.34) % 1;
+        const bx = potX + 14 + bi * 15 + Math.sin(this.time * 4 + bi) * 2;
+        const by = potY + 4 - phase * 11;
+        ctx.globalAlpha = (1 - phase) * 0.8;
+        ctx.fillStyle = bi === 1 ? "#ffe066" : "#7cf2dc";
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.3 - phase * 1.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.fillStyle = potHot ? "#0e4d40" : "#1c6656";
+    ctx.font = potHot ? "900 10.5px sans-serif" : "800 10px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const potLabel = this.alchemyPotHighlight
+      ? (hasPotItem ? "✨煉金!" : "🍲1/2")
+      : (hasPotItem ? "🍲1/2" : "🍲煉金");
+    ctx.fillText(potLabel, potX + potW * 0.5, potY + potH * 0.52);
+
+    // Floating badge showing what's simmering (1/2)
+    if (hasPotItem) {
+      ctx.fillStyle = "rgba(24, 86, 72, 0.92)";
+      ctx.beginPath();
+      ctx.roundRect(potX + potW - 18, potY - 8, 20, 14, 7);
+      ctx.fill();
+      ctx.fillStyle = "#ffe680";
+      ctx.font = "900 9px sans-serif";
+      ctx.fillText("1/2", potX + potW - 8, potY - 0.5);
+    }
+    ctx.restore();
+
+    // Bottom-right Coin Sell Chute (drag-and-drop only!)
     const chuteHot = Boolean(this.sellChuteHighlight);
     ctx.save();
     ctx.fillStyle = chuteHot ? "rgba(255, 217, 90, 0.5)" : "rgba(122, 75, 6, 0.1)";
