@@ -2624,16 +2624,25 @@ body.in-camp #btn-toggle-sandbox { grid-column: 1 / -1; }
   border-color: #d6f6ff !important;
   color: #ffffff !important;
 }
-#board-context-bar {
+#board-context-actions {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
   flex-wrap: wrap;
 }
-#board-context-bar .sb-mini-chip {
+#board-context-actions .sb-mini-chip {
   white-space: nowrap;
   flex-shrink: 0;
+}
+.sb-mini-chip.upgrade-gear {
+  background: linear-gradient(180deg, #f5b938 0%, #d48817 100%) !important;
+  border-color: #fff0b8 !important;
+  color: #3d2104 !important;
+  font-weight: 900;
+}
+.sb-mini-chip.upgrade-gear:disabled {
+  opacity: 0.55;
 }
 
 .codex-sec-heading {
@@ -2874,4 +2883,140 @@ body.in-camp #btn-toggle-sandbox { grid-column: 1 / -1; }
   border-color: #d69824 !important;
   color: #6b3d08 !important;
   font-weight: 900;
+}
+
+/* ================================================================
+   v12.6 Hold-Key (Alt/Shift) Recipe Side-Page Tooltip
+   ================================================================ */
+.tooltip.has-recipe-pane {
+  width: 552px;
+  max-width: calc(100vw - 18px);
+}
+.tt-layout {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.tt-main-col {
+  width: 242px;
+  flex-shrink: 0;
+}
+.tt-recipe-hint {
+  margin-top: 7px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: rgba(255, 224, 138, 0.14);
+  border: 1px dashed rgba(255, 224, 138, 0.55);
+  color: #ffe699;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-align: center;
+}
+.tt-recipe-hint.active {
+  background: rgba(255, 224, 138, 0.28);
+  border-style: solid;
+  color: #fff7d1;
+}
+.tt-recipe-hint kbd {
+  display: inline-block;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: #fff6dc;
+  color: #4a2e14;
+  border: 1px solid #d4a650;
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+.tt-recipe-pane {
+  flex: 1;
+  min-width: 0;
+  border-left: 1.5px solid rgba(255, 224, 138, 0.35);
+  padding-left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 430px;
+  overflow-y: auto;
+}
+.tt-rp-header {
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffe680;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 224, 138, 0.25);
+}
+.tt-rp-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tt-rp-sec-title {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #f5d38c;
+  letter-spacing: 0.02em;
+}
+.tt-rp-card {
+  background: rgba(255, 248, 232, 0.10);
+  border: 1.3px solid rgba(255, 224, 138, 0.26);
+  border-radius: 10px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.tt-rp-card.ready {
+  background: rgba(255, 214, 92, 0.20);
+  border-color: #ffd95a;
+  box-shadow: 0 0 10px rgba(255, 217, 90, 0.22);
+}
+.tt-rp-card.upgrade {
+  background: rgba(154, 219, 255, 0.11);
+  border-color: rgba(138, 214, 255, 0.38);
+}
+.tt-rp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tt-rp-badge {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #ffe08a;
+}
+.tt-rp-owned {
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffe066;
+  color: #4f2c06;
+}
+.tt-rp-formula {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff6e0;
+  line-height: 1.32;
+}
+.tt-rp-formula strong {
+  color: #ffe270;
+}
+.tt-rp-desc {
+  font-size: 10px;
+  color: #e8d8bc;
+  line-height: 1.32;
+}
+.tt-rp-up-row {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #e6f7ff;
+  line-height: 1.32;
+}
+.tt-rp-how {
+  font-size: 9.5px;
+  color: #bfe8ff;
+  margin-top: 2px;
 }

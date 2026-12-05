@@ -291,6 +291,12 @@
       disarmSellConfirm();
       updateInspector(item);
     },
+    onRightClickItem: (item, cx, cy) => {
+      if (!item || !item.def) return;
+      recipeSidePinned = !recipeSidePinned;
+      SFX.playRotate();
+      showTooltip(item.def, item, cx, cy);
+    },
     onHover: (payload, cx, cy) => {
       if (!payload) { hideTooltip(); return; }
       if (payload.hoverType === "seam" && payload.seam) {
@@ -603,31 +609,60 @@
       const fakeSrc = { uid: -1, defId: body.def.id, def: body.def, tier: body.tier || 1, evolvedRecipeId: body.evolvedRecipeId || null };
       return board.items.some(it => board.canMergeItems && board.canMergeItems(fakeSrc, it));
     },
-    onSellBody: (body) => {
-      if (battle.inBattle || !body) return;
-      const isAtSlotCap = board.getUnlockedCount() >= board.getMaxUnlockedSlots();
-      const isCapBag = body.def?.category === "bag" && isAtSlotCap;
-      // v8.0 Exploit Fix: Only already-owned items (stashed or earned) or cap-blocked bags can be recycled for gold!
-      if (!isCapBag && !body.stashed && !body.earned) {
-        SFX.playShiver();
-        showWaveBanner("尚未購買的商店貨品無法直接回收變現！", "normal");
+    onRightClickBody: (body) => {
+      if (battle.inBattle || !body || !body.def) return;
+      const isOwned = Boolean(body.stashed || body.earned || (body.free && state.freeBagPicksLeft > 0));
+      if (!isOwned && body.def.category !== "bag") {
+        // Unbought shop offer -> Toggle Lock so it persists across rerolls!
+        body.locked = !body.locked;
+        SFX.playRotate();
+        showWaveBanner(
+          body.locked
+            ? `🔒 已鎖定「${body.def.name}」，下次重抽時將保留於行囊！`
+            : `🔓 已解除鎖定「${body.def.name}」`,
+          "normal"
+        );
         return;
       }
-      const refund = isCapBag ? 3 : Math.max(1, Math.floor((body.def.price || 4) * 0.40) + ((body.swallowed || []).length));
-      openSellConfirmModal({
-        item: body,
-        def: body.def,
-        refund,
-        isCapBag,
-        onConfirm: () => {
-          gravityBag.removeBody(body.uid);
-          state.gold += refund;
-          SFX.playCoin();
-          showWaveBanner(`💰 已回收「${body.evolvedName || body.def.name}」獲得 +${refund} 金幣！`, "normal");
-          refreshUI();
-        },
-        onCancel: () => {}
+      if (body.def.category === "bag") {
+        const atCap = board.getUnlockedCount() >= board.getMaxUnlockedSlots();
+        SFX.playRotate();
+        showWaveBanner(
+          atCap
+            ? "🎒 已達開格上限！請拖曳至右下「💰 回收」換取 +3 金幣！"
+            : "🎒 請直接拖曳擴張背包至棋盤邊界開墾新格！",
+          "normal"
+        );
+        return;
+      }
+      // Owned / Free item -> Quick Auto-Place onto an open Board slot!
+      if (body.def.category === "active" && !board.canAddActiveSlime(body.def)) {
+        SFX.playShiver();
+        showWaveBanner("🫧 場上史萊姆已達上限！請直接拖曳到同種身上合成升階！", "trial");
+        return;
+      }
+      const placed = board.tryAutoPlace(body.def.id, {
+        relCells: body.shapeCells,
+        isShiny: Boolean(body.isShiny),
+        tier: body.tier || 1,
+        swallowed: body.swallowed || [],
+        evolvedRecipeId: body.evolvedRecipeId || null,
+        evolvedName: body.evolvedName || null,
+        evolvedIcon: body.evolvedIcon || null,
+        isHybrid: Boolean(body.isHybrid),
+        secondColor: body.secondColor || null,
+        secondElement: body.secondElement || null
       });
+      if (placed) {
+        if (!body.stashed && body.free && state.freeBagPicksLeft > 0) state.freeBagPicksLeft--;
+        gravityBag.removeBody(body.uid);
+        SFX.playDrop(false, false);
+        battle.syncCompanionsFromBoard();
+        refreshUI();
+      } else {
+        SFX.playShiver();
+        showWaveBanner("棋盤暫無足夠空位，請調整擺位或拖曳重疊換位／合成！", "normal");
+      }
     },
     onGrab: (body, clientX, clientY, isTouch = false) => {
       if (battle.inBattle) { showWaveBanner("戰鬥中無法更動行囊，請等待本波結束！", "normal"); return; }
@@ -1100,11 +1135,192 @@
   const tooltipDemo = typeof TooltipDemoEngine !== "undefined" ? new TooltipDemoEngine() : null;
   const sheetDemo = typeof TooltipDemoEngine !== "undefined" ? new TooltipDemoEngine() : null;
   let lastTooltipKey = "";
+  let recipeSideKeyHeld = false;
+  let recipeSidePinned = false;
+  let lastHoverArgs = null;
 
   function hideTooltip() {
     lastTooltipKey = "";
+    lastHoverArgs = null;
+    recipeSidePinned = false;
     if (tooltipDemo) tooltipDemo.stop();
-    if (elTooltip) elTooltip.classList.add("hidden");
+    if (elTooltip) {
+      elTooltip.classList.add("hidden");
+      elTooltip.classList.remove("has-recipe-pane");
+    }
+  }
+
+  // v12.6 Hold Alt or Shift to expand the complete Recipe & Upgrade Side-Page right next to Tooltip!
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Alt" || e.key === "Shift") {
+      if (!recipeSideKeyHeld) {
+        recipeSideKeyHeld = true;
+        if (lastHoverArgs && elTooltip && !elTooltip.classList.contains("hidden")) {
+          showTooltip(lastHoverArgs.def, lastHoverArgs.instance, lastHoverArgs.cx, lastHoverArgs.cy);
+        }
+      }
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.key === "Alt" || e.key === "Shift") {
+      if (recipeSideKeyHeld) {
+        recipeSideKeyHeld = false;
+        if (lastHoverArgs && elTooltip && !elTooltip.classList.contains("hidden")) {
+          showTooltip(lastHoverArgs.def, lastHoverArgs.instance, lastHoverArgs.cx, lastHoverArgs.cy);
+        }
+      }
+    }
+  });
+  window.addEventListener("blur", () => {
+    recipeSideKeyHeld = false;
+    recipeSidePinned = false;
+  });
+
+  function hasItemInPlay(defId) {
+    if (!defId) return false;
+    if (board?.items?.some(it => it.defId === defId)) return true;
+    if (gravityBag?.bodies?.some(b => b.def?.id === defId)) return true;
+    return false;
+  }
+
+  function getRecipesForItem(def) {
+    const out = { crafts: [], sources: [], upgradePath: null, total: 0 };
+    if (!def || !def.id) return out;
+    const id = def.id;
+
+    // 1. Cross-Equipment Recipes (as ingredient)
+    for (const gr of (GAME_DATA.GEAR_RECIPES || [])) {
+      if (gr.ingredients.includes(id)) {
+        const partnerId = gr.ingredients[0] === id ? gr.ingredients[1] : gr.ingredients[0];
+        const partnerDef = GAME_DATA.ITEMS[partnerId];
+        const resDef = GAME_DATA.ITEMS[gr.resultId];
+        if (partnerDef && resDef) {
+          out.crafts.push({
+            kind: "gear",
+            badge: "⚒️ 裝備鍛造",
+            partnerId,
+            partnerName: partnerDef.name,
+            partnerIcon: board.getItemIconGlyph ? board.getItemIconGlyph(partnerId) : "✨",
+            resultName: resDef.name,
+            resultIcon: board.getItemIconGlyph ? board.getItemIconGlyph(resDef.id) : "⚒️",
+            summary: gr.summary,
+            hasPartner: hasItemInPlay(partnerId)
+          });
+        }
+      }
+      if (gr.resultId === id) {
+        const ingA = GAME_DATA.ITEMS[gr.ingredients[0]];
+        const ingB = GAME_DATA.ITEMS[gr.ingredients[1]];
+        if (ingA && ingB) {
+          out.sources.push({
+            ingAName: ingA.name,
+            ingAIcon: board.getItemIconGlyph ? board.getItemIconGlyph(ingA.id) : "✨",
+            ingBName: ingB.name,
+            ingBIcon: board.getItemIconGlyph ? board.getItemIconGlyph(ingB.id) : "✨"
+          });
+        }
+      }
+    }
+
+    // 2. Slime Fusion & Swallow Recipes (as ingredient)
+    for (const r of (GAME_DATA.RECIPES || [])) {
+      if (r.ingredients.includes(id)) {
+        const partnerId = r.ingredients[0] === id ? r.ingredients[1] : r.ingredients[0];
+        const partnerDef = GAME_DATA.ITEMS[partnerId];
+        const partnerRec = !partnerDef ? (GAME_DATA.RECIPES || []).find(x => x.id === partnerId) : null;
+        const partnerName = partnerDef ? partnerDef.name : (partnerRec ? partnerRec.name : partnerId);
+        const partnerIcon = partnerDef
+          ? (partnerDef.isSlime ? "🫧" : (board.getItemIconGlyph ? board.getItemIconGlyph(partnerId) : "✨"))
+          : (partnerRec?.icon || "✨");
+        out.crafts.push({
+          kind: r.method === "swallow" ? "swallow" : "slime",
+          badge: r.method === "swallow" ? "🫧 吞噬進化" : (r.resultTier === 3 ? "👑 3階王族" : "✨ 融合進化"),
+          partnerId,
+          partnerName,
+          partnerIcon,
+          resultName: r.name,
+          resultIcon: r.icon || "✨",
+          summary: r.bonusDesc,
+          hasPartner: hasItemInPlay(partnerId)
+        });
+      }
+    }
+
+    // 3. Same-Kind Upgrade / Evolution Path
+    const evoTree = GAME_DATA.EVOLUTION_TREES?.[id];
+    if (evoTree && evoTree[2] && evoTree[3]) {
+      out.upgradePath = {
+        kind: "evo",
+        t2: `★ ${evoTree[2].name}（${evoTree[2].skillTag}）`,
+        t3: `👑 ${evoTree[3].name}（${evoTree[3].skillTag}）`,
+        how: "兩隻同階重疊即可免費質變進化！"
+      };
+    } else if (def.category === "item" || def.isMorphGem || def.isSlime) {
+      out.upgradePath = {
+        kind: "tier",
+        t2: def.isMorphGem ? "★ 2 階：效果 +30%、代價 -30%" : "★ 2 階精鍛：核心數值 +50%",
+        t3: def.isMorphGem ? "👑 3 階：效果 +65%、代價 -65%" : "👑 3 階神鑄：核心數值 +115%",
+        how: (def.category === "item" || def.isMorphGem)
+          ? "同款重疊免費升階，或點選後按底部「⚒️ 升級」直接鍛造！"
+          : "同階重疊即可免費升階！"
+      };
+    }
+
+    out.total = out.crafts.length + out.sources.length + (out.upgradePath ? 1 : 0);
+    return out;
+  }
+
+  function renderRecipeSidePaneHtml(def, recData) {
+    if (!recData || recData.total === 0) return "";
+    const parts = [];
+    if (recData.sources.length > 0) {
+      parts.push(`
+        <div class="tt-rp-sec">
+          <div class="tt-rp-sec-title">🧩 鍛造來源</div>
+          ${recData.sources.map(s => `
+            <div class="tt-rp-card source">
+              <div class="tt-rp-formula">${s.ingAIcon} ${s.ingAName} ＋ ${s.ingBIcon} ${s.ingBName} ➔ <strong>${def.name}</strong></div>
+            </div>
+          `).join("")}
+        </div>
+      `);
+    }
+    if (recData.crafts.length > 0) {
+      parts.push(`
+        <div class="tt-rp-sec">
+          <div class="tt-rp-sec-title">⚒️ 可參與的合成配方（${recData.crafts.length}）</div>
+          ${recData.crafts.map(c => `
+            <div class="tt-rp-card${c.hasPartner ? " ready" : ""}">
+              <div class="tt-rp-head">
+                <span class="tt-rp-badge">${c.badge}</span>
+                ${c.hasPartner ? `<span class="tt-rp-owned">✓ 已有材料</span>` : ""}
+              </div>
+              <div class="tt-rp-formula">＋ ${c.partnerIcon} <span>${c.partnerName}</span> ➔ <strong>${c.resultIcon} ${c.resultName}</strong></div>
+              <div class="tt-rp-desc">${c.summary}</div>
+            </div>
+          `).join("")}
+        </div>
+      `);
+    }
+    if (recData.upgradePath) {
+      const u = recData.upgradePath;
+      parts.push(`
+        <div class="tt-rp-sec">
+          <div class="tt-rp-sec-title">⬆️ 升級與進化路線</div>
+          <div class="tt-rp-card upgrade">
+            <div class="tt-rp-up-row">${u.t2}</div>
+            <div class="tt-rp-up-row">${u.t3}</div>
+            <div class="tt-rp-how">${u.how}</div>
+          </div>
+        </div>
+      `);
+    }
+    return `
+      <aside class="tt-recipe-pane">
+        <div class="tt-rp-header">📖 「${def.name}」合成與升級表</div>
+        ${parts.join("")}
+      </aside>
+    `;
   }
 
   function bindHoverDemo(el, getDef, getInst = null) {
@@ -1223,6 +1439,8 @@
   // v12.5 Seam / Support Gem Rune-Link Hover Tooltip!
   function showSeamTooltip(seam, cx, cy) {
     if (!seam || !elTooltip) { hideTooltip(); return; }
+    lastHoverArgs = null;
+    elTooltip.classList.remove("has-recipe-pane");
     if (tooltipDemo) tooltipDemo.stop();
     const isBleed = seam.linkType === "bleed";
     const nameA = isBleed
@@ -1248,6 +1466,7 @@
 
   function showTooltip(def, instance, cx, cy) {
     if (!def || !elTooltip) { hideTooltip(); return; }
+    lastHoverArgs = { def, instance, cx, cy };
     const chips = Array.isArray(def.customChips) ? [...def.customChips] : [];
     const tier = instance?.tier || 1;
     if (def.colorFamily && GAME_DATA.COLOR_FAMILIES?.[def.colorFamily]) {
@@ -1255,8 +1474,8 @@
       chips.push(`${cf.icon} ${cf.name}`);
     }
     if (def.canHitAir || instance?.computed?.canHitAir) chips.push("🪽 對空+25%");
-    if (tier >= 3) chips.push(def.heroGear ? "👑 3階神裝 (+115%)" : "👑 3階王族");
-    else if (tier === 2) chips.push(def.heroGear ? "★ 2階精鍛 (+50%)" : "★ 2階");
+    if (tier >= 3) chips.push(def.category === "item" ? "👑 3階神鑄 (+115%)" : "👑 3階王族");
+    else if (tier === 2) chips.push(def.category === "item" ? "★ 2階精鍛 (+50%)" : "★ 2階");
     if (instance && instance.def?.isSlime) {
       if (instance.shapeInfo) chips.push(`${instance.shapeInfo.glyph || "◎"} ${instance.shapeInfo.label || ""}`);
       if (instance.pressure > 0) chips.push(`${instance.pressure >= 75 ? "🔥" : "🫧"} ${instance.pressure}%`);
@@ -1317,10 +1536,22 @@
     }
     const bellyHintHtml = bellyHost ? `<div class="tt-belly-tip">💡 點選宿主後點底部膠囊即可取出；拖入新可吞物可直接替換！</div>` : "";
 
-    const renderKey = `${def.id || def.demoKind || displayTitle}|${tier}|${instance?.pumpLevel || 0}|${instance?.shapeInfo?.type || ""}|${chips.join(",")}|${modNotes.map(m => m.text).join(";")}|${bellyHost ? bellyHost.uid : ""}|${descText}|${ms ? getCardLevel(def.id) : 0}`;
+    // v12.6 Hold-Key (Alt / Shift) Expandable Recipe Side-Page!
+    const recData = getRecipesForItem(def);
+    const showSidePane = recData.total > 0 && (recipeSideKeyHeld || recipeSidePinned);
+    const recipeHintHtml = recData.total > 0
+      ? `<div class="tt-recipe-hint${showSidePane ? " active" : ""}">${showSidePane ? "📖 已展開合成表（放開 Alt/Shift 收合）" : `⌨️ 按住 <kbd>Alt</kbd> 或 <kbd>Shift</kbd> 查看完整合成表（${recData.total}）▸`}</div>`
+      : "";
+    const sidePaneHtml = showSidePane ? renderRecipeSidePaneHtml(def, recData) : "";
+
+    const renderKey = `${def.id || def.demoKind || displayTitle}|${tier}|${instance?.pumpLevel || 0}|${instance?.shapeInfo?.type || ""}|${chips.join(",")}|${modNotes.map(m => m.text).join(";")}|${bellyHost ? bellyHost.uid : ""}|${descText}|${ms ? getCardLevel(def.id) : 0}|side:${showSidePane ? "1" : "0"}|r:${recData.crafts.filter(c => c.hasPartner).length}`;
     if (renderKey !== lastTooltipKey || elTooltip.classList.contains("hidden")) {
       lastTooltipKey = renderKey;
-      elTooltip.innerHTML = `${hostBarHtml}<h4>${displayTitle}</h4>${chipHtml}<div class="tt-demo-wrap"><canvas class="tt-demo-canvas"></canvas></div>${descText ? `<div class="tt-desc">${descText}</div>` : ""}${modHtml}${msHtml}${bellyHintHtml}`;
+      elTooltip.classList.toggle("has-recipe-pane", showSidePane);
+      const mainInner = `${hostBarHtml}<h4>${displayTitle}</h4>${chipHtml}<div class="tt-demo-wrap"><canvas class="tt-demo-canvas"></canvas></div>${descText ? `<div class="tt-desc">${descText}</div>` : ""}${modHtml}${msHtml}${bellyHintHtml}${recipeHintHtml}`;
+      elTooltip.innerHTML = showSidePane
+        ? `<div class="tt-layout"><div class="tt-main-col">${mainInner}</div>${sidePaneHtml}</div>`
+        : mainInner;
       elTooltip.classList.remove("hidden");
       const demoCanvas = elTooltip.querySelector(".tt-demo-canvas");
       if (tooltipDemo && demoCanvas) tooltipDemo.attach(demoCanvas, def, instance);
@@ -1395,6 +1626,29 @@
     refreshUI();
     updateInspector(res.item);
   }
+
+  function handleUpgradeGearAction() {
+    if (battle.inBattle) return;
+    const res = board.upgradeSelectedEquipment((cost) => {
+      if (state.gold < cost) return false;
+      state.gold -= cost;
+      return true;
+    });
+    if (!res.ok) {
+      SFX.playShiver();
+      if (res.reason === "gold") showWaveBanner(`💰 金幣不足（鍛造升級需 ${res.cost}💰）！`, "normal");
+      return;
+    }
+    const tierTxt = res.tier >= 3 ? "👑 3階神鑄 (+115%)" : "★ 2階精鍛 (+50%)";
+    showWaveBanner(`⚒️ 裝備升級成功！「${res.item.def.name}」進階為 ${tierTxt}！`, "trial");
+    refreshUI();
+    updateInspector(res.item);
+  }
+
+  const btnUpgradeGear = document.getElementById("btn-upgrade-gear");
+  const btnMiniUpgradeGear = document.getElementById("mini-btn-upgrade-gear");
+  if (btnUpgradeGear) btnUpgradeGear.addEventListener("click", handleUpgradeGearAction);
+  if (btnMiniUpgradeGear) btnMiniUpgradeGear.addEventListener("click", handleUpgradeGearAction);
 
   const btnPump = document.getElementById("btn-pump");
   if (btnPump) btnPump.addEventListener("click", handlePumpAction);
@@ -1500,10 +1754,21 @@
       if (elMiniSheet) elMiniSheet.classList.add("hidden");
       return;
     }
-    const canRot = Boolean(item.def?.isSlime && (item.volume || item.relCells?.length || 1) >= 2);
+    const canRot = Boolean((item.relCells?.length || item.volume || 1) >= 2 && !(item.relCells?.length === 4 && Math.max(...item.relCells.map(p => p[0])) === 1 && Math.max(...item.relCells.map(p => p[1])) === 1));
     const canSpit = getUnlockedStage() >= 1 && Boolean(item.swallowed && item.swallowed.length > 0);
     const canPump = Boolean(item.def?.isSlime && item.def.category === "active" && GAME_DATA.PUMP_CONFIG);
+    const isEquipUpgradeable = Boolean(item.def?.category === "item" || item.def?.isMorphGem);
     if (ctxBar) ctxBar.classList.remove("hidden");
+    if (btnUpgradeGear) {
+      btnUpgradeGear.classList.toggle("hidden", !isEquipUpgradeable);
+      if (isEquipUpgradeable) {
+        const curT = item.tier || 1;
+        const isMaxT = curT >= 3;
+        const cost = board.getEquipmentUpgradeCost(item);
+        btnUpgradeGear.disabled = isMaxT || state.gold < cost;
+        btnUpgradeGear.textContent = isMaxT ? "👑 3階 MAX" : `⚒️ 升${curT === 1 ? "★2" : "👑3"} ${cost}💰`;
+      }
+    }
     // v12.0 Swallowing 2.0: Direct 1-tap clickable pills for EACH swallowed item inside the slime's belly!
     const bellyWrap = document.getElementById("belly-extract-pills");
     if (bellyWrap) {
@@ -1573,6 +1838,15 @@
         chips.push(item.def.swallowable ? "🫧 可吞噬" : "道具");
       }
       elMiniChips.innerHTML = chips.map(t => `<span>${t}</span>`).join("");
+      if (btnMiniUpgradeGear) {
+        btnMiniUpgradeGear.classList.toggle("hidden", battle.inBattle || !isEquipUpgradeable);
+        if (isEquipUpgradeable) {
+          const curT = item.tier || 1;
+          const cost = board.getEquipmentUpgradeCost(item);
+          btnMiniUpgradeGear.disabled = curT >= 3 || state.gold < cost;
+          btnMiniUpgradeGear.textContent = curT >= 3 ? "👑MAX" : `⚒️${cost}💰`;
+        }
+      }
       if (btnMiniPump) {
         btnMiniPump.classList.toggle("hidden", battle.inBattle || !canPump);
         if (canPump) {
