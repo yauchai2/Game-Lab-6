@@ -278,14 +278,30 @@
       const prefix = isNew ? "📖 新配方收錄編年史！" : "👑 配方進化成功：";
       showWaveBanner(`${prefix} ${recipe.icon} ${recipe.name}`, "boss");
     },
+    onGearCrafted: (gearRec, resDef) => {
+      if (!resDef) return;
+      const gIcon = board.getItemIconGlyph ? board.getItemIconGlyph(resDef.id) : "⚒️";
+      showWaveBanner(`⚒️ 傳說鍛造成功！${gIcon} ${resDef.name} 已裝配給主角！`, "boss");
+    },
     onBoardChanged: () => {
       battle.syncCompanionsFromBoard();
       refreshUI();
     },
-    onSelect: (item) => updateInspector(item),
-    onHover: (item, cx, cy) => {
-      if (!item) { hideTooltip(); return; }
-      showTooltip(item.def, item, cx, cy);
+    onSelect: (item) => {
+      disarmSellConfirm();
+      updateInspector(item);
+    },
+    onHover: (payload, cx, cy) => {
+      if (!payload) { hideTooltip(); return; }
+      if (payload.hoverType === "seam" && payload.seam) {
+        showSeamTooltip(payload.seam, cx, cy);
+        return;
+      }
+      if (payload.hoverType === "belly" && payload.swDef) {
+        showTooltip(payload.swDef, { def: payload.swDef, tier: 1, _bellyHost: payload.host, _swallowIdx: payload.swallowIdx }, cx, cy);
+        return;
+      }
+      showTooltip(payload.def, payload, cx, cy);
     },
     onShopPurchase: (shopIndex, price, bagBody) => {
       const actualCost = bagBody ? gravityBag.getEffectivePrice(bagBody) : price;
@@ -316,7 +332,7 @@
       } else if (reason === "slot_cap") {
         const cur = board.getUnlockedCount();
         const max = board.getMaxUnlockedSlots();
-        showWaveBanner(`🎒 已達棋盤開格上限（${cur}/${max} 格）！請至天賦樹升級「雙層行囊上限」擴充格數！`, "trial");
+        showWaveBanner(`🎒 已達棋盤開格上限（${cur}/${max} 格）！可將多餘背包拖進 💰 回收換 +3 金幣，或至天賦樹擴充上限！`, "trial");
       }
     },
     onCancelGravityDrag: (bagBody) => {
@@ -476,18 +492,64 @@
       const py = clientY - rect.top;
       if (px >= 0 && px <= rect.width && py >= 0 && py <= rect.height && gravityBag.isInSellChute(px, py)) {
         gravityBag.sellChuteHighlight = false;
-        // v8.0 Exploit Fix: Never allow recycling unbought shop offers for free gold!
-        if (dragObj.isFromShop && dragObj.bagBody && !dragObj.bagBody.stashed && !dragObj.bagBody.earned) {
+        const def = dragObj.item.def;
+        const isAtSlotCap = board.getUnlockedCount() >= board.getMaxUnlockedSlots();
+        const isCapBag = def?.category === "bag" && isAtSlotCap;
+        // v8.0 Exploit Fix: Never allow recycling unbought shop offers for free gold (except cap-blocked free bags)!
+        if (!isCapBag && dragObj.isFromShop && dragObj.bagBody && !dragObj.bagBody.stashed && !dragObj.bagBody.earned) {
           SFX.playShiver();
           showWaveBanner("尚未購買的貨品無法回收變現！", "normal");
           return false;
         }
-        const def = dragObj.item.def;
-        const refund = Math.max(1, Math.floor((def.price || 4) * 0.40) + ((dragObj.item.swallowed || []).length));
-        state.gold += refund;
-        SFX.playCoin();
-        showWaveBanner(`💰 已回收「${def.name}」獲得 +${refund} 金幣！`, "normal");
-        refreshUI();
+        const refund = isCapBag ? 3 : Math.max(1, Math.floor((def.price || 4) * 0.40) + ((dragObj.item.swallowed || []).length));
+        const restoreItem = () => {
+          if (dragObj.isFromShop && dragObj.bagBody) {
+            gravityBag.dropItems([{
+              def: dragObj.bagBody.def,
+              free: dragObj.bagBody.free,
+              stashed: dragObj.bagBody.stashed,
+              earned: dragObj.bagBody.earned,
+              shapeCells: dragObj.bagBody.shapeCells,
+              isShiny: dragObj.bagBody.isShiny,
+              tier: dragObj.bagBody.tier,
+              swallowed: dragObj.bagBody.swallowed
+            }]);
+          } else if (!dragObj.isFromShop && dragObj.origGx >= 0 && board.canPlaceCells(dragObj.origGx, dragObj.origGy, dragObj.origRelCells)) {
+            dragObj.item.gx = dragObj.origGx;
+            dragObj.item.gy = dragObj.origGy;
+            dragObj.item.relCells = dragObj.origRelCells;
+            board.items.push(dragObj.item);
+            board.evaluateBoard();
+            battle.syncCompanionsFromBoard();
+          } else if (!dragObj.isFromShop) {
+            gravityBag.dropItems([{
+              def: dragObj.item.def,
+              stashed: true,
+              free: true,
+              shapeCells: dragObj.item.relCells,
+              isShiny: Boolean(dragObj.item.isShiny),
+              tier: dragObj.item.tier || 1,
+              swallowed: dragObj.item.swallowed || []
+            }]);
+          }
+          refreshUI();
+        };
+        const doConfirmSell = () => {
+          state.gold += refund;
+          SFX.playCoin();
+          showWaveBanner(`💰 已回收「${dragObj.item.evolvedName || def.name}」獲得 +${refund} 金幣！`, "normal");
+          board.evaluateBoard();
+          battle.syncCompanionsFromBoard();
+          refreshUI();
+        };
+        openSellConfirmModal({
+          item: dragObj.item,
+          def,
+          refund,
+          isCapBag,
+          onConfirm: doConfirmSell,
+          onCancel: restoreItem
+        });
         return true;
       }
       return false;
@@ -543,18 +605,29 @@
     },
     onSellBody: (body) => {
       if (battle.inBattle || !body) return;
-      // v8.0 Exploit Fix: Only already-owned items (stashed or earned) can be recycled for gold!
-      if (!body.stashed && !body.earned) {
+      const isAtSlotCap = board.getUnlockedCount() >= board.getMaxUnlockedSlots();
+      const isCapBag = body.def?.category === "bag" && isAtSlotCap;
+      // v8.0 Exploit Fix: Only already-owned items (stashed or earned) or cap-blocked bags can be recycled for gold!
+      if (!isCapBag && !body.stashed && !body.earned) {
         SFX.playShiver();
         showWaveBanner("尚未購買的商店貨品無法直接回收變現！", "normal");
         return;
       }
-      const refund = Math.max(1, Math.floor((body.def.price || 4) * 0.40));
-      gravityBag.removeBody(body.uid);
-      state.gold += refund;
-      SFX.playCoin();
-      showWaveBanner(`💰 已回收「${body.def.name}」獲得 +${refund} 金幣！`, "normal");
-      refreshUI();
+      const refund = isCapBag ? 3 : Math.max(1, Math.floor((body.def.price || 4) * 0.40) + ((body.swallowed || []).length));
+      openSellConfirmModal({
+        item: body,
+        def: body.def,
+        refund,
+        isCapBag,
+        onConfirm: () => {
+          gravityBag.removeBody(body.uid);
+          state.gold += refund;
+          SFX.playCoin();
+          showWaveBanner(`💰 已回收「${body.evolvedName || body.def.name}」獲得 +${refund} 金幣！`, "normal");
+          refreshUI();
+        },
+        onCancel: () => {}
+      });
     },
     onGrab: (body, clientX, clientY, isTouch = false) => {
       if (battle.inBattle) { showWaveBanner("戰鬥中無法更動行囊，請等待本波結束！", "normal"); return; }
@@ -876,11 +949,12 @@
       drops.push({ def: chosen, free: false });
     }
 
-    // v10.0 Unified Low-Chance Free Expansion Bag Drop (no manual bag shop!)
+    // v10.0 + v12.5 Unified Low-Chance Free Expansion Bag Drop — 0% when board slot cap reached!
     const canDropBag =
       state.waveIndex >= 1 &&
       getUnlockedStage() >= 2 &&
       board.getUnlockedCount() < board.getMaxUnlockedSlots() &&
+      board.getUnlockedCount() < 42 &&
       state.bagsDroppedThisRun < meta.maxBagsPerRun &&
       !gravityBag.bodies.some(b => b.def?.category === "bag");
     const bagChance = Math.min(0.18, 0.095 + (meta.shopLuck || 0) * 0.25);
@@ -1054,6 +1128,124 @@
     el.addEventListener("click", () => hideTooltip());
   }
 
+  // v12.5 Safe Sell Confirmation Modal & 2-Tap Inline Arming
+  const elModalSellConfirm = document.getElementById("modal-sell-confirm");
+  const elSellConfirmTitle = document.getElementById("sell-confirm-title");
+  const elSellConfirmPreview = document.getElementById("sell-confirm-preview");
+  const elSellConfirmDesc = document.getElementById("sell-confirm-desc");
+  const btnSellCancel = document.getElementById("btn-sell-cancel");
+  const btnSellOk = document.getElementById("btn-sell-ok");
+  let pendingSellAction = null;
+  let sellArmTarget = null;
+  let sellArmTimer = null;
+
+  function disarmSellConfirm() {
+    sellArmTarget = null;
+    if (sellArmTimer) { clearTimeout(sellArmTimer); sellArmTimer = null; }
+    if (btnSell) { btnSell.classList.remove("confirm-arm"); btnSell.textContent = "💰 出售"; }
+    if (btnMiniSell) { btnMiniSell.classList.remove("confirm-arm"); btnMiniSell.textContent = "💰 賣出"; }
+  }
+
+  function closeSellConfirmModal(cancelled = true) {
+    if (elModalSellConfirm) elModalSellConfirm.classList.add("hidden");
+    const act = pendingSellAction;
+    pendingSellAction = null;
+    if (cancelled && act && act.onCancel) act.onCancel();
+  }
+
+  function openSellConfirmModal({ item, def, refund, isCapBag = false, onConfirm, onCancel }) {
+    if (typeof bot !== "undefined" && bot.enabled) {
+      if (onConfirm) onConfirm();
+      return;
+    }
+    if (!elModalSellConfirm) {
+      if (onConfirm) onConfirm();
+      return;
+    }
+    pendingSellAction = { onConfirm, onCancel };
+    const tier = item?.tier || 1;
+    const tierPrefix = tier >= 3 ? "👑 " : tier === 2 ? "★ " : "";
+    const dispName = `${tierPrefix}${item?.evolvedName || def?.name || "物品"}`;
+    const pumpLv = item?.pumpLevel || 0;
+    const swCount = (item?.swallowed || []).length;
+    const warnings = [];
+    if (tier >= 2) warnings.push(`⚠️ 已升至 ${tier} 階進化`);
+    if (pumpLv > 0) warnings.push(`🎈 已打氣 +${pumpLv}`);
+    if (swCount > 0) warnings.push(`🫧 肚內含 ${swCount} 件吞噬物（將一併回收）`);
+    if (def?.craftOnly) warnings.push(`⚒️ 傳說合成神兵`);
+    if (isCapBag) warnings.push(`🎒 棋盤已達格數上限，回收享補償 +3💰`);
+
+    if (elSellConfirmTitle) elSellConfirmTitle.textContent = `💰 確認回收「${dispName}」？`;
+    if (elSellConfirmPreview) {
+      elSellConfirmPreview.innerHTML = `
+        <div class="sell-preview-svg">${renderMiniPolyominoSVG(def)}</div>
+        <div class="sell-preview-meta">
+          <strong>${dispName}</strong>
+          <span class="sell-refund-pill">預計獲得 +${refund} 💰</span>
+        </div>
+      `;
+    }
+    if (elSellConfirmDesc) {
+      elSellConfirmDesc.innerHTML = warnings.length > 0
+        ? warnings.map(w => `<div>${w}</div>`).join("")
+        : "回收後物品將換成金幣且無法復原；按「取消」可完好放回原位。";
+    }
+    if (btnSellOk) btnSellOk.textContent = `💰 確認回收 (+${refund}💰)`;
+    elModalSellConfirm.classList.remove("hidden");
+    SFX.playRotate();
+  }
+
+  if (btnSellCancel) btnSellCancel.addEventListener("click", () => { SFX.playDrop(false, false); closeSellConfirmModal(true); });
+  if (btnSellOk) btnSellOk.addEventListener("click", () => {
+    const act = pendingSellAction;
+    pendingSellAction = null;
+    if (elModalSellConfirm) elModalSellConfirm.classList.add("hidden");
+    if (act && act.onConfirm) act.onConfirm();
+  });
+  if (elModalSellConfirm) {
+    elModalSellConfirm.addEventListener("click", (e) => {
+      if (e.target === elModalSellConfirm) closeSellConfirmModal(true);
+    });
+  }
+
+  function clampTooltipPosition(cx, cy) {
+    if (!elTooltip) return;
+    const rectW = elTooltip.offsetWidth || 256;
+    const rectH = elTooltip.offsetHeight || 220;
+    let left = cx + 16;
+    if (left + rectW > window.innerWidth - 10) left = Math.max(10, cx - rectW - 16);
+    let top = cy - 18;
+    if (top + rectH > window.innerHeight - 10) top = Math.max(10, window.innerHeight - rectH - 12);
+    elTooltip.style.left = `${Math.round(left)}px`;
+    elTooltip.style.top = `${Math.round(Math.max(10, top))}px`;
+  }
+
+  // v12.5 Seam / Support Gem Rune-Link Hover Tooltip!
+  function showSeamTooltip(seam, cx, cy) {
+    if (!seam || !elTooltip) { hideTooltip(); return; }
+    if (tooltipDemo) tooltipDemo.stop();
+    const isBleed = seam.linkType === "bleed";
+    const nameA = isBleed
+      ? (seam.itemA?.evolvedName || seam.itemA?.def?.name || "史萊姆")
+      : (seam.fromItem?.evolvedName || seam.fromItem?.def?.name || "輔助");
+    const nameB = isBleed
+      ? (seam.itemB?.evolvedName || seam.itemB?.def?.name || "史萊姆")
+      : (seam.toItem?.evolvedName || seam.toItem?.def?.name || "史萊姆");
+    const pairLabel = isBleed ? `${nameA} ＋ ${nameB}` : `${nameA} ➔ ${nameB}`;
+    const badgeLabel = isBleed ? "🎨 水彩混色接縫" : (seam.linkType === "gem" ? "💎 輔助寶石連線" : "✨ 光環連結");
+    const renderKey = `seam|${seam.linkType}|${seam.title}|${pairLabel}|${seam.desc}`;
+    if (renderKey !== lastTooltipKey || elTooltip.classList.contains("hidden")) {
+      lastTooltipKey = renderKey;
+      elTooltip.innerHTML = `
+        <div class="tt-host-bar tt-seam-bar"><span>🔗 ${badgeLabel}</span><strong>${pairLabel}</strong></div>
+        <h4>${seam.icon || "✨"} ${seam.title}</h4>
+        <div class="tt-desc">${seam.desc}</div>
+      `;
+      elTooltip.classList.remove("hidden");
+    }
+    clampTooltipPosition(cx, cy);
+  }
+
   function showTooltip(def, instance, cx, cy) {
     if (!def || !elTooltip) { hideTooltip(); return; }
     const chips = Array.isArray(def.customChips) ? [...def.customChips] : [];
@@ -1063,8 +1255,8 @@
       chips.push(`${cf.icon} ${cf.name}`);
     }
     if (def.canHitAir || instance?.computed?.canHitAir) chips.push("🪽 對空+25%");
-    if (tier >= 3) chips.push("👑 3階王族");
-    else if (tier === 2) chips.push("★ 2階");
+    if (tier >= 3) chips.push(def.heroGear ? "👑 3階神裝 (+115%)" : "👑 3階王族");
+    else if (tier === 2) chips.push(def.heroGear ? "★ 2階精鍛 (+50%)" : "★ 2階");
     if (instance && instance.def?.isSlime) {
       if (instance.shapeInfo) chips.push(`${instance.shapeInfo.glyph || "◎"} ${instance.shapeInfo.label || ""}`);
       if (instance.pressure > 0) chips.push(`${instance.pressure >= 75 ? "🔥" : "🫧"} ${instance.pressure}%`);
@@ -1079,52 +1271,61 @@
       chips.push(`⚔ ${c.finalDamage}`);
       chips.push(`❤ ${c.maxHp}`);
       chips.push(`⏱ ${c.cooldown.toFixed(1)}s`);
-      const bIcons = { steam: "💨", superconduct: "⚡", caramel: "🍯", prism: "🌈" };
-      (c.bleedKinds || []).forEach(k => { if (bIcons[k]) chips.push(bIcons[k]); });
     }
-    if (def.heroGear) chips.push(def.gearSlot === "weapon" ? "⚔️ 主角專屬武器" : "🛡️ 主角專屬防具");
-    if (instance?.computed?.evoStage) {
-      chips.push(`✨ ${instance.computed.evoStage.skillTag}`);
+    if (def.heroGear) {
+      chips.push(def.craftOnly ? "⚒️ 傳說鍛造神兵" : (def.gearSlot === "weapon" ? "⚔️ 主角專屬武器" : "🛡️ 主角專屬防具"));
+      if (tier >= 2 && def.heroAtkBonus) chips.push(`⚔ 攻 +${Math.round(def.heroAtkBonus * board.getGearTierScale(tier))}`);
+      if (tier >= 2 && def.heroHpBonus) chips.push(`❤ 血 +${Math.round(def.heroHpBonus * board.getGearTierScale(tier))}`);
     }
     if (instance?.pumpLevel > 0) {
       const pct = Math.round(instance.pumpLevel * (GAME_DATA.PUMP_CONFIG?.dmgPerLevel || 0.18) * 100);
       chips.push(`🎈 打氣 +${instance.pumpLevel} (+${pct}%)`);
     }
-    if (instance?.isShiny) chips.push("✨ 閃光 (+25%傷/+20%血)");
-    if (instance?.isFullBelly) chips.push("🍖 飽食巨化 (+20%傷/+45%擊退)");
+    if (instance?.isShiny) chips.push("✨ 閃光");
     const chipHtml = chips.length ? `<div class="tt-chips">${chips.map(x => `<span>${x}</span>`).join("")}</div>` : "";
     const tierPrefix = tier >= 3 ? "👑 " : tier === 2 ? "★ " : "";
     const displayTitle = instance?.evolvedName ? `${tierPrefix}${instance.evolvedName}` : `${tierPrefix}${instance?.isShiny ? "✨ " : ""}${def.name || ""}${instance?.isHybrid ? " ✨" : ""}`;
     const descText = instance?.computed?.evoStage?.desc || def.desc || def.battleRule || def.bonusDesc || "";
 
-    const ms = def.id && GAME_DATA.CARD_MILESTONES ? GAME_DATA.CARD_MILESTONES[def.id] : null;
+    // v12.5 Dual-Focus Host Slime Summary Bar when hovering a Swallowed Mini-Bubble inside belly!
+    let hostBarHtml = "";
+    const bellyHost = instance?._bellyHost;
+    if (bellyHost) {
+      const hTier = bellyHost.tier || 1;
+      const hPrefix = hTier >= 3 ? "👑" : hTier === 2 ? "★" : "";
+      const hName = `${hPrefix}${bellyHost.evolvedName || bellyHost.def?.name || "史萊姆"}`;
+      const hc = bellyHost.computed;
+      const hStats = hc ? `⚔${hc.finalDamage} · ❤${hc.maxHp}` : `${bellyHost.swallowed?.length || 0}/${board.getMaxStomach(bellyHost)} 肚`;
+      hostBarHtml = `<div class="tt-host-bar"><span>🫧 肚內宿主：<strong>${hName}</strong></span><small>${hStats}</small></div>`;
+    }
+
+    // v12.5 Concise Structured Modifier Breakdown (swallowed, adjacent gems, bleeds, auras, pump, evo)
+    const modNotes = instance?.computed?.modifierNotes || [];
+    let modHtml = "";
+    if (modNotes.length > 0) {
+      modHtml = `<div class="tt-mod-list"><div class="tt-mod-title">✨ 生效能力與加成</div>${modNotes.map(m => `<div class="tt-mod-row"><span>${m.icon}</span><span>${m.text}</span></div>`).join("")}</div>`;
+    }
+
+    const ms = (!bellyHost && def.id && GAME_DATA.CARD_MILESTONES) ? GAME_DATA.CARD_MILESTONES[def.id] : null;
     let msHtml = "";
-    if (ms) {
+    if (ms && modNotes.length === 0) {
       const curCardLv = getCardLevel(def.id);
       msHtml = `<div class="tt-milestones">
         ${ms[3] ? `<div class="tt-ms-row${curCardLv >= 3 ? " unlocked" : ""}"><span>${curCardLv >= 3 ? "✓" : "🔒"} Lv.3 ${ms[3].icon}${ms[3].title}</span><small>${ms[3].desc}</small></div>` : ""}
         ${ms[5] ? `<div class="tt-ms-row${curCardLv >= 5 ? " unlocked" : ""}"><span>${curCardLv >= 5 ? "✓" : "🔒"} Lv.5 ${ms[5].icon}${ms[5].title}</span><small>${ms[5].desc}</small></div>` : ""}
       </div>`;
     }
+    const bellyHintHtml = bellyHost ? `<div class="tt-belly-tip">💡 點選宿主後點底部膠囊即可取出；拖入新可吞物可直接替換！</div>` : "";
 
-    const renderKey = `${def.id || def.demoKind || displayTitle}|${tier}|${instance?.pumpLevel || 0}|${instance?.shapeInfo?.type || ""}|${chips.join(",")}|${descText}|${ms ? getCardLevel(def.id) : 0}`;
+    const renderKey = `${def.id || def.demoKind || displayTitle}|${tier}|${instance?.pumpLevel || 0}|${instance?.shapeInfo?.type || ""}|${chips.join(",")}|${modNotes.map(m => m.text).join(";")}|${bellyHost ? bellyHost.uid : ""}|${descText}|${ms ? getCardLevel(def.id) : 0}`;
     if (renderKey !== lastTooltipKey || elTooltip.classList.contains("hidden")) {
       lastTooltipKey = renderKey;
-      elTooltip.innerHTML = `<h4>${displayTitle}</h4>${chipHtml}<div class="tt-demo-wrap"><canvas class="tt-demo-canvas"></canvas></div>${descText ? `<div class="tt-desc">${descText}</div>` : ""}${msHtml}`;
+      elTooltip.innerHTML = `${hostBarHtml}<h4>${displayTitle}</h4>${chipHtml}<div class="tt-demo-wrap"><canvas class="tt-demo-canvas"></canvas></div>${descText ? `<div class="tt-desc">${descText}</div>` : ""}${modHtml}${msHtml}${bellyHintHtml}`;
       elTooltip.classList.remove("hidden");
       const demoCanvas = elTooltip.querySelector(".tt-demo-canvas");
       if (tooltipDemo && demoCanvas) tooltipDemo.attach(demoCanvas, def, instance);
     }
-
-    // Smart viewport clamping (flips left/up automatically so animated canvas never clips off screen!)
-    const rectW = elTooltip.offsetWidth || 256;
-    const rectH = elTooltip.offsetHeight || 220;
-    let left = cx + 16;
-    if (left + rectW > window.innerWidth - 10) left = Math.max(10, cx - rectW - 16);
-    let top = cy - 18;
-    if (top + rectH > window.innerHeight - 10) top = Math.max(10, window.innerHeight - rectH - 12);
-    elTooltip.style.left = `${Math.round(left)}px`;
-    elTooltip.style.top = `${Math.round(Math.max(10, top))}px`;
+    clampTooltipPosition(cx, cy);
   }
 
   const elMiniSheet = document.getElementById("mobile-mini-sheet");
@@ -1204,19 +1405,44 @@
     if (battle.inBattle) return;
     if (selectedBagBodyUid !== null) {
       const body = gravityBag.bodies.find(b => b.uid === selectedBagBodyUid);
+      const isCapBag = body?.def?.category === "bag" && board.getUnlockedCount() >= board.getMaxUnlockedSlots();
+      if (!body || (!isCapBag && !body.stashed && !body.earned)) return;
+      const refund = isCapBag ? 3 : Math.max(1, Math.floor((body.def.price || 4) * 0.40) + ((body.swallowed || []).length));
+      const armKey = `bag:${body.uid}`;
+      if (sellArmTarget !== armKey) {
+        sellArmTarget = armKey;
+        btnMiniSell.classList.add("confirm-arm");
+        btnMiniSell.textContent = `⚠️ 確認 (+${refund}💰)`;
+        if (sellArmTimer) clearTimeout(sellArmTimer);
+        sellArmTimer = setTimeout(disarmSellConfirm, 3200);
+        SFX.playRotate();
+        return;
+      }
+      disarmSellConfirm();
       selectedBagBodyUid = null;
       if (sheetDemo) sheetDemo.stop();
       if (elMiniSheet) elMiniSheet.classList.add("hidden");
-      if (body && (body.stashed || body.earned)) {
-        const refund = Math.max(1, Math.floor((body.def.price || 4) * 0.40));
-        gravityBag.removeBody(body.uid);
-        state.gold += refund;
-        SFX.playCoin();
-        showWaveBanner(`💰 已回收「${body.def.name}」獲得 +${refund} 金幣！`, "normal");
-        refreshUI();
-      }
+      gravityBag.removeBody(body.uid);
+      state.gold += refund;
+      SFX.playCoin();
+      showWaveBanner(`💰 已回收「${body.def.name}」獲得 +${refund} 金幣！`, "normal");
+      refreshUI();
       return;
     }
+    const sel = board.items.find(it => it.uid === board.selectedUid);
+    if (!sel) return;
+    const refund = Math.max(1, Math.floor((sel.def.price || 4) * 0.40) + (sel.swallowed || []).length);
+    const armKey = `board:${sel.uid}`;
+    if (sellArmTarget !== armKey) {
+      sellArmTarget = armKey;
+      btnMiniSell.classList.add("confirm-arm");
+      btnMiniSell.textContent = `⚠️ 確認 (+${refund}💰)`;
+      if (sellArmTimer) clearTimeout(sellArmTimer);
+      sellArmTimer = setTimeout(disarmSellConfirm, 3200);
+      SFX.playRotate();
+      return;
+    }
+    disarmSellConfirm();
     const g = board.sellSelected();
     if (g > 0) { state.gold += g; refreshUI(); }
   });
@@ -1291,11 +1517,18 @@
           const bBtn = document.createElement("button");
           bBtn.type = "button";
           bBtn.className = "sb-mini-chip belly-extract-btn";
-          bBtn.title = `點擊立刻取出「${swDef.name}」（直接拿起拖曳或退回行囊）`;
           bBtn.textContent = `🫧 ${swDef.name.replace(/輔助|寶石/g, "")} ↗`;
+          bBtn.addEventListener("pointerenter", (ev) => {
+            if (ev.pointerType !== "touch") showTooltip(swDef, { def: swDef, tier: 1, _bellyHost: item, _swallowIdx: swIdx }, ev.clientX, ev.clientY);
+          });
+          bBtn.addEventListener("pointermove", (ev) => {
+            if (ev.pointerType !== "touch") showTooltip(swDef, { def: swDef, tier: 1, _bellyHost: item, _swallowIdx: swIdx }, ev.clientX, ev.clientY);
+          });
+          bBtn.addEventListener("pointerleave", () => hideTooltip());
           bBtn.addEventListener("click", (ev) => {
             ev.stopPropagation();
             if (battle.inBattle) return;
+            hideTooltip();
             board.extractSwallowedItem(item.uid, swIdx, !isNarrowTouch);
             refreshUI();
           });
@@ -1802,8 +2035,9 @@
     elCrystal.textContent = `💎 ${state.save.crystals}`;
     const unlockedSlots = board.getUnlockedCount();
     const maxSlots = board.getMaxUnlockedSlots();
-    elSlotsCounter.textContent = `${unlockedSlots} / ${maxSlots} 格`;
-    elSlotsCounter.classList.toggle("at-cap", unlockedSlots >= maxSlots);
+    const isAtMaxSlots = unlockedSlots >= maxSlots || unlockedSlots >= 42;
+    elSlotsCounter.textContent = isAtMaxSlots ? `${unlockedSlots} / ${maxSlots} 格 MAX` : `${unlockedSlots} / ${maxSlots} 格`;
+    elSlotsCounter.classList.toggle("at-cap", isAtMaxSlots);
     if (elSlimesCapCounter) {
       const curSlimes = board.getActiveSlimeCount();
       const maxSlimes = board.getMaxActiveSlimes();
@@ -2544,7 +2778,25 @@
 
   btnRotate.addEventListener("click", () => board.rotateActive());
   if (btnSpit) btnSpit.addEventListener("click", () => { if (!battle.inBattle) board.spitSelectedItem(); });
-  btnSell.addEventListener("click", () => { if (!battle.inBattle) { const g = board.sellSelected(); if (g > 0) { state.gold += g; refreshUI(); } } });
+  btnSell.addEventListener("click", () => {
+    if (battle.inBattle) return;
+    const sel = board.items.find(it => it.uid === board.selectedUid);
+    if (!sel) return;
+    const refund = Math.max(1, Math.floor((sel.def.price || 4) * 0.40) + (sel.swallowed || []).length);
+    const armKey = `desktop:${sel.uid}`;
+    if (sellArmTarget !== armKey && !(typeof bot !== "undefined" && bot.enabled)) {
+      sellArmTarget = armKey;
+      btnSell.classList.add("confirm-arm");
+      btnSell.textContent = `⚠️ 確認賣 (+${refund}💰)?`;
+      if (sellArmTimer) clearTimeout(sellArmTimer);
+      sellArmTimer = setTimeout(disarmSellConfirm, 3200);
+      SFX.playRotate();
+      return;
+    }
+    disarmSellConfirm();
+    const g = board.sellSelected();
+    if (g > 0) { state.gold += g; refreshUI(); }
+  });
 
   btnReroll.addEventListener("click", () => {
     if (battle.inBattle) return;
@@ -2898,12 +3150,19 @@
     const unlocked = board.getUnlockedCount();
     const cap = board.getMaxUnlockedSlots();
     const meta = getMetaBonuses();
+    const atCap = unlocked >= cap || unlocked >= 42;
     return {
       id: "hud_slots_chip",
       demoKind: "hud_slots",
-      name: `🌱 棋盤格數上限（${unlocked} / ${cap} 格）`,
-      customChips: [`本局免費掉落背包 ${state.bagsDroppedThisRun}/${meta.maxBagsPerRun}`, `最高上限 42 格`, `留白空格 ${board.boardStats?.emptyUnlockedCount || 0} 格`],
-      desc: "新手初始棋盤開格上限為 12 格（W2/W4/W6 各長 +1 格）；擴張背包無需購買，每回合有機率免費掉入行囊，直接拖至邊界開墾！"
+      name: atCap ? `🔒 棋盤已達開格上限（${unlocked} / ${cap} 格 MAX）` : `🌱 棋盤格數上限（${unlocked} / ${cap} 格）`,
+      customChips: [
+        atCap ? "🚫 已自動停止抽取擴張背包" : `本局免費掉落背包 ${state.bagsDroppedThisRun}/${meta.maxBagsPerRun}`,
+        `最高上限 42 格`,
+        `留白空格 ${board.boardStats?.emptyUnlockedCount || 0} 格`
+      ],
+      desc: atCap
+        ? "已達目前開格上限！商店與星屑扭蛋將不再出現擴張背包（改抽稀有史萊姆或寶石）；行囊中多餘背包可回收換 +3💰，或至營地「🌳 天賦」擴充上限！"
+        : "新手初始棋盤開格上限為 12 格（W2/W4/W6 各長 +1 格）；擴張背包無需購買，每回合有機率免費掉入行囊，直接拖至邊界開墾！"
     };
   });
   bindHoverDemo(document.getElementById("slimes-cap-counter"), () => {
@@ -3282,12 +3541,13 @@
     const r = Math.random();
     let dropDef = null, dropTier = 1, rarity = "rare", badge = "⭐ 星屑扭蛋", msg = "";
 
+    const canDropBagHere = bags.length > 0 && board.getUnlockedCount() < board.getMaxUnlockedSlots() && board.getUnlockedCount() < 42;
     if (cost === 1) {
-      if (r < 0.55) {
+      if (r < (canDropBagHere ? 0.55 : 0.80)) {
         dropDef = pick(rarePool, pool[0]);
         rarity = dropDef?.rarity || "rare";
         msg = `🌟 輕抽命中稀有戰利品：【${dropDef.name}】免費掉入行囊！`;
-      } else if (r < 0.80 && bags.length > 0 && board.getUnlockedCount() < board.getMaxUnlockedSlots()) {
+      } else if (r < 0.80 && canDropBagHere) {
         dropDef = pick(bags, bags[0]);
         rarity = dropDef.rarity || "rare";
         badge = "🎒 免費背包";
@@ -3298,18 +3558,18 @@
         msg = "💰 星屑化作驚喜金袋：+3 金幣！";
       }
     } else {
-      if (r < 0.30) {
+      if (r < (canDropBagHere ? 0.30 : 0.42)) {
         dropDef = pick(epicPool, pick(rarePool, pool[0]));
         rarity = "epic";
         badge = "💫 史詩爆擊";
         msg = `💫 豪賭中大獎！史詩【${dropDef.name}】免費空降行囊！`;
-      } else if (r < 0.50) {
+      } else if (r < (canDropBagHere ? 0.50 : 0.65)) {
         dropDef = pick(slimePool, pool[0]);
         dropTier = 2;
         rarity = "epic";
         badge = "★ 直出 2 階！";
         msg = `👑 超級歐皇！直接空降 ★ 2 階【${dropDef.name}】進重力行囊！`;
-      } else if (r < 0.72 && bags.length > 0 && board.getUnlockedCount() < board.getMaxUnlockedSlots()) {
+      } else if (r < 0.72 && canDropBagHere) {
         dropDef = pick(bags, bags[0]);
         rarity = dropDef.rarity || "epic";
         badge = "🎒 免費背包";

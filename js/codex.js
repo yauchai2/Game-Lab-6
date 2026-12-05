@@ -241,15 +241,17 @@ class CodexController {
 
       const keyTag = isLocked
         ? `<span class="codex-badge badge-boss">${def.isRainbow ? "🌈 奇蹟" : "🔒 未解鎖"}</span>`
-        : def.canHitAir
-          ? `<span class="codex-badge badge-core">🪽 對空</span>`
-          : def.isMorphGem
-            ? `<span class="codex-badge badge-core">質變</span>`
-            : def.swallowable
-              ? `<span class="codex-badge badge-swallow">🫧 可吞噬</span>`
-              : def.category === "bag"
-                ? `<span class="codex-badge badge-hero">🎁 掉落</span>`
-                : `<span class="codex-badge cat-${def.category}">${catNames[def.category] || def.category}</span>`;
+        : def.craftOnly
+          ? `<span class="codex-badge badge-boss">⚒️ 鍛造專屬</span>`
+          : def.canHitAir
+            ? `<span class="codex-badge badge-core">🪽 對空</span>`
+            : def.isMorphGem
+              ? `<span class="codex-badge badge-core">質變</span>`
+              : def.swallowable
+                ? `<span class="codex-badge badge-swallow">🫧 可吞噬</span>`
+                : def.category === "bag"
+                  ? `<span class="codex-badge badge-hero">🎁 掉落</span>`
+                  : `<span class="codex-badge cat-${def.category}">${catNames[def.category] || def.category}</span>`;
 
       return `
         <div class="codex-card codex-card-compact rarity-${def.rarity || "common"}${isLocked ? " is-locked" : ""}" data-codex-item="${def.id}">
@@ -258,7 +260,7 @@ class CodexController {
             <div class="codex-head-info">
               <div class="codex-title-line">
                 <h4>${def.name}${lv > 1 ? ` <small class="codex-lv">Lv.${lv}${lv >= 5 ? "👑" : lv >= 3 ? "✨" : ""}</small>` : ""}</h4>
-                <span class="codex-price">${def.category === "bag" ? "免費" : def.unbuyable ? "🌈" : `💰${def.price}`}</span>
+                <span class="codex-price">${def.category === "bag" ? "免費" : def.craftOnly ? "⚒️" : def.unbuyable ? "🌈" : `💰${def.price}`}</span>
               </div>
               <div class="codex-badges">
                 ${cf ? `<span class="codex-badge" style="background:${cf.bg};color:#3d2817;border-color:${cf.color}">${cf.icon}</span>` : ""}
@@ -310,7 +312,9 @@ class CodexController {
       mech_ailments: "mech_ailments",
       mech_back_and_forth: "ui_rally",
       mech_meta: "mech_growing_board",
-      mech_hover_demos: "monster_boss_king_slime"
+      mech_hover_demos: "monster_boss_king_slime",
+      mech_v115_milestones_pump_stardust: "ui_synthesize",
+      mech_v125_craft_links_ux: "item_bow"
     };
     const enemyTips = {
       goblin: "輕巧快速的前鋒雜兵，從左右兩側成群湧向我方陣地。",
@@ -438,8 +442,40 @@ class CodexController {
       `;
     }).join("");
 
+    const gearRecipes = GAME_DATA.GEAR_RECIPES || [];
+    const gearCraftHtml = gearRecipes.map(gr => {
+      const ingA = GAME_DATA.ITEMS[gr.ingredients[0]];
+      const ingB = GAME_DATA.ITEMS[gr.ingredients[1]];
+      const resDef = GAME_DATA.ITEMS[gr.resultId];
+      if (!ingA || !ingB || !resDef) return "";
+      return `
+        <div class="gear-recipe-card">
+          <div class="gear-recipe-formula">
+            <div class="gear-r-node" data-codex-item="${ingA.id}">
+              <div class="codex-svg-box small">${this.renderSvg(ingA)}</div>
+              <small>${ingA.name}</small>
+            </div>
+            <span class="evo-arrow">+</span>
+            <div class="gear-r-node" data-codex-item="${ingB.id}">
+              <div class="codex-svg-box small">${this.renderSvg(ingB)}</div>
+              <small>${ingB.name}</small>
+            </div>
+            <span class="evo-arrow">➔</span>
+            <div class="gear-r-node gear-r-result" data-codex-item="${resDef.id}">
+              <div class="codex-svg-box small">${this.renderSvg(resDef)}</div>
+              <strong>${resDef.name}</strong>
+              <span class="codex-badge">${resDef.volume || resDef.cells.length}格</span>
+            </div>
+          </div>
+          <p class="gear-recipe-desc">${gr.summary}</p>
+        </div>
+      `;
+    }).join("");
+
     this.body.innerHTML = `
-      <div class="codex-sec-heading">🌳 同種三階質變進化樹（兩兩合成：外觀＋技能徹底進化！）</div>
+      <div class="codex-sec-heading">⚒️ 主角裝備傳說合成表（${gearRecipes.length} 組跨裝備配方＋同款兩兩升階 ★2／👑3！）</div>
+      <div class="codex-gear-recipe-grid">${gearCraftHtml}</div>
+      <div class="codex-sec-heading" style="margin-top:10px;">🌳 同種三階質變進化樹（兩兩合成：外觀＋技能徹底進化！）</div>
       <div class="codex-evo-tree-grid">${evoHtml}</div>
       <div class="codex-sec-heading" style="margin-top:8px;">✨ 跨系隱藏融合配方</div>
       <div class="codex-recipe-header">

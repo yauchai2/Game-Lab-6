@@ -1810,52 +1810,63 @@ class BattleEngine {
         if (isRanged) {
           const baseAng = Math.atan2((nearest.y - (nearest.airZ || 0)) - h.y, nearest.x - h.x);
           const shots = activeWeapon.heroMultiShot || 1;
+          const pSpeed = activeWeapon.heroProjSpeed || (activeWeapon.heroBoomerang ? 320 : 380);
+          const antiAirMult = (nearest.airZ > 8 && activeWeapon.heroAntiAir) ? (1 + activeWeapon.heroAntiAir) : 1;
           for (let si = 0; si < shots; si++) {
             const ang = baseAng + (si - (shots - 1) / 2) * 0.14;
             this.projectiles.push({
               sourceUid: null, sourceItem: { def: activeWeapon, computed: { canHitAir: true } },
               x: h.x + h.facing * 14, y: h.y - 4,
-              vx: Math.cos(ang) * (activeWeapon.heroBoomerang ? 310 : 370),
-              vy: Math.sin(ang) * (activeWeapon.heroBoomerang ? 310 : 370),
-              dmg: Math.max(4, Math.round(h.baseAtk * (shots > 1 ? 0.78 : 1.0))),
-              crit: 0.12, aoe: 0, slow: 0,
+              vx: Math.cos(ang) * pSpeed,
+              vy: Math.sin(ang) * pSpeed,
+              dmg: Math.max(4, Math.round(h.baseAtk * antiAirMult * (shots > 1 ? 0.78 : 1.0))),
+              crit: 0.12 + (activeWeapon.teamCritBonus || 0),
+              aoe: activeWeapon.heroAoe || 0,
+              slow: 0,
+              ignite: Boolean(activeWeapon.heroIgnite || loadout.ignite),
               pierceLeft: activeWeapon.heroBoomerang ? 99 : 0,
               bouncesLeft: 0, homing: Boolean(activeWeapon.heroHoming),
               isBoomerang: Boolean(activeWeapon.heroBoomerang),
               age: 0, returnTime: 0.45, turned: false, ownerComp: null,
               color: activeWeapon.color || "#ffe08a", accent: activeWeapon.accent || "#fff8dc",
-              radius: activeWeapon.heroBoomerang ? 10 : 6.5, life: 2.0, hitSet: new Set()
+              radius: activeWeapon.heroBoomerang ? 10 : (activeWeapon.heroAoe ? 8 : 6.5), life: 2.0, hitSet: new Set()
             });
           }
-          if (SFX.playCast) SFX.playCast("wind");
+          if (SFX.playCast) SFX.playCast(activeWeapon.heroIgnite ? "fire" : "wind");
         } else if (isMid) {
-          // Halberd piercing line thrust!
+          // Halberd / Gale Lance piercing line thrust!
           const ang = Math.atan2(nearest.y - h.y, nearest.x - h.x);
           const tx = h.x + Math.cos(ang) * effRange;
           const ty = h.y + Math.sin(ang) * effRange;
-          this.effects.push({ type: "lightning", x1: h.x, y1: h.y, x2: tx, y2: ty, color: "#fff1c7", life: 0.18, maxLife: 0.18 });
+          this.effects.push({ type: "lightning", x1: h.x, y1: h.y, x2: tx, y2: ty, color: activeWeapon.accent || "#fff1c7", life: 0.2, maxLife: 0.2 });
           let pierced = 0;
           for (const e of [...this.enemies]) {
             if (pierced >= (activeWeapon.heroPierce || 3)) break;
             if (this.pointToSegmentDist(e.x, e.y, h.x, h.y, tx, ty) <= (e.def?.radius || 16) + 18) {
-              this.damageEnemy(e, h.baseAtk, false, "#fff1c7");
+              this.damageEnemy(e, h.baseAtk, false, activeWeapon.accent || "#fff1c7");
+              if (activeWeapon.heroIgnite || loadout.ignite) e.burnTimer = Math.max(e.burnTimer || 0, 2.5);
               pierced++;
             }
           }
           SFX.playHit();
         } else {
-          // Melee Weapon: Sword / Greataxe / Tuning Hammer / Magnet Glove
+          // Melee Weapon: Sword / Inferno Blade / Crusader Set / Greataxe / Chainsaw Axe / Tuning Hammer / Mag Hammer / Magnet Glove
           const cleaveR = activeWeapon?.heroAoe || 0;
+          const isFire = Boolean(activeWeapon?.heroIgnite || loadout.ignite);
+          const isBleed = Boolean(activeWeapon?.heroBleed || loadout.bleed);
           if (cleaveR > 0) {
-            this.effects.push({ type: "ring", x: nearest.x, y: nearest.y, radius: cleaveR, color: activeWeapon.color || "#ffd199", life: 0.28, maxLife: 0.28 });
+            this.effects.push({ type: "ring", x: nearest.x, y: nearest.y, radius: cleaveR, color: isFire ? "#ff7b3b" : (activeWeapon.color || "#ffd199"), life: 0.28, maxLife: 0.28 });
             if (this.physics) this.physics.applyRadialImpulse(this.enemies, h.x, h.y, cleaveR + 30, 210 * (activeWeapon.heroKbMult || 1));
             for (const e of [...this.enemies]) {
               if (Math.hypot(e.x - nearest.x, e.y - nearest.y) <= cleaveR) {
-                this.damageEnemy(e, h.baseAtk, false, "#ffd199", true);
+                this.damageEnemy(e, h.baseAtk, false, isFire ? "#ff9852" : "#ffd199", true);
+                if (isFire) { e.burnTimer = Math.max(e.burnTimer || 0, 3.0); e.burnDps = Math.max(e.burnDps || 0, Math.max(4, Math.round(h.baseAtk * 0.28))); }
+                if (isBleed) { e.burnTimer = Math.max(e.burnTimer || 0, 3.0); e.burnDps = Math.max(e.burnDps || 0, Math.max(5, Math.round(h.baseAtk * 0.30))); }
               }
             }
           } else {
-            this.damageEnemy(nearest, h.baseAtk, false, "#fff2c6");
+            this.damageEnemy(nearest, h.baseAtk, false, isFire ? "#ff9852" : "#fff2c6");
+            if (isFire) { nearest.burnTimer = Math.max(nearest.burnTimer || 0, 3.0); nearest.burnDps = Math.max(nearest.burnDps || 0, Math.max(4, Math.round(h.baseAtk * 0.28))); }
           }
           if ((loadout.stun || 0) > 0 && !nearest.def?.isBoss) {
             nearest.stunTimer = Math.max(nearest.stunTimer || 0, loadout.stun);
@@ -2541,6 +2552,16 @@ class BattleEngine {
       }
 
       if ((e.spawnGraceTimer || 0) > 0) e.spawnGraceTimer = Math.max(0, e.spawnGraceTimer - dt);
+      if ((e.burnTimer || 0) > 0) {
+        e.burnTimer -= dt;
+        e.burnTick = (e.burnTick || 0) + dt;
+        if (e.burnTick >= 0.5) {
+          e.burnTick -= 0.5;
+          const bDmg = Math.max(2, Math.round((e.burnDps || 6) * 0.5));
+          this.damageEnemy(e, bDmg, false, "#ff8c42", true);
+          if (e.hp <= 0) continue;
+        }
+      }
       const frenzied = e.affix === "frenzied" && e.hp <= e.maxHp * 0.5;
       const rageSpd = (e.enraged ? 1.24 : 1.0) * (frenzied ? 1.35 : 1.0) * ((e.shieldStanceTimer || 0) > 0 ? 0.72 : 1.0);
       const maxSlow = e.def.isBoss ? 0.30 : (e.def.elite ? 0.45 : 0.60);
@@ -3030,6 +3051,10 @@ class BattleEngine {
         this.physicsFields.push({ kind: "ice", x: enemy.x, y: enemy.y, radius: 66, life: 3.0, maxLife: 3.0 });
       }
     }
+    if (p.ignite) {
+      enemy.burnTimer = Math.max(enemy.burnTimer || 0, 3.0);
+      enemy.burnDps = Math.max(enemy.burnDps || 0, Math.max(4, Math.round(dmg * 0.25)));
+    }
     if (p.aoe > 0) {
       this.effects.push({ type: "ring", x: enemy.x, y: enemy.y, radius: p.aoe, color: p.color, life: 0.25, maxLife: 0.25 });
       if (this.physics && p.aoe >= 36) {
@@ -3039,6 +3064,10 @@ class BattleEngine {
         if (other === enemy) continue;
         if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= p.aoe + other.def.radius) {
           this.damageEnemy(other, Math.round(dmg * 0.65), false, p.accent, true);
+          if (p.ignite) {
+            other.burnTimer = Math.max(other.burnTimer || 0, 2.5);
+            other.burnDps = Math.max(other.burnDps || 0, Math.max(4, Math.round(dmg * 0.2)));
+          }
         }
       }
     }

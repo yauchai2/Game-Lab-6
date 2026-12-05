@@ -22,13 +22,17 @@ class BoardEngine {
     this.dragging = null;
     this.selectedUid = null;
     this.hoveredUid = null;
+    this.hoveredSeam = null;
+    this.hoveredBelly = null;
+    this.hoveredTargetKey = null;
     this.mouseX = 0;
     this.mouseY = 0;
 
     this.impulseQueue = [];
     this.waveRings = [];
     this.starBeams = []; // v6.1 Board-to-Battle rising starlight energy pillars!
-    this.colorBleedSeams = []; // { x1, y1, x2, y2, colorA, colorB, mixColor, kind }
+    this.colorBleedSeams = []; // { x1, y1, x2, y2, mx, my, mixColor, kind, icon, itemA, itemB, title, desc }
+    this.synergyLinks = [];    // v12.5 { linkType, x1, y1, x2, y2, mx, my, color, accent, icon, fromItem, toItem, title, desc }
     this.emptyHighlightCells = [];
     this.availableRecipes = [];
     this.particles = [];
@@ -155,6 +159,88 @@ class BoardEngine {
     return { kind: "blend", mixColor: "#fff2a8", icon: "✨" };
   }
 
+  getColorBleedMeta(kind) {
+    const map = {
+      steam: { icon: "💨", title: "蒸氣混色（火＋冰）", desc: "傷害 +16%，命中爆開減速蒸氣環（緩速 35%＋範圍傷害）。" },
+      superconduct: { icon: "⚡", title: "超導混色（冰＋電）", desc: "傷害 +8%，技能額外觸發 +2 段連鎖電弧跳躍。" },
+      caramel: { icon: "🍯", title: "焦糖混色（火＋草）", desc: "傷害 +8%，每次施法額外為全隊回復 +5 生命。" },
+      plasma: { icon: "💥", title: "電漿混色（火＋電）", desc: "傷害 +8%，命中引爆高能電漿震波擊傷周圍敵人。" },
+      overgrowth: { icon: "🌿", title: "豐茂混色（草＋電）", desc: "傷害 +8%，激發自然生機提升範圍與治療協同。" },
+      prism: { icon: "🌈", title: "稜鏡混色（奧術／風／彩虹）", desc: "傷害 +8%，額外折射 +1 枚元素投射物。" },
+      blend: { icon: "✨", title: "水彩混色", desc: "異色史萊姆相鄰融合，技能傷害 +8%。" }
+    };
+    return map[kind] || map.blend;
+  }
+
+  getMorphGemShortDesc(morphType, tier = 1) {
+    const t = Math.max(1, Math.min(3, tier || 1));
+    const g = (GAME_DATA.TIER_CONFIG && GAME_DATA.TIER_CONFIG[t]) || { gemPowerMult: 1, gemPenaltyMult: 1 };
+    const map = {
+      split: `投射物 +${2 + (t - 1)}`,
+      chain: `連鎖彈跳 +${2 + (t - 1)}（傷害 -${Math.round(12 * g.gemPenaltyMult)}%）`,
+      fork: "命中分裂出額外飛彈",
+      echo: `重放技能（冷卻 +${Math.round(18 * g.gemPenaltyMult)}%）`,
+      conc_aoe: `傷害 +${Math.round(45 * g.gemPowerMult)}%（範圍 -${Math.round(35 * g.gemPenaltyMult)}%）`,
+      inc_aoe: `範圍 +${Math.round(55 * g.gemPowerMult)}%（冷卻 +${Math.round(12 * g.gemPenaltyMult)}%）`,
+      heavy_kb: `擊飛力度 ×${(2.2 * g.gemPowerMult).toFixed(1)}`,
+      execute: "對低血量敵人觸發斬殺爆發",
+      leech: `命中吸血回療（冷卻 +${Math.round(10 * g.gemPenaltyMult)}%）`,
+      homing: `彈道自動追蹤索敵（可對空，傷害 -${Math.round(10 * g.gemPenaltyMult)}%）`,
+      haste: `攻速加速 +${Math.round(28 * g.gemPowerMult)}%（傷害 -${Math.round(15 * g.gemPenaltyMult)}%）`,
+      orbit: "改為環繞主角旋轉護體彈幕",
+      nova: "改為 360° 全方向元素震波",
+      bounce: `改為高彈性彈珠（彈射 +${4 + (t - 1) * 2}）`,
+      boomerang: "改為穿透折返迴旋彈道",
+      meteor: "改為召喚巨型元素隕石轟炸（可對空）",
+      turret: "改為部署自動元素砲台（上限 3 座）",
+      mine: "改為拋灑 3 顆感應爆破地雷",
+      spiral: "改為 6 發螺旋弧線彈幕橫掃",
+      beam_conv: "改為超長貫穿元素雷射光束（可對空）"
+    };
+    return map[morphType] || "強化相鄰／宿主史萊姆技能";
+  }
+
+  getItemIconGlyph(defId) {
+    const iconMap = {
+      item_sword: "🗡️", item_bow: "🏹", item_crossbow: "🎯", item_staff: "🪄", item_chakram: "🪃",
+      item_greataxe: "🪓", item_halberd: "🔱", item_tuning_hammer: "🔔", item_magnet_glove: "🧲",
+      item_shield: "🛡️", item_tower_shield: "🏰", item_gummy_mail: "🧥", item_wind_boots: "🥾",
+      gear_flame_bow: "🔥", gear_phantom_crossbow: "🌟", gear_lunar_staff: "🌙", gear_inferno_blade: "🔥",
+      gear_crusader_set: "⚔️", gear_chainsaw_axe: "⚙️", gear_gale_lance: "⚡", gear_mag_hammer: "🔔",
+      gear_twin_chakram: "🌪️", gear_holy_fortress: "🏰", gear_magma_aegis: "🌋",
+      item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_wind_chime: "🎐",
+      gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡",
+      gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
+      gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡",
+      gem_boomerang: "🪃", gem_meteor: "☄️", gem_turret: "🗼", gem_trap_mine: "💣", gem_spiral: "🌪️", gem_beam_prism: "🔦",
+      tool_knife: "🔪", tool_fuse: "💊", tool_mold: "🍪",
+      slime_pudding: "🍮", slime_metal: "⚪", slime_bubble: "🫧", slime_rainbow_1: "🌈"
+    };
+    return iconMap[defId] || "✨";
+  }
+
+  getGearTierScale(tier = 1) {
+    if (tier >= 3) return 2.15;
+    if (tier === 2) return 1.50;
+    return 1.0;
+  }
+
+  matchGearRecipe(idA, idB) {
+    if (!idA || !idB || !GAME_DATA.GEAR_RECIPES) return null;
+    return GAME_DATA.GEAR_RECIPES.find(r =>
+      (r.ingredients[0] === idA && r.ingredients[1] === idB) ||
+      (r.ingredients[0] === idB && r.ingredients[1] === idA)
+    ) || null;
+  }
+
+  pointToSegmentDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq <= 0.0001) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
   getUnlockedStage() {
     return this.callbacks.getUnlockedStage ? this.callbacks.getUnlockedStage() : 4;
   }
@@ -218,6 +304,10 @@ class BoardEngine {
     this.waveRings = [];
     this.starBeams = [];
     this.colorBleedSeams = [];
+    this.synergyLinks = [];
+    this.hoveredSeam = null;
+    this.hoveredBelly = null;
+    this.hoveredTargetKey = null;
     this.selectedUid = null;
     this.dragging = null;
     if (extraSlots > 0) this.growBoardBy(extraSlots, true);
@@ -596,10 +686,21 @@ class BoardEngine {
     ) || null;
   }
 
-  // v5.4 Check if dragging `src` onto `target` triggers a free merge (Royal T3 / Named T2 / Same-kind Tier-Up)
+  // v5.4 + v12.5 Check if dragging `src` onto `target` triggers a free merge (Gear Craft / Royal T3 / Named T2 / Same-kind Tier-Up)
   canMergeItems(src, target) {
-    if (this.getUnlockedStage() < 1) return null;
     if (!src || !target || !src.def || !target.def || src.uid === target.uid) return null;
+    // 0. v12.5 Backpack-style Hero Gear Cross-Recipe Crafting (always unlocked!)
+    const gearRec = this.matchGearRecipe(src.defId, target.defId);
+    if (gearRec && GAME_DATA.ITEMS[gearRec.resultId]) {
+      return { kind: "gear_craft", gearRecipe: gearRec, resultDef: GAME_DATA.ITEMS[gearRec.resultId], nextTier: 1 };
+    }
+    const srcTier = src.tier || 1;
+    const tgtTier = target.tier || 1;
+    // 0b. Same-Kind Same-Tier Hero Gear Tier-Up (T1+T1 -> ★2, T2+T2 -> 👑3, always unlocked!)
+    if (target.def.heroGear && src.defId === target.defId && srcTier === tgtTier && tgtTier < 3) {
+      return { kind: "tier_up", nextTier: tgtTier + 1 };
+    }
+    if (this.getUnlockedStage() < 1) return null;
     // 1. Tier 3 Royal Cross-Evolution
     const royal = this.matchRoyalRecipe(src, target);
     if (royal) return { kind: "royal", recipe: royal, nextTier: 3 };
@@ -609,8 +710,6 @@ class BoardEngine {
       if (rec) return { kind: "recipe", recipe: rec, nextTier: rec.resultTier || 2 };
     }
     // 3. Same-Kind Same-Tier Free Upgrade (1->2, 2->3) for Slimes AND Support Gems!
-    const srcTier = src.tier || 1;
-    const tgtTier = target.tier || 1;
     if (
       (target.def.isSlime || target.def.isMorphGem) &&
       src.defId === target.defId &&
@@ -623,9 +722,57 @@ class BoardEngine {
     return null;
   }
 
-  // v5.4 Execute merge: target stays in place with its shape, upgrades tier, inherits shiny & swallowed items
+  // v5.4 + v12.5 Execute merge: supports Gear Crafting, Royal/Named Evolution, and Same-Kind Tier-Up
   mergeItems(src, target, mergeInfo) {
     if (!src || !target || !mergeInfo) return null;
+
+    if (mergeInfo.kind === "gear_craft" && mergeInfo.resultDef) {
+      const resDef = mergeInfo.resultDef;
+      this.items = this.items.filter(i => i.uid !== src.uid);
+      target.defId = resDef.id;
+      target.def = resDef;
+      target.tier = 1;
+      target.volume = resDef.volume || resDef.cells.length;
+      target.isShiny = Boolean(target.isShiny || src.isShiny);
+      target.relCells = resDef.cells.map(p => [...p]);
+      target.rot = 0;
+
+      // Relocate cleanly if crafted gear's footprint differs from target's original cells
+      let placed = this.canPlaceCells(target.gx, target.gy, target.relCells, target.uid);
+      if (!placed) {
+        const offsets = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1], [-2, 0], [0, -2]];
+        for (const [ox, oy] of offsets) {
+          if (this.canPlaceCells(target.gx + ox, target.gy + oy, target.relCells, target.uid)) {
+            target.gx += ox; target.gy += oy; placed = true; break;
+          }
+        }
+      }
+      if (!placed) {
+        outerScan: for (let r = 0; r < this.rows; r++) {
+          for (let c = 0; c < this.cols; c++) {
+            if (this.canPlaceCells(c, r, target.relCells, target.uid)) {
+              target.gx = c; target.gy = r; placed = true; break outerScan;
+            }
+          }
+        }
+      }
+      if (!placed) {
+        this.items = this.items.filter(i => i.uid !== target.uid);
+        if (this.callbacks.onDropToGravityBag) this.callbacks.onDropToGravityBag(target);
+      } else {
+        this.squishItem(target, 1.44, 0.62);
+        const center = this.getItemCenterPx(target);
+        this.spawnSparkles(center.x, center.y, "#ffd95a", 34);
+        this.selectedUid = target.uid;
+      }
+      SFX.playSynthesize(3);
+      if (this.callbacks.onGearCrafted) this.callbacks.onGearCrafted(mergeInfo.gearRecipe, resDef);
+      this.evaluateBoard();
+      if (placed && this.callbacks.onSelect) this.callbacks.onSelect(target);
+      if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+      return target;
+    }
+
     const newTier = Math.max(1, Math.min(3, mergeInfo.nextTier || 2));
     target.tier = newTier;
     target.isShiny = Boolean(target.isShiny || src.isShiny);
@@ -1015,6 +1162,9 @@ class BoardEngine {
 
   evaluateBoard(metaBonuses = {}, activeCore = null) {
     this.colorBleedSeams = [];
+    this.synergyLinks = [];
+    this.hoveredSeam = null;
+    this.hoveredBelly = null;
     this.emptyHighlightCells = [];
     const core = activeCore || (this.callbacks.getCore ? this.callbacks.getCore() : null);
     const hero = this.callbacks.getHero ? this.callbacks.getHero() : null;
@@ -1066,24 +1216,27 @@ class BoardEngine {
     this.emptyHighlightCells = [...highlightSet].map(k => k.split(",").map(Number));
 
     for (const item of this.items) {
+      const gScale = item.def.heroGear ? this.getGearTierScale(item.tier || 1) : 1;
       if (item.def.luckBonus) cloverLuck += item.def.luckBonus;
       if (item.def.critAll) cloverCrit += item.def.critAll;
-      if (item.def.heroAtkBonus) heroAtkBonus += Math.round(item.def.heroAtkBonus * (item.def.gearSlot === "weapon" ? greenWeaponMult : 1));
-      if (item.def.heroShieldStart) heroShieldStart += item.def.heroShieldStart;
-      if (item.def.heroHpBonus) heroHpBonus += item.def.heroHpBonus;
-      if (item.def.heroAspdBonus) heroAspdBonus += item.def.heroAspdBonus;
-      if (item.def.heroDmgReduction) heroDmgReduction += item.def.heroDmgReduction;
-      if (item.def.heroThorns) heroThorns += item.def.heroThorns;
+      if (item.def.teamCritBonus) cloverCrit += item.def.teamCritBonus;
+      if (item.def.heroAtkBonus) heroAtkBonus += Math.round(item.def.heroAtkBonus * gScale * (item.def.gearSlot === "weapon" ? greenWeaponMult : 1));
+      if (item.def.emptySpaceDmgBonus) heroAtkBonus += Math.round(Math.min(12, emptyUnlockedCount) * item.def.emptySpaceDmgBonus * 22 * gScale);
+      if (item.def.heroShieldStart) heroShieldStart += Math.round(item.def.heroShieldStart * gScale);
+      if (item.def.heroHpBonus) heroHpBonus += Math.round(item.def.heroHpBonus * gScale);
+      if (item.def.heroAspdBonus) heroAspdBonus += item.def.heroAspdBonus * (item.tier >= 3 ? 1.35 : item.tier === 2 ? 1.18 : 1);
+      if (item.def.heroDmgReduction) heroDmgReduction += item.def.heroDmgReduction * (item.tier >= 3 ? 1.25 : item.tier === 2 ? 1.12 : 1);
+      if (item.def.heroThorns) heroThorns += item.def.heroThorns * (item.tier >= 3 ? 1.3 : item.tier === 2 ? 1.15 : 1);
       if (item.def.heroTauntBonus) heroTauntBonus += item.def.heroTauntBonus;
-      if (item.def.heroRegenShield) heroRegenShield += item.def.heroRegenShield;
+      if (item.def.heroRegenShield) heroRegenShield += Math.round(item.def.heroRegenShield * gScale);
       if (item.def.heroDodge) heroDodge += item.def.heroDodge;
       if (item.def.teamHasteBonus) teamGearHaste += item.def.teamHasteBonus;
       if (item.def.heroMagnet) heroMagnet = true;
       if (item.def.heroWakeDeflate) heroWakeDeflate += item.def.heroWakeDeflate;
       if (item.def.heroStun) heroStun = Math.max(heroStun, item.def.heroStun);
-      if (item.def.reflectProjectiles) reflectProjectiles = true;
+      if (item.def.reflectProjectiles || item.def.heroReflectProj) reflectProjectiles = true;
       if (item.def.heroGear && item.def.gearSlot === "weapon") {
-        heroWeapons.push(item.def);
+        heroWeapons.push({ ...item.def, _tier: item.tier || 1, _tierScale: gScale });
       }
       for (const swId of item.swallowed) {
         const swDef = GAME_DATA.ITEMS[swId];
@@ -1111,6 +1264,8 @@ class BoardEngine {
       wakeDeflate: heroWakeDeflate,
       stun: heroStun,
       reflectProjectiles,
+      ignite: this.items.some(i => i.def?.heroIgnite),
+      bleed: this.items.some(i => i.def?.heroBleed),
       teamHasteBonus: teamGearHaste
     };
 
@@ -1136,11 +1291,96 @@ class BoardEngine {
           const y1 = this.originY + (oy === 1 ? (cy + 1) : cy) * this.cellSize;
           const x2 = x1 + (ox === 1 ? 0 : this.cellSize);
           const y2 = y1 + (oy === 1 ? 0 : this.cellSize);
-          this.colorBleedSeams.push({ x1, y1, x2, y2, mixColor: react.mixColor, kind: react.kind, icon: react.icon });
+          const metaB = this.getColorBleedMeta(react.kind);
+          const gx1 = ox === 1 ? (cx + 1) : cx;
+          const gy1 = oy === 1 ? (cy + 1) : cy;
+          const gx2 = gx1 + (ox === 1 ? 0 : 1);
+          const gy2 = gy1 + (oy === 1 ? 0 : 1);
+          this.colorBleedSeams.push({
+            linkType: "bleed",
+            gx1, gy1, gx2, gy2,
+            x1, y1, x2, y2,
+            mx: (x1 + x2) * 0.5, my: (y1 + y2) * 0.5,
+            mixColor: react.mixColor, kind: react.kind, icon: react.icon,
+            itemA: item, itemB: nb,
+            title: metaB.title, desc: metaB.desc
+          });
           if (!bleedMap.has(item.uid)) bleedMap.set(item.uid, new Set());
           if (!bleedMap.has(nb.uid)) bleedMap.set(nb.uid, new Set());
           bleedMap.get(item.uid).add(react.kind);
           bleedMap.get(nb.uid).add(react.kind);
+        }
+      }
+    }
+
+    // v12.5 Compute Support Gem & Support Aura Rune-Links between adjacent items!
+    const seenSynergyPair = new Set();
+    const auraMultPreview = 1 + (hero?.id === "hero_bobo" ? 0.30 : 0) + (core?.auraBoost || 0) + (equip.auraBoost || 0) + (meta.synergyPower || 0) * 0.45;
+    for (const item of this.items) {
+      const isGem = Boolean(item.def.isMorphGem && item.def.morphType);
+      const isSupAura = Boolean(item.def.adjHasteBonus || item.def.adjShieldOnCast || item.def.isBubble);
+      if (!isGem && !isSupAura) continue;
+      for (const [dx, dy] of item.relCells) {
+        const cx = item.gx + dx, cy = item.gy + dy;
+        for (const [ox, oy] of this.ORTHO_DIRS) {
+          const nx = cx + ox, ny = cy + oy;
+          const nb = this.getItemAtCell(nx, ny, item.uid);
+          if (!nb || !nb.def.isSlime || nb.def.category !== "active") continue;
+          const pairKey = `${item.uid}->${nb.uid}`;
+          if (seenSynergyPair.has(pairKey)) continue;
+          seenSynergyPair.add(pairKey);
+          const gx1 = ox === 1 ? (cx + 1) : cx;
+          const gy1 = oy === 1 ? (cy + 1) : cy;
+          const gx2 = gx1 + (ox !== 0 ? 0 : 1);
+          const gy2 = gy1 + (oy !== 0 ? 0 : 1);
+          const x1 = this.originX + gx1 * this.cellSize;
+          const y1 = this.originY + gy1 * this.cellSize;
+          const x2 = this.originX + gx2 * this.cellSize;
+          const y2 = this.originY + gy2 * this.cellSize;
+          const mx = (x1 + x2) * 0.5;
+          const my = (y1 + y2) * 0.5;
+          if (isGem) {
+            const gTier = item.tier || 1;
+            const gBadge = gTier >= 3 ? "👑" : gTier === 2 ? "★" : "";
+            this.synergyLinks.push({
+              linkType: "gem",
+              gx1, gy1, gx2, gy2,
+              x1, y1, x2, y2, mx, my,
+              color: item.def.color || "#9b7cff",
+              accent: item.def.accent || "#ffffff",
+              icon: this.getItemIconGlyph(item.defId),
+              fromItem: item, toItem: nb,
+              title: `${this.getItemIconGlyph(item.defId)} ${gBadge}${item.def.name} 連線`,
+              desc: this.getMorphGemShortDesc(item.def.morphType, gTier)
+            });
+          } else {
+            const nbLv = getCardLv(item.defId);
+            const parts = [];
+            if (item.def.adjHasteBonus) {
+              const baseH = (item.defId === "slime_pudding" && nbLv >= 5) ? 0.30 : (item.defId === "slime_rainbow_1" && nbLv >= 3) ? 0.20 : item.def.adjHasteBonus;
+              parts.push(`充能加速 +${Math.round(baseH * auraMultPreview * 100)}%`);
+              if (item.defId === "slime_pudding" && nbLv >= 3) parts.push("漏氣恢復縮短 35%");
+            }
+            if (item.def.adjShieldOnCast) {
+              const sh = nbLv >= 3 ? 6 : 4;
+              parts.push(`施法賦予主角 +${sh} 護盾${nbLv >= 5 ? "、壓力增傷 +15%" : ""}`);
+            }
+            if (item.def.isBubble) {
+              const th = nbLv >= 3 ? Math.max(2, (item.def.adjBubbleThreshold || 3) - 1) : (item.def.adjBubbleThreshold || 3);
+              parts.push(`每施法 ${th} 次觸發全場紫波治療與傷害`);
+            }
+            this.synergyLinks.push({
+              linkType: "aura",
+              gx1, gy1, gx2, gy2,
+              x1, y1, x2, y2, mx, my,
+              color: item.def.color || "#ffd166",
+              accent: item.def.accent || "#fff7d6",
+              icon: this.getItemIconGlyph(item.defId),
+              fromItem: item, toItem: nb,
+              title: `${this.getItemIconGlyph(item.defId)} ${item.def.name} 光環`,
+              desc: parts.join("；") || "相鄰光環增益"
+            });
+          }
         }
       }
     }
@@ -1378,6 +1618,55 @@ class BoardEngine {
         const effectiveAttackStyle = (baseStyle === "ranged" || item.shapeInfo.type === "beam" || hasRangedMorph) ? "ranged" : "melee";
         const canHitAir = Boolean(item.def.canHitAir || effectiveAttackStyle === "ranged" || hasAntiAirMorph || item.def.isRainbow);
 
+        // v12.5 Concise Structured Modifier Breakdown for ultra-readable Tooltips!
+        const modifierNotes = [];
+        if (evoStage) {
+          modifierNotes.push({ icon: evoStage.icon || "👑", text: `進化技能：${evoStage.skillTag || evoStage.name}` });
+        } else if (item.evolvedRecipeId) {
+          const rec = (GAME_DATA.RECIPES || []).find(r => r.id === item.evolvedRecipeId);
+          if (rec) modifierNotes.push({ icon: rec.icon || "✨", text: `專屬進化：${rec.name}` });
+        }
+        if (cardLv >= 3) {
+          const m3 = GAME_DATA.CARD_MILESTONES?.[item.defId]?.[3];
+          if (m3) modifierNotes.push({ icon: m3.icon || "✨", text: `Lv.3【${m3.title}】` });
+        }
+        if (cardLv >= 5) {
+          const m5 = GAME_DATA.CARD_MILESTONES?.[item.defId]?.[5];
+          if (m5) modifierNotes.push({ icon: m5.icon || "✦", text: `Lv.5【${m5.title}】` });
+        }
+        for (const swId of item.swallowed) {
+          const swDef = GAME_DATA.ITEMS[swId];
+          if (!swDef) continue;
+          let swEff = "";
+          if (swDef.isMorphGem && swDef.morphType) swEff = this.getMorphGemShortDesc(swDef.morphType, 1);
+          else if (swId === "item_chili") swEff = "壓力 +32、傷害 +26%";
+          else if (swId === "item_gear") swEff = "充能加速 +18%";
+          else if (swId === "item_onigiri") swEff = "施法額外回血 +4";
+          else if (swId === "item_clover") swEff = "暴擊 +20%、全隊幸運";
+          else if (swId === "item_sword") swEff = "傷害 +22%＋劍氣";
+          else swEff = "肚內強化生效";
+          modifierNotes.push({ icon: "🫧", text: `肚內【${swDef.name}】：${swEff}` });
+        }
+        const seenAdjGemIds = new Set();
+        for (const nb of adj) {
+          if (nb.def?.isMorphGem && nb.def.morphType && !seenAdjGemIds.has(nb.uid)) {
+            seenAdjGemIds.add(nb.uid);
+            const gBadge = (nb.tier || 1) >= 3 ? "👑" : (nb.tier || 1) === 2 ? "★" : "";
+            modifierNotes.push({ icon: "💎", text: `鄰接【${gBadge}${nb.def.name}】：${this.getMorphGemShortDesc(nb.def.morphType, nb.tier || 1)}` });
+          }
+        }
+        for (const bk of item.bleedKinds) {
+          const bm = this.getColorBleedMeta(bk);
+          modifierNotes.push({ icon: "🎨", text: `混色【${bm.icon} ${bm.title.split("（")[0]}】：${bm.desc.replace(/。$/, "")}` });
+        }
+        if (adjAuraHaste > 0) modifierNotes.push({ icon: "🍮", text: `光環充能加速 +${Math.round(adjAuraHaste * 100)}%` });
+        if (adjMetalCount > 0) modifierNotes.push({ icon: "⚪", text: `水銀庇護 ×${adjMetalCount}：施法賦予主角護盾` });
+        if (adjBubbleCount > 0) modifierNotes.push({ icon: "🫧", text: `泡泡共振 ×${adjBubbleCount}：累計施法爆紫波` });
+        if (chimeEmpty > 0) modifierNotes.push({ icon: "🎐", text: `風鈴留白 ×${chimeEmpty}：傷害 +${Math.round(chimeDmgBonus * 100)}%` });
+        if ((item.pumpLevel || 0) > 0) modifierNotes.push({ icon: "🎈", text: `打氣 +${item.pumpLevel}：傷害 +${Math.round(item.pumpLevel * (GAME_DATA.PUMP_CONFIG?.dmgPerLevel || 0.18) * 100)}%` });
+        if (item.isFullBelly) modifierNotes.push({ icon: "😋", text: "飽足爆發：傷害 +20% · 擊退 +45%" });
+        if (item.isShiny) modifierNotes.push({ icon: "✨", text: "閃光變異：傷害 +25% · 生命 +20%" });
+
         item.computed = {
           finalDamage: Math.max(4, Math.round((item.def.damage || 12) * volScale * totalMult)),
           maxHp,
@@ -1423,6 +1712,7 @@ class BoardEngine {
           hasSword,
           bleedKinds: item.bleedKinds,
           morphs: [...morphs],
+          modifierNotes,
           evolvedRecipeId: item.evolvedRecipeId || null
         };
       } else {
@@ -1610,21 +1900,87 @@ class BoardEngine {
       }
 
       if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
+        // v12.5 3-Tier Hover Priority: 1. Seam/Link -> 2. Belly Mini-Bubble -> 3. Item Body
+        let hitSeam = null;
+        let bestSeamDist = 13;
+        const allLinks = [...this.synergyLinks, ...this.colorBleedSeams];
+        for (const lk of allLinks) {
+          const x1 = this.originX + (lk.gx1 ?? 0) * this.cellSize;
+          const y1 = this.originY + (lk.gy1 ?? 0) * this.cellSize;
+          const x2 = this.originX + (lk.gx2 ?? 0) * this.cellSize;
+          const y2 = this.originY + (lk.gy2 ?? 0) * this.cellSize;
+          lk.x1 = x1; lk.y1 = y1; lk.x2 = x2; lk.y2 = y2;
+          lk.mx = (x1 + x2) * 0.5; lk.my = (y1 + y2) * 0.5;
+          const dMid = Math.hypot(mx - lk.mx, my - lk.my);
+          const dSeg = this.pointToSegmentDist(mx, my, x1, y1, x2, y2);
+          const score = dMid <= 12.5 ? dMid * 0.7 : (dSeg <= 9.5 ? dSeg + 2 : 999);
+          if (score < bestSeamDist) {
+            bestSeamDist = score;
+            hitSeam = lk;
+          }
+        }
+        if (hitSeam) {
+          this.hoveredSeam = hitSeam;
+          this.hoveredBelly = null;
+          this.hoveredUid = null;
+          this.hoveredTargetKey = `seam:${hitSeam.linkType}:${hitSeam.gx1},${hitSeam.gy1}`;
+          if (this.callbacks.onHover) this.callbacks.onHover({ hoverType: "seam", seam: hitSeam }, e.clientX, e.clientY);
+          return;
+        }
+
+        // Priority 2: Swallowed Mini-Bubble inside a Slime's belly!
+        let hitBelly = null;
+        for (let i = this.items.length - 1; i >= 0; i--) {
+          const it = this.items[i];
+          if (!it.swallowHitboxes || it.swallowHitboxes.length === 0) continue;
+          for (const hb of it.swallowHitboxes) {
+            if (Math.hypot(mx - hb.x, my - hb.y) <= hb.r) {
+              hitBelly = { host: it, swallowIdx: hb.idx, defId: hb.defId };
+              break;
+            }
+          }
+          if (hitBelly) break;
+        }
+        if (hitBelly) {
+          this.hoveredSeam = null;
+          this.hoveredBelly = { hostUid: hitBelly.host.uid, idx: hitBelly.swallowIdx, defId: hitBelly.defId };
+          this.hoveredUid = hitBelly.host.uid;
+          this.hoveredTargetKey = `belly:${hitBelly.host.uid}:${hitBelly.swallowIdx}`;
+          if (this.callbacks.onHover) {
+            this.callbacks.onHover({
+              hoverType: "belly",
+              host: hitBelly.host,
+              swallowIdx: hitBelly.swallowIdx,
+              swDef: GAME_DATA.ITEMS[hitBelly.defId] || null
+            }, e.clientX, e.clientY);
+          }
+          return;
+        }
+
+        // Priority 3: Standard Board Item
+        this.hoveredSeam = null;
+        this.hoveredBelly = null;
         const cx = Math.floor((mx - this.originX) / this.cellSize);
         const cy = Math.floor((my - this.originY) / this.cellSize);
         const hit = this.getItemAtCell(cx, cy);
-        if (hit && hit.uid !== this.hoveredUid) {
+        const nextKey = hit ? `item:${hit.uid}` : null;
+        if (hit && nextKey !== this.hoveredTargetKey) {
           this.hoveredUid = hit.uid;
+          this.hoveredTargetKey = nextKey;
           hit.vsx += 1.8; hit.vsy -= 1.8;
           if (this.callbacks.onHover) this.callbacks.onHover(hit, e.clientX, e.clientY);
-        } else if (!hit && this.hoveredUid !== null) {
+        } else if (!hit && this.hoveredTargetKey !== null) {
           this.hoveredUid = null;
+          this.hoveredTargetKey = null;
           if (this.callbacks.onHover) this.callbacks.onHover(null);
         } else if (hit && this.callbacks.onHover) {
           this.callbacks.onHover(hit, e.clientX, e.clientY);
         }
-      } else if (this.hoveredUid !== null) {
+      } else if (this.hoveredTargetKey !== null || this.hoveredUid !== null || this.hoveredSeam || this.hoveredBelly) {
         this.hoveredUid = null;
+        this.hoveredSeam = null;
+        this.hoveredBelly = null;
+        this.hoveredTargetKey = null;
         if (this.callbacks.onHover) this.callbacks.onHover(null);
       }
     });
@@ -1669,9 +2025,19 @@ class BoardEngine {
       if (mergeInfo) return { mode: "merge", target: hoverTarget, mergeInfo };
     }
 
-    if (!d.isBag && d.item.def.swallowable) {
+    if (!d.isBag && d.item.def.swallowable && !d.item.def.heroGear) {
       const targetSlime = this.getItemAtCell(cx, cy);
       if (targetSlime && this.canSwallow(targetSlime, d.item.def)) return { mode: "swallow", target: targetSlime };
+      // v12.5 Swallow-Replace-to-Hand: dragging a swallowable item onto a full-stomach slime swaps out the oldest belly item!
+      if (
+        targetSlime &&
+        targetSlime.def.isSlime &&
+        targetSlime.swallowed &&
+        targetSlime.swallowed.length > 0 &&
+        (d.item.def.volume || 1) <= this.getMaxStomach(targetSlime)
+      ) {
+        return { mode: "swallow_replace", target: targetSlime, replacedId: targetSlime.swallowed[0] };
+      }
     }
 
     if (d.isBag) {
@@ -1786,7 +2152,11 @@ class BoardEngine {
         this.tryMoldSlime(plan.target);
       } else if (plan.mode === "fuse") {
         this.tryFuseSlime(plan.target);
-      } else if (plan.mode === "swallow") {
+      } else if (plan.mode === "swallow" || plan.mode === "swallow_replace") {
+        let poppedId = null;
+        if (plan.mode === "swallow_replace" && plan.target.swallowed.length > 0) {
+          poppedId = plan.target.swallowed.shift();
+        }
         plan.target.swallowed.push(d.item.defId);
         this.squishItem(plan.target, 1.38, 0.68);
         const pos = this.getItemCenterPx(plan.target);
@@ -1801,7 +2171,7 @@ class BoardEngine {
           SFX.playSynthesize(plan.target.tier);
           if (this.callbacks.onRecipeDiscovered) this.callbacks.onRecipeDiscovered(recipe);
         } else {
-          this.spawnSparkles(pos.x, pos.y, "#9ee8ff", 12);
+          this.spawnSparkles(pos.x, pos.y, "#9ee8ff", 14);
           SFX.playSwallow();
         }
         this.selectedUid = plan.target.uid;
@@ -1809,6 +2179,26 @@ class BoardEngine {
         if (this.callbacks.onTutorialAction) this.callbacks.onTutorialAction("swallow");
         if (this.callbacks.onSelect) this.callbacks.onSelect(plan.target);
         if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+
+        if (poppedId) {
+          const poppedInst = this.createItemInstance(poppedId, -1, -1);
+          if (poppedInst) {
+            if (!d.isTouch) {
+              poppedInst.sx = 0.85; poppedInst.sy = 1.22;
+              this.dragging = {
+                item: poppedInst, isFromShop: false, isBag: false, isTool: false, isTouch: false,
+                stickToCursor: true, startedAt: performance.now(), squishVariant: 0,
+                origGx: -1, origGy: -1, origRelCells: poppedInst.relCells.map(p => [...p]),
+                mouseX: mx, mouseY: my, rawMouseY: my, lastMouseX: mx, lastMouseY: my, vx: 0, vy: 0
+              };
+              if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(this.dragging);
+              SFX.playPickup();
+              return;
+            } else if (this.callbacks.onDropToGravityBag) {
+              this.callbacks.onDropToGravityBag(poppedInst);
+            }
+          }
+        }
       } else if (plan.mode === "bag") {
         this.placeBag(d.item.def, plan.gx, plan.gy, plan.relCells);
       } else if (plan.mode === "swap" && plan.victim) {
@@ -2151,7 +2541,9 @@ class BoardEngine {
           ctx.arc(pos.x, pos.y, this.cellSize * (0.58 + pulse * 0.08), 0, Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
-          const tagText = mInfo.recipe ? mInfo.recipe.icon : (mInfo.nextTier >= 3 ? "👑3" : "★2");
+          const tagText = mInfo.kind === "gear_craft"
+            ? `⚒️`
+            : (mInfo.recipe ? mInfo.recipe.icon : (mInfo.nextTier >= 3 ? "👑3" : "★2"));
           ctx.fillStyle = "rgba(68, 42, 14, 0.88)";
           this.roundRect(ctx, pos.x - 16, pos.y - this.cellSize * 0.64 - 10, 32, 18, 8);
           ctx.fill();
@@ -2189,9 +2581,12 @@ class BoardEngine {
           ctx.strokeStyle = "#ffd95a";
           ctx.lineWidth = 4.5;
           ctx.beginPath(); ctx.arc(pos.x, pos.y, this.cellSize * 0.66, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-          const pillLabel = m.recipe ? `${m.recipe.icon} 放手進化` : `✨ 放手合成 ${m.nextTier >= 3 ? "👑3" : "★2"}`;
+          const pillLabel = m.kind === "gear_craft" && m.resultDef
+            ? `⚒️ 鍛造【${m.resultDef.name}】`
+            : (m.recipe ? `${m.recipe.icon} 放手進化` : `✨ 放手合成 ${m.nextTier >= 3 ? "👑3" : "★2"}`);
           ctx.fillStyle = "rgba(74, 46, 18, 0.94)";
-          this.roundRect(ctx, pos.x - 48, pos.y - this.cellSize * 0.64 - 12, 96, 22, 11);
+          const pw = Math.max(96, pillLabel.length * 10 + 18);
+          this.roundRect(ctx, pos.x - pw / 2, pos.y - this.cellSize * 0.64 - 12, pw, 22, 11);
           ctx.fill();
           ctx.strokeStyle = "#ffe066"; ctx.lineWidth = 2; ctx.stroke();
           ctx.font = "900 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -2218,19 +2613,23 @@ class BoardEngine {
           ctx.fillStyle = "#ffe680";
           ctx.fillText("🔄 放手換位", pos.x, pos.y - this.cellSize * 0.58);
           ctx.restore();
-        } else if (plan.mode === "swallow" || plan.mode === "cut" || plan.mode === "fuse" || plan.mode === "mold") {
+        } else if (plan.mode === "swallow" || plan.mode === "swallow_replace" || plan.mode === "cut" || plan.mode === "fuse" || plan.mode === "mold") {
           const pos = this.getItemCenterPx(plan.target);
           ctx.save();
-          ctx.strokeStyle = plan.mode === "swallow" ? "#4cc9f0" : "#ffd95a";
+          ctx.strokeStyle = plan.mode === "swallow_replace" ? "#ffe066" : (plan.mode === "swallow" ? "#4cc9f0" : "#ffd95a");
           ctx.lineWidth = 4;
           ctx.beginPath(); ctx.arc(pos.x, pos.y, this.cellSize * 0.62, 0, Math.PI * 2); ctx.stroke();
-          const actLabel = plan.mode === "swallow" ? "🫧 放手吞噬" : plan.mode === "cut" ? "🔪 切開" : plan.mode === "mold" ? "🍪 重壓形狀" : "✨ 融合";
-          ctx.fillStyle = "rgba(56, 38, 24, 0.92)";
-          this.roundRect(ctx, pos.x - 42, pos.y - this.cellSize * 0.62 - 11, 84, 20, 10);
+          const oldRepName = plan.replacedId ? (GAME_DATA.ITEMS[plan.replacedId]?.name || "肚內物") : "";
+          const actLabel = plan.mode === "swallow_replace"
+            ? `🔄 替換【${oldRepName.slice(0, 5)}】`
+            : plan.mode === "swallow" ? "🫧 放手吞噬" : plan.mode === "cut" ? "🔪 切開" : plan.mode === "mold" ? "🍪 重壓形狀" : "✨ 融合";
+          const rw = Math.max(84, actLabel.length * 10 + 18);
+          ctx.fillStyle = "rgba(56, 38, 24, 0.94)";
+          this.roundRect(ctx, pos.x - rw / 2, pos.y - this.cellSize * 0.62 - 11, rw, 21, 10);
           ctx.fill();
           ctx.font = "900 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillStyle = "#fff8e2";
-          ctx.fillText(actLabel, pos.x, pos.y - this.cellSize * 0.62 - 1);
+          ctx.fillStyle = plan.mode === "swallow_replace" ? "#ffe680" : "#fff8e2";
+          ctx.fillText(actLabel, pos.x, pos.y - this.cellSize * 0.62 - 0.5);
           ctx.restore();
         }
       }
@@ -2241,45 +2640,157 @@ class BoardEngine {
 
     // 4. Idea B: High-Contrast Watercolor Color-Bleed Seams between touching different-color Slimes!
     for (const seam of this.colorBleedSeams) {
+      const x1 = this.originX + (seam.gx1 ?? 0) * this.cellSize;
+      const y1 = this.originY + (seam.gy1 ?? 0) * this.cellSize;
+      const x2 = this.originX + (seam.gx2 ?? 0) * this.cellSize;
+      const y2 = this.originY + (seam.gy2 ?? 0) * this.cellSize;
+      seam.x1 = x1; seam.y1 = y1; seam.x2 = x2; seam.y2 = y2;
+      const mx = (x1 + x2) * 0.5;
+      const my = (y1 + y2) * 0.5;
+      seam.mx = mx; seam.my = my;
+      const isHov = this.hoveredSeam === seam;
+
       ctx.save();
-      const pulse = 0.72 + 0.26 * Math.sin(this.time * 5.2 + seam.x1 * 0.1);
-      const mx = (seam.x1 + seam.x2) * 0.5;
-      const my = (seam.y1 + seam.y2) * 0.5;
+      const pulse = 0.72 + 0.26 * Math.sin(this.time * 5.2 + x1 * 0.1);
 
       // Soft dark storybook ink under-glow for crisp contrast on pastel slimes
-      ctx.globalAlpha = 0.34 * pulse;
-      ctx.strokeStyle = "#443123";
-      ctx.lineWidth = 10.5;
+      ctx.globalAlpha = isHov ? 0.68 : 0.34 * pulse;
+      ctx.strokeStyle = isHov ? "#ffd95a" : "#443123";
+      ctx.lineWidth = isHov ? 14 : 10.5;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(seam.x1, seam.y1);
-      ctx.lineTo(seam.x2, seam.y2);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
       ctx.stroke();
 
       // Vibrant watercolor bleed core
-      ctx.globalAlpha = Math.min(1, pulse + 0.1);
+      ctx.globalAlpha = Math.min(1, pulse + (isHov ? 0.28 : 0.1));
       ctx.strokeStyle = seam.mixColor;
-      ctx.lineWidth = 6;
-      ctx.shadowColor = seam.mixColor;
-      ctx.shadowBlur = 11;
+      ctx.lineWidth = isHov ? 8 : 6;
+      ctx.shadowColor = isHov ? "#ffe066" : seam.mixColor;
+      ctx.shadowBlur = isHov ? 16 : 11;
       ctx.beginPath();
-      ctx.moveTo(seam.x1, seam.y1);
-      ctx.lineTo(seam.x2, seam.y2);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
       ctx.stroke();
 
       // Storybook circular stamp badge behind reaction icon
       ctx.shadowBlur = 0;
-      ctx.globalAlpha = 0.94;
-      ctx.fillStyle = "#fff9ed";
-      ctx.strokeStyle = "rgba(68, 49, 35, 0.55)";
-      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = 0.96;
+      ctx.fillStyle = isHov ? "#fff5cc" : "#fff9ed";
+      ctx.strokeStyle = isHov ? "#e8981a" : "rgba(68, 49, 35, 0.55)";
+      ctx.lineWidth = isHov ? 2.4 : 1.6;
       ctx.beginPath();
-      ctx.arc(mx, my, 9.5, 0, Math.PI * 2);
+      ctx.arc(mx, my, isHov ? 11.2 : 9.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = "12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = `${isHov ? 13 : 12}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(seam.icon, mx, my + 0.5);
+      ctx.restore();
+    }
+
+    // 4b. v12.5 Support Gem Crystalline Rune-Links & Support Aura Energy Ribbons!
+    for (const lk of this.synergyLinks) {
+      const x1 = this.originX + (lk.gx1 ?? 0) * this.cellSize;
+      const y1 = this.originY + (lk.gy1 ?? 0) * this.cellSize;
+      const x2 = this.originX + (lk.gx2 ?? 0) * this.cellSize;
+      const y2 = this.originY + (lk.gy2 ?? 0) * this.cellSize;
+      lk.x1 = x1; lk.y1 = y1; lk.x2 = x2; lk.y2 = y2;
+      const mx = (x1 + x2) * 0.5;
+      const my = (y1 + y2) * 0.5;
+      lk.mx = mx; lk.my = my;
+      const isHov = this.hoveredSeam === lk;
+      const isGem = lk.linkType === "gem";
+      const pulse = 0.72 + 0.28 * Math.sin(this.time * 6.0 + mx * 0.08);
+
+      ctx.save();
+      // Subtle flowing energy thread between item centers through the shared seam
+      if (lk.fromItem && lk.toItem) {
+        const pFrom = this.getItemCenterPx(lk.fromItem);
+        const pTo = this.getItemCenterPx(lk.toItem);
+        ctx.globalAlpha = isHov ? 0.85 : (isGem ? 0.52 : 0.42);
+        ctx.strokeStyle = isHov ? "#ffe066" : lk.color;
+        ctx.lineWidth = isHov ? 3.5 : (isGem ? 2.4 : 2.0);
+        ctx.setLineDash(isGem ? [4, 4] : [6, 4]);
+        ctx.lineDashOffset = -this.time * 22;
+        ctx.beginPath();
+        ctx.moveTo(pFrom.x, pFrom.y);
+        ctx.quadraticCurveTo(mx, my, pTo.x, pTo.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Animated flowing starlight bead traveling from Gem/Support -> Active Slime!
+        const tFlow = (this.time * 0.95 + (lk.fromItem.uid * 0.37)) % 1;
+        const bx = (1 - tFlow) * (1 - tFlow) * pFrom.x + 2 * (1 - tFlow) * tFlow * mx + tFlow * tFlow * pTo.x;
+        const by = (1 - tFlow) * (1 - tFlow) * pFrom.y + 2 * (1 - tFlow) * tFlow * my + tFlow * tFlow * pTo.y;
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = "#fff9d6";
+        ctx.shadowColor = lk.color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(bx, by, isHov ? 3.8 : 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+
+      // Glowing shared-edge seam highlight
+      ctx.globalAlpha = isHov ? 0.96 : 0.72 * pulse;
+      ctx.strokeStyle = isHov ? "#ffe066" : lk.color;
+      ctx.lineWidth = isHov ? 6.5 : 4.2;
+      ctx.lineCap = "round";
+      ctx.shadowColor = isHov ? "#ffe066" : lk.color;
+      ctx.shadowBlur = isHov ? 14 : 8;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Miniature crystalline rune-badge on the shared seam (hover target!)
+      ctx.globalAlpha = 0.96;
+      ctx.fillStyle = isHov ? "#fff5cc" : (isGem ? "#f7f2ff" : "#fff9eb");
+      ctx.strokeStyle = isHov ? "#e8981a" : lk.color;
+      ctx.lineWidth = isHov ? 2.4 : 1.8;
+      ctx.beginPath();
+      if (isGem) {
+        const r = isHov ? 10.5 : 8.8;
+        ctx.moveTo(mx, my - r);
+        ctx.lineTo(mx + r, my);
+        ctx.lineTo(mx, my + r);
+        ctx.lineTo(mx - r, my);
+        ctx.closePath();
+      } else {
+        ctx.arc(mx, my, isHov ? 10.5 : 8.8, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = `${isHov ? 11.5 : 10}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(lk.icon, mx, my + 0.5);
+      ctx.restore();
+    }
+
+    // 4c. v12.5 Golden Pair Outline when hovering any Seam or Synergy Link!
+    if (this.hoveredSeam) {
+      const pair = this.hoveredSeam.linkType === "bleed"
+        ? [this.hoveredSeam.itemA, this.hoveredSeam.itemB]
+        : [this.hoveredSeam.fromItem, this.hoveredSeam.toItem];
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 224, 102, 0.92)";
+      ctx.lineWidth = 3;
+      ctx.shadowColor = "#ffe066";
+      ctx.shadowBlur = 10;
+      for (const pit of pair) {
+        if (!pit || !pit.relCells) continue;
+        for (const [dx, dy] of pit.relCells) {
+          const rx = this.originX + (pit.gx + dx) * this.cellSize + 3;
+          const ry = this.originY + (pit.gy + dy) * this.cellSize + 3;
+          this.roundRect(ctx, rx, ry, this.cellSize - 6, this.cellSize - 6, 12);
+          ctx.stroke();
+        }
+      }
       ctx.restore();
     }
 
@@ -2369,7 +2880,7 @@ class BoardEngine {
         ctx.strokeStyle = "#ffe066"; ctx.lineWidth = 1.6; ctx.stroke();
         ctx.fillStyle = "#ffe680";
         ctx.font = "900 10.5px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText("✨拖曳疊合", mx, my);
+        ctx.fillText(mergePair.mInfo.kind === "gear_craft" ? "⚒️拖曳鍛造" : "✨拖曳疊合", mx, my);
         ctx.restore();
       }
     }
@@ -2623,24 +3134,43 @@ class BoardEngine {
     ctx.restore();
     ctx.shadowColor = "transparent";
 
-    // Swallowed items bobbing visibly inside the translucent jelly belly!
+    // Swallowed items bobbing visibly inside the translucent jelly belly (+ v12.5 direct hover hitboxes!)
+    if (!isFloating) item.swallowHitboxes = [];
     if (isSlime && item.swallowed && item.swallowed.length > 0) {
+      const scaleX = item.sx * breathX * pumpSwell;
+      const scaleY = item.sy * breathY * pumpSwell;
       item.swallowed.forEach((swId, idx) => {
         const cellPt = cells[Math.min(cells.length - 1, idx + (cells.length > 1 ? 1 : 0))];
-        const srx = cellPt[0] * cs - ((maxX + 1) * cs) / 2 + cs * 0.5;
-        const sry = cellPt[1] * cs - ((maxY + 1) * cs) / 2 + cs * 0.5 + Math.sin(this.time * 4 + idx) * 2.5;
+        // Spread slightly if multiple items share the same single cell
+        const multiOffX = (cells.length === 1 && item.swallowed.length > 1) ? (idx === 0 ? -cs * 0.19 : cs * 0.19) : 0;
+        const multiOffY = (cells.length === 1) ? cs * 0.17 : 0;
+        const srx = cellPt[0] * cs - ((maxX + 1) * cs) / 2 + cs * 0.5 + multiOffX;
+        const sry = cellPt[1] * cs - ((maxY + 1) * cs) / 2 + cs * 0.5 + multiOffY + Math.sin(this.time * 4 + idx) * 2.2;
+        const bubbleR = Math.max(10.5, cs * 0.26);
+        const isBellyHov = !isFloating && this.hoveredBelly && this.hoveredBelly.hostUid === item.uid && this.hoveredBelly.idx === idx;
+        if (!isFloating) {
+          item.swallowHitboxes.push({
+            x: centerX + shiverX + srx * scaleX,
+            y: centerY + bobY + (isDeflated ? 6 : 0) + sry * scaleY,
+            r: Math.max(13, bubbleR * 1.15),
+            idx,
+            defId: swId
+          });
+        }
         ctx.save();
-        ctx.globalAlpha = 0.9;
-        ctx.font = `${Math.round(cs * 0.42)}px sans-serif`;
+        ctx.fillStyle = isBellyHov ? "rgba(224, 252, 255, 0.72)" : "rgba(255, 255, 255, 0.34)";
+        ctx.strokeStyle = isBellyHov ? "#4cc9f0" : "rgba(255, 255, 255, 0.72)";
+        ctx.lineWidth = isBellyHov ? 2.6 : 1.4;
+        if (isBellyHov) { ctx.shadowColor = "#4cc9f0"; ctx.shadowBlur = 10; }
+        ctx.beginPath();
+        ctx.arc(srx, sry, isBellyHov ? bubbleR + 2 : bubbleR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 0.96;
+        ctx.font = `${Math.round(cs * (isBellyHov ? 0.42 : 0.37))}px sans-serif`;
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        const iconMap = {
-          item_sword: "🗡️", item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀",
-          gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡",
-          gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
-          gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡",
-          gem_boomerang: "🪃", gem_meteor: "☄️", gem_turret: "🗼", gem_trap_mine: "💣", gem_spiral: "🌪️", gem_beam_prism: "🔦"
-        };
-        ctx.fillText(iconMap[swId] || "✨", srx, sry);
+        ctx.fillText(this.getItemIconGlyph(swId), srx, sry + 0.5);
         ctx.restore();
       });
     }
@@ -2796,20 +3326,13 @@ class BoardEngine {
         ctx.fillText("👑", faceX, hry + 4 + crownBob);
       }
     } else {
-      const iconMap = {
-        item_sword: "🗡️", item_bow: "🏹", item_crossbow: "🎯", item_staff: "🪄", item_chakram: "🪃",
-        item_greataxe: "🪓", item_halberd: "🔱", item_tuning_hammer: "🔔", item_magnet_glove: "🧲",
-        item_shield: "🛡️", item_tower_shield: "🏰", item_gummy_mail: "🧥", item_wind_boots: "🥾",
-        item_gear: "⚙️", item_onigiri: "🍙", item_chili: "🌶️", item_clover: "🍀", item_wind_chime: "🎐",
-        gem_split: "💎", gem_orbit_morph: "🌀", gem_nova_morph: "✴️", gem_bounce_morph: "🟡",
-        gem_chain: "⛓️", gem_fork: "🔱", gem_echo: "🔁", gem_conc_aoe: "🎯", gem_inc_aoe: "🌐",
-        gem_heavy_kb: "🥊", gem_execute: "💀", gem_leech: "🩸", gem_homing: "🧭", gem_multistrike: "⚡",
-        gem_boomerang: "🪃", gem_meteor: "☄️", gem_turret: "🗼", gem_trap_mine: "💣", gem_spiral: "🌪️", gem_beam_prism: "🔦",
-        tool_knife: "🔪", tool_fuse: "💊", tool_mold: "🍪"
-      };
       ctx.font = `${Math.round(cs * 0.46)}px sans-serif`;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(item.def.category === "bag" ? "🎒" : (iconMap[item.def.id] || "✨"), 0, 1);
+      ctx.fillText(item.def.category === "bag" ? "🎒" : this.getItemIconGlyph(item.def.id), 0, 1);
+      if (item.def.craftOnly) {
+        ctx.font = "11px sans-serif";
+        ctx.fillText("✦", hrx + cs - 9, hry + 9);
+      }
     }
 
     // v5.4 Tier Badge (★2 / 👑3) on both Slimes AND Support Gems!
