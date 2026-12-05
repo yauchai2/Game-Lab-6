@@ -444,6 +444,7 @@ class BoardEngine {
       evolvedName: options.evolvedName || null,
       evolvedIcon: options.evolvedIcon || null,
       swallowed: options.swallowed ? [...options.swallowed] : [],
+      swallowedTiers: options.swallowedTiers ? [...options.swallowedTiers] : (options.swallowed ? options.swallowed.map(() => 1) : []),
       sx: 1.26,
       sy: 0.76,
       vsx: 0,
@@ -696,8 +697,8 @@ class BoardEngine {
     }
     const srcTier = src.tier || 1;
     const tgtTier = target.tier || 1;
-    // 0b. Same-Kind Same-Tier Hero Gear Tier-Up (T1+T1 -> ★2, T2+T2 -> 👑3, always unlocked!)
-    if (target.def.heroGear && src.defId === target.defId && srcTier === tgtTier && tgtTier < 3) {
+    // 0b. v12.6 ALL Equipment & Items Same-Kind Tier-Up (T1+T1 -> ★2, T2+T2 -> 👑3, always unlocked!)
+    if ((target.def.category === "item" || target.def.heroGear) && src.defId === target.defId && srcTier === tgtTier && tgtTier < 3) {
       return { kind: "tier_up", nextTier: tgtTier + 1 };
     }
     if (this.getUnlockedStage() < 1) return null;
@@ -731,7 +732,7 @@ class BoardEngine {
       this.items = this.items.filter(i => i.uid !== src.uid);
       target.defId = resDef.id;
       target.def = resDef;
-      target.tier = 1;
+      target.tier = Math.max(1, Math.min(3, Math.max(src.tier || 1, target.tier || 1)));
       target.volume = resDef.volume || resDef.cells.length;
       target.isShiny = Boolean(target.isShiny || src.isShiny);
       target.relCells = resDef.cells.map(p => [...p]);
@@ -802,15 +803,22 @@ class BoardEngine {
 
     if (target.def.isSlime) {
       const maxS = this.getMaxStomach(target);
-      const combined = [...(target.swallowed || []), ...(src.swallowed || [])];
+      const tSw = target.swallowed || [];
+      const sSw = src.swallowed || [];
+      const tTiers = target.swallowedTiers || tSw.map(() => 1);
+      const sTiers = src.swallowedTiers || sSw.map(() => 1);
+      const combined = [...tSw, ...sSw];
+      const combinedTiers = [...tTiers, ...sTiers];
       target.swallowed = combined.slice(0, maxS);
+      target.swallowedTiers = combinedTiers.slice(0, maxS);
       const overflow = combined.slice(maxS);
-      for (const swId of overflow) {
+      const overflowTiers = combinedTiers.slice(maxS);
+      overflow.forEach((swId, oi) => {
         const swDef = GAME_DATA.ITEMS[swId];
         if (swDef && this.callbacks.onDropToGravityBag) {
-          this.callbacks.onDropToGravityBag({ def: swDef, relCells: swDef.cells, isShiny: false, tier: 1 });
+          this.callbacks.onDropToGravityBag({ def: swDef, relCells: swDef.cells, isShiny: false, tier: overflowTiers[oi] || 1 });
         }
-      }
+      });
     }
 
     this.items = this.items.filter(i => i.uid !== src.uid);
@@ -955,6 +963,37 @@ class BoardEngine {
     return this.tryFuseSlime(pair.itemA);
   }
 
+  // v12.6 Direct Equipment Forge Upgrade (T1 -> ★2 -> 👑3 for ALL equipment, weapons, armor, relics, foods & support gems!)
+  canForgeUpgradeItem(item) {
+    if (!item || !item.def) return false;
+    return Boolean((item.def.category === "item" || item.def.isMorphGem) && (item.tier || 1) < 3);
+  }
+
+  getEquipmentUpgradeCost(item) {
+    if (!item || !item.def) return 999;
+    const t = item.tier || 1;
+    const base = item.def.price || 5;
+    if (t === 1) return Math.min(9, Math.max(4, Math.round(base * 0.85)));
+    return Math.min(14, Math.max(7, Math.round(base * 1.35)));
+  }
+
+  upgradeSelectedEquipment(spendGoldFn) {
+    if (this.selectedUid == null || (this.callbacks.isLocked && this.callbacks.isLocked())) return { ok: false, reason: "locked" };
+    const item = this.items.find(i => i.uid === this.selectedUid);
+    if (!item || !this.canForgeUpgradeItem(item)) return { ok: false, reason: "invalid", item };
+    const cost = this.getEquipmentUpgradeCost(item);
+    if (typeof spendGoldFn === "function" && !spendGoldFn(cost)) return { ok: false, reason: "gold", cost, item };
+    item.tier = Math.min(3, (item.tier || 1) + 1);
+    this.squishItem(item, 1.42, 0.64);
+    const pos = this.getItemCenterPx(item);
+    this.spawnSparkles(pos.x, pos.y, item.tier >= 3 ? "#ffd95a" : "#fff0a8", item.tier >= 3 ? 34 : 22);
+    SFX.playSynthesize(item.tier);
+    this.evaluateBoard();
+    if (this.callbacks.onSelect) this.callbacks.onSelect(item);
+    if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
+    return { ok: true, tier: item.tier, cost, item };
+  }
+
   pumpSelected(spendGoldFn) {
     if (this.selectedUid == null || (this.callbacks.isLocked && this.callbacks.isLocked())) return { ok: false, reason: "locked" };
     const item = this.items.find(i => i.uid === this.selectedUid);
@@ -1016,6 +1055,7 @@ class BoardEngine {
     const slime = this.items.find(i => i.uid === slimeUid);
     if (!slime || !slime.swallowed || swallowIdx < 0 || swallowIdx >= slime.swallowed.length) return false;
     const poppedId = slime.swallowed.splice(swallowIdx, 1)[0];
+    const poppedTier = (slime.swallowedTiers && slime.swallowedTiers.length > swallowIdx) ? (slime.swallowedTiers.splice(swallowIdx, 1)[0] || 1) : 1;
     const poppedDef = GAME_DATA.ITEMS[poppedId];
     if (!poppedDef) return false;
     this.squishItem(slime, 1.32, 0.72);
@@ -1023,7 +1063,7 @@ class BoardEngine {
     this.spawnSparkles(pos.x, pos.y, poppedDef.color || "#9ee8ff", 10);
 
     // Try picking directly into user's hand (mouse) or gracefully returning to Gravity Bag (touch/fallback) — NEVER stuck!
-    const inst = this.createItemInstance(poppedId, slime.gx, slime.gy, poppedDef.cells);
+    const inst = this.createItemInstance(poppedId, slime.gx, slime.gy, poppedDef.cells, { tier: poppedTier });
     if (pickToHand && !this.dragging) {
       this.dragging = {
         item: inst, isFromShop: false, isBag: false, isTool: false, isTouch: false,
@@ -1209,17 +1249,18 @@ class BoardEngine {
         }
       }
       if (emptyAdj > 0) {
-        rowEmptyBoost.set(item.gy, (rowEmptyBoost.get(item.gy) || 0) + emptyAdj);
-        colEmptyBoost.set(item.gx, (colEmptyBoost.get(item.gx) || 0) + emptyAdj);
+        const chimeScale = this.getGearTierScale(item.tier || 1);
+        rowEmptyBoost.set(item.gy, (rowEmptyBoost.get(item.gy) || 0) + emptyAdj * chimeScale);
+        colEmptyBoost.set(item.gx, (colEmptyBoost.get(item.gx) || 0) + emptyAdj * chimeScale);
       }
     }
     this.emptyHighlightCells = [...highlightSet].map(k => k.split(",").map(Number));
 
     for (const item of this.items) {
-      const gScale = item.def.heroGear ? this.getGearTierScale(item.tier || 1) : 1;
-      if (item.def.luckBonus) cloverLuck += item.def.luckBonus;
-      if (item.def.critAll) cloverCrit += item.def.critAll;
-      if (item.def.teamCritBonus) cloverCrit += item.def.teamCritBonus;
+      const gScale = (item.def.heroGear || item.def.category === "item") ? this.getGearTierScale(item.tier || 1) : 1;
+      if (item.def.luckBonus) cloverLuck += item.def.luckBonus * gScale;
+      if (item.def.critAll) cloverCrit += item.def.critAll * gScale;
+      if (item.def.teamCritBonus) cloverCrit += item.def.teamCritBonus * (item.tier >= 3 ? 1.5 : item.tier === 2 ? 1.25 : 1);
       if (item.def.heroAtkBonus) heroAtkBonus += Math.round(item.def.heroAtkBonus * gScale * (item.def.gearSlot === "weapon" ? greenWeaponMult : 1));
       if (item.def.emptySpaceDmgBonus) heroAtkBonus += Math.round(Math.min(12, emptyUnlockedCount) * item.def.emptySpaceDmgBonus * 22 * gScale);
       if (item.def.heroShieldStart) heroShieldStart += Math.round(item.def.heroShieldStart * gScale);
@@ -1434,10 +1475,11 @@ class BoardEngine {
           morphTiers.set(mType, Math.max(morphTiers.get(mType) || 1, tierVal || 1));
         };
         for (const nb of adj) if (nb.def.isMorphGem && nb.def.morphType) recordMorph(nb.def.morphType, nb.tier || 1);
-        for (const swId of item.swallowed) {
+        item.swallowed.forEach((swId, swIdx) => {
           const swDef = GAME_DATA.ITEMS[swId];
-          if (swDef?.isMorphGem && swDef.morphType) recordMorph(swDef.morphType, 1);
-        }
+          const swTier = item.swallowedTiers?.[swIdx] || 1;
+          if (swDef?.isMorphGem && swDef.morphType) recordMorph(swDef.morphType, swTier);
+        });
 
         let chimeEmpty = 0;
         const checkedRows = new Set(), checkedCols = new Set();
@@ -1473,13 +1515,14 @@ class BoardEngine {
         let swDmg = 0, swHeal = 0, swCrit = 0, hasSword = false;
         const coreSwBonus = core?.swallowDmgBonus || 0;
         const greenSwBonus = hero?.id === "hero_green" ? 0.12 : 0;
-        for (const swId of item.swallowed) {
+        item.swallowed.forEach((swId, swIdx) => {
+          const swScale = this.getGearTierScale(item.swallowedTiers?.[swIdx] || 1);
           swDmg += coreSwBonus + greenSwBonus;
-          if (swId === "item_sword") { swDmg += 0.22 + (hero?.id === "hero_green" ? 0.16 : 0); hasSword = true; }
-          if (swId === "item_chili") swDmg += 0.26;
-          if (swId === "item_onigiri") swHeal += 4;
-          if (swId === "item_clover") swCrit += 0.20;
-        }
+          if (swId === "item_sword") { swDmg += (0.22 + (hero?.id === "hero_green" ? 0.16 : 0)) * swScale; hasSword = true; }
+          if (swId === "item_chili") swDmg += 0.26 * swScale;
+          if (swId === "item_onigiri") swHeal += Math.round(4 * swScale);
+          if (swId === "item_clover") swCrit += 0.20 * swScale;
+        });
 
         let evoDmg = 0, evoHeal = 0, evoSlow = 0, evoChains = 0, evoAoeMult = 1.0;
         if (item.evolvedRecipeId === "recipe_flame_blade") evoDmg = 0.18;
@@ -1548,7 +1591,10 @@ class BoardEngine {
           if (nb.def?.isBubble) adjBubbleCount++;
         }
         adjAuraHaste = Math.min(0.95, adjAuraHaste);
-        const gearHaste = (item.swallowed || []).filter(id => id === "item_gear").length * 0.18 + teamGearHaste;
+        let gearHaste = teamGearHaste;
+        (item.swallowed || []).forEach((id, idx) => {
+          if (id === "item_gear") gearHaste += 0.18 * this.getGearTierScale(item.swallowedTiers?.[idx] || 1);
+        });
 
         // v11.5 Card Lv.3 / Lv.5 Mechanical Milestones + Jelly Pump Multiplier!
         let msDmg = 0, msAoeMult = 1.0, msProj = 0, msChains = 0, msBounces = 0, msHeal = 0, msSlow = 0, msCdMult = 1.0, msKbMult = 1.0;
@@ -1634,19 +1680,22 @@ class BoardEngine {
           const m5 = GAME_DATA.CARD_MILESTONES?.[item.defId]?.[5];
           if (m5) modifierNotes.push({ icon: m5.icon || "✦", text: `Lv.5【${m5.title}】` });
         }
-        for (const swId of item.swallowed) {
+        item.swallowed.forEach((swId, swIdx) => {
           const swDef = GAME_DATA.ITEMS[swId];
-          if (!swDef) continue;
+          if (!swDef) return;
+          const swTier = item.swallowedTiers?.[swIdx] || 1;
+          const swScale = this.getGearTierScale(swTier);
+          const swPrefix = swTier >= 3 ? "👑" : swTier === 2 ? "★" : "";
           let swEff = "";
-          if (swDef.isMorphGem && swDef.morphType) swEff = this.getMorphGemShortDesc(swDef.morphType, 1);
-          else if (swId === "item_chili") swEff = "壓力 +32、傷害 +26%";
-          else if (swId === "item_gear") swEff = "充能加速 +18%";
-          else if (swId === "item_onigiri") swEff = "施法額外回血 +4";
-          else if (swId === "item_clover") swEff = "暴擊 +20%、全隊幸運";
-          else if (swId === "item_sword") swEff = "傷害 +22%＋劍氣";
+          if (swDef.isMorphGem && swDef.morphType) swEff = this.getMorphGemShortDesc(swDef.morphType, swTier);
+          else if (swId === "item_chili") swEff = `壓力 +32、傷害 +${Math.round(26 * swScale)}%`;
+          else if (swId === "item_gear") swEff = `充能加速 +${Math.round(18 * swScale)}%`;
+          else if (swId === "item_onigiri") swEff = `施法額外回血 +${Math.round(4 * swScale)}`;
+          else if (swId === "item_clover") swEff = `暴擊 +${Math.round(20 * swScale)}%、全隊幸運`;
+          else if (swId === "item_sword") swEff = `傷害 +${Math.round(22 * swScale)}%＋劍氣`;
           else swEff = "肚內強化生效";
-          modifierNotes.push({ icon: "🫧", text: `肚內【${swDef.name}】：${swEff}` });
-        }
+          modifierNotes.push({ icon: "🫧", text: `肚內【${swPrefix}${swDef.name}】：${swEff}` });
+        });
         const seenAdjGemIds = new Set();
         for (const nb of adj) {
           if (nb.def?.isMorphGem && nb.def.morphType && !seenAdjGemIds.has(nb.uid)) {
@@ -1833,7 +1882,26 @@ class BoardEngine {
   }
 
   bindEvents() {
-    this.canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); this.rotateActive(); });
+    this.canvas.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (this.dragging) { this.rotateActive(); return; }
+      const rect = this.canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      const cx = Math.floor((mx - this.originX) / this.cellSize);
+      const cy = Math.floor((my - this.originY) / this.cellSize);
+      const hit = this.getItemAtCell(cx, cy);
+      if (hit) {
+        this.selectedUid = hit.uid;
+        if (this.callbacks.onSelect) this.callbacks.onSelect(hit);
+        const cells = hit.relCells || hit.def.cells || [[0, 0]];
+        const canRotatePiece = cells.length >= 2 && !(cells.length === 4 && Math.max(...cells.map(p => p[0])) === 1 && Math.max(...cells.map(p => p[1])) === 1);
+        if (canRotatePiece && !(this.callbacks.isLocked && this.callbacks.isLocked())) {
+          this.rotateActive();
+        } else if (this.callbacks.onRightClickItem) {
+          this.callbacks.onRightClickItem(hit, e.clientX, e.clientY);
+        }
+      }
+    });
 
     this.canvas.addEventListener("pointerdown", (e) => {
       if (e.button === 2) return;
@@ -2153,11 +2221,15 @@ class BoardEngine {
       } else if (plan.mode === "fuse") {
         this.tryFuseSlime(plan.target);
       } else if (plan.mode === "swallow" || plan.mode === "swallow_replace") {
+        if (!plan.target.swallowedTiers) plan.target.swallowedTiers = plan.target.swallowed.map(() => 1);
         let poppedId = null;
+        let poppedTier = 1;
         if (plan.mode === "swallow_replace" && plan.target.swallowed.length > 0) {
           poppedId = plan.target.swallowed.shift();
+          poppedTier = plan.target.swallowedTiers.shift() || 1;
         }
         plan.target.swallowed.push(d.item.defId);
+        plan.target.swallowedTiers.push(d.item.tier || 1);
         this.squishItem(plan.target, 1.38, 0.68);
         const pos = this.getItemCenterPx(plan.target);
         const recipe = this.matchRecipe("swallow", plan.target.defId, d.item.defId);
@@ -2181,7 +2253,7 @@ class BoardEngine {
         if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
 
         if (poppedId) {
-          const poppedInst = this.createItemInstance(poppedId, -1, -1);
+          const poppedInst = this.createItemInstance(poppedId, -1, -1, null, { tier: poppedTier });
           if (poppedInst) {
             if (!d.isTouch) {
               poppedInst.sx = 0.85; poppedInst.sy = 1.22;

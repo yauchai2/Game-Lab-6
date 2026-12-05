@@ -45,9 +45,9 @@ class GravityBagEngine {
     this.hoveredUid = null;
   }
 
-  // v6.2 Scarcity: Clear unbought shop offers on new wave / reroll, keeping stashed & earned rewards!
+  // v6.2 + v12.6 Scarcity: Clear unbought unlocked shop offers on new wave / reroll, keeping stashed, earned & right-click locked items!
   clearUnboughtOffers() {
-    this.bodies = this.bodies.filter(b => b.stashed || b.earned);
+    this.bodies = this.bodies.filter(b => b.stashed || b.earned || b.locked);
     this.pendingDrops = this.pendingDrops.filter(d => d.earned);
   }
 
@@ -72,7 +72,7 @@ class GravityBagEngine {
   spawnBody(def, free = true, dropX = null, dropY = null, stashed = false, shapeCells = null, isShiny = null, tier = 1, earned = false, extra = null) {
     // Keep satchel tidy if over capacity by popping oldest unbought shop offer
     while (this.bodies.length >= this.maxCapacity) {
-      const dropIdx = this.bodies.findIndex(b => !b.stashed && !b.earned && b.def.category !== "bag" && !b.def.isRainbow && b.def.rarity !== "epic" && b.def.rarity !== "mythic" && (b.tier || 1) < 2);
+      const dropIdx = this.bodies.findIndex(b => !b.stashed && !b.earned && !b.locked && b.def.category !== "bag" && !b.def.isRainbow && b.def.rarity !== "epic" && b.def.rarity !== "mythic" && (b.tier || 1) < 2);
       this.bodies.splice(dropIdx >= 0 ? dropIdx : 0, 1);
     }
     const resolvedCells = shapeCells
@@ -111,6 +111,7 @@ class GravityBagEngine {
       free,
       stashed,
       earned: Boolean(earned),
+      locked: false,
       price: (free || stashed || earned || def.category === "bag") ? 0 : (def.price || 3),
       landedOnce: false
     };
@@ -236,9 +237,9 @@ class GravityBagEngine {
       const py = e.clientY - rect.top;
       const hit = this.getBodyAt(px, py);
 
-      // Right-click on any item inside the satchel to quick-sell into coins!
+      // v12.6 Right-click NO LONGER sells (only drag-to-chute sells!) — instead triggers Lock / Quick-Place!
       if (e.button === 2 && hit) {
-        if (this.callbacks.onSellBody) this.callbacks.onSellBody(hit);
+        if (this.callbacks.onRightClickBody) this.callbacks.onRightClickBody(hit);
         return;
       }
       if (e.button !== 0) return;
@@ -710,6 +711,28 @@ class GravityBagEngine {
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText("✨", b.x + b.r * 0.64, b.y + b.r * 0.56);
+        ctx.restore();
+      }
+
+      // v12.6 Golden Lock Badge when right-click locked inside Gravity Bag!
+      if (b.locked) {
+        ctx.save();
+        ctx.strokeStyle = "#f2b830";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r + 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(86, 52, 16, 0.94)";
+        ctx.beginPath();
+        ctx.roundRect(b.x + b.r * 0.35 - 9, b.y - b.r - 4, 18, 16, 6);
+        ctx.fill();
+        ctx.strokeStyle = "#ffe066";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.font = "10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("🔒", b.x + b.r * 0.35, b.y - b.r + 4.5);
         ctx.restore();
       }
 
