@@ -1,6 +1,6 @@
 # Game-Lab-6：《史萊姆拼圖防衛戰》（Slime Grid Auto-Battler）
 
-- **目前版本**：`v12.8 Universal 2D Solid-Body Physics & Collision Volumes (Hero, Slime Companions, Ground/Air Enemies, Base & Turrets with Mass-Weighted Body-Blocking, Jelly Squish & Wall-Slam)`
+- **目前版本**：`v12.9 Mobile Touch Drag Fix (Explicit Canvas touch-action: none, pointercancel Recovery, Responsive Alchemy/Sell Drop Zones & Full-Parity Mobile Mini-Sheet with Recipes/Lock/Quick-Place)`
 - **公開試玩連結**：`https://yauchai2.github.io/Game-Lab-6/`
 - **技術棧**：零建置原生 HTML5 Canvas 2D + **Phaser 3 (`3.87.0`) WebGL GPU 特效／相機／生態天氣層**（`js/phaser_fx.js`）+ 自研輕量 2D 物理模組（`js/physics.js`, `js/gravity_bag.js`）+ Web Audio API 程式合成音樂與音效
 - **視覺方向**：Amelicart 暖色水彩繪本風＋極簡去 UI 化（以動畫、果汁水位、水彩混色與表情傳達狀態）

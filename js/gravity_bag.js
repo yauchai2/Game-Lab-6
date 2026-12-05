@@ -86,7 +86,8 @@ class GravityBagEngine {
     const vol = def.volume || resolvedCells.length || 1;
     const r = def.isSlime ? (vol >= 4 ? 23 : vol === 3 ? 20 : vol === 2 ? 18 : 15) : (def.category === "bag" ? 18 : 16);
     const pad = r + 14;
-    const maxW = Math.max(pad + 20, this.width - 126); // keep clear of bottom-right alchemy pot & sell chute
+    const z = this.getZoneMetrics();
+    const maxW = Math.max(pad + 20, z.potX - 6); // keep clear of bottom-right alchemy pot & sell chute
     const x = dropX !== null ? Math.max(pad, Math.min(maxW, dropX)) : (pad + Math.random() * Math.max(20, maxW - pad));
     const y = dropY !== null ? dropY : (-r - Math.random() * 14);
     const body = {
@@ -185,12 +186,24 @@ class GravityBagEngine {
     if (this.bodies.length > 0 && typeof SFX !== "undefined" && SFX.playBoing) SFX.playBoing(1);
   }
 
+  getZoneMetrics() {
+    const narrow = this.width < 275;
+    const chuteW = narrow ? 46 : 52;
+    const potW = narrow ? 48 : 56;
+    const gap = narrow ? 4 : 6;
+    const chuteX = this.width - chuteW - 4;
+    const potX = chuteX - gap - potW;
+    return { narrow, chuteW, potW, chuteX, potX, zoneH: narrow ? 34 : 36 };
+  }
+
   isInSellChute(px, py) {
-    return px >= this.width - 58 && py >= this.height - 44;
+    const z = this.getZoneMetrics();
+    return px >= z.chuteX - 4 && py >= this.height - (z.zoneH + 10);
   }
 
   isInAlchemyPot(px, py) {
-    return px >= this.width - 124 && px < this.width - 58 && py >= this.height - 46;
+    const z = this.getZoneMetrics();
+    return px >= z.potX - 4 && px < z.chuteX - 2 && py >= this.height - (z.zoneH + 10);
   }
 
   removeBody(uid) {
@@ -211,21 +224,33 @@ class GravityBagEngine {
     return removed;
   }
 
-  getBodyAt(px, py) {
+  getBodyAt(px, py, isTouch = false) {
+    const extra = isTouch ? 15 : 5;
+    let best = null;
+    let bestDist = Infinity;
     for (let i = this.bodies.length - 1; i >= 0; i--) {
       const b = this.bodies[i];
-      if (Math.hypot(px - b.x, py - b.y) <= b.r + 5) return b;
+      const d = Math.hypot(px - b.x, py - b.y);
+      if (d <= b.r + extra && d < bestDist) {
+        bestDist = d;
+        best = b;
+      }
     }
-    return null;
+    return best;
   }
 
   bindEvents() {
     if (!this.canvas) return;
+    // v12.9 Mobile iOS Safari / Android Chrome non-passive touch guard for smooth cross-canvas dragging!
+    this.canvas.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    this.canvas.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+
     this.canvas.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
       const rect = this.canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
-      const hit = this.getBodyAt(px, py);
+      const hit = this.getBodyAt(px, py, false);
       const overPot = !hit && this.isInAlchemyPot(px, py);
       this.hoveredUid = hit ? hit.uid : null;
       this.alchemyHovered = overPot;
@@ -244,10 +269,12 @@ class GravityBagEngine {
     });
 
     this.canvas.addEventListener("pointerdown", (e) => {
+      const isTouch = e.pointerType === "touch";
+      if (isTouch && e.cancelable) e.preventDefault();
       const rect = this.canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
-      const hit = this.getBodyAt(px, py);
+      const hit = this.getBodyAt(px, py, isTouch);
 
       // v12.6 Right-click NO LONGER sells (only drag-to-chute sells!) — instead triggers Lock / Quick-Place!
       if (e.button === 2 && hit) {
@@ -264,9 +291,9 @@ class GravityBagEngine {
         this.shakeAll();
         return;
       }
+      this._tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), defId: hit.def.id, bodyUid: hit.uid, isTouch };
       if (this.callbacks.onGrab) {
-        this._tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), defId: hit.def.id, isTouch: e.pointerType === "touch" };
-        this.callbacks.onGrab(hit, e.clientX, e.clientY, e.pointerType === "touch");
+        this.callbacks.onGrab(hit, e.clientX, e.clientY, isTouch, e.pointerId);
       }
     });
 
@@ -276,12 +303,16 @@ class GravityBagEngine {
       this._tapStart = null;
       const dist = Math.hypot(e.clientX - s.x, e.clientY - s.y);
       const elapsed = performance.now() - s.t;
-      if (dist < 10 && elapsed < 260 && this.callbacks.onTapBody) {
+      if (dist < (s.isTouch ? 14 : 10) && elapsed < 320 && this.callbacks.onTapBody) {
         setTimeout(() => {
-          const match = [...this.bodies].reverse().find(b => b.def.id === s.defId);
+          const match = this.bodies.find(b => b.uid === s.bodyUid) || [...this.bodies].reverse().find(b => b.def.id === s.defId);
           if (match) this.callbacks.onTapBody(match);
         }, 0);
       }
+    });
+
+    window.addEventListener("pointercancel", () => {
+      this._tapStart = null;
     });
 
     this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -448,14 +479,15 @@ class GravityBagEngine {
       ctx.restore();
     }
 
-    // v12.7 Miracle Alchemy Pot (2-into-1 Targeted 3-Choose-1 Reforge, left of Sell Chute!)
+    // v12.7 + v12.9 Responsive Miracle Alchemy Pot & Sell Chute (adapts cleanly to mobile portrait widths!)
+    const z = this.getZoneMetrics();
     const potHot = Boolean(this.alchemyPotHighlight || this.alchemyHovered);
     const hasPotItem = Boolean(this.alchemyStored);
     ctx.save();
-    const potW = potHot ? 60 : 56;
-    const potH = potHot ? 36 : 30;
-    const potX = w - 60 - potW;
-    const potY = h - (potHot ? 41 : 36);
+    const potW = z.potW + (potHot ? 4 : 0);
+    const potH = (z.narrow ? 30 : 30) + (potHot ? 5 : 0);
+    const potX = z.potX - (potHot ? 2 : 0);
+    const potY = h - (potHot ? 40 : 36);
     ctx.fillStyle = potHot
       ? "rgba(84, 212, 184, 0.36)"
       : hasPotItem
@@ -470,11 +502,10 @@ class GravityBagEngine {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Rising simmering bubbles when pot has an item or is hot!
     if (hasPotItem || potHot) {
       for (let bi = 0; bi < 3; bi++) {
         const phase = (this.time * 1.4 + bi * 0.34) % 1;
-        const bx = potX + 14 + bi * 15 + Math.sin(this.time * 4 + bi) * 2;
+        const bx = potX + 10 + bi * (potW * 0.28) + Math.sin(this.time * 4 + bi) * 2;
         const by = potY + 4 - phase * 11;
         ctx.globalAlpha = (1 - phase) * 0.8;
         ctx.fillStyle = bi === 1 ? "#ffe066" : "#7cf2dc";
@@ -486,15 +517,14 @@ class GravityBagEngine {
     }
 
     ctx.fillStyle = potHot ? "#0e4d40" : "#1c6656";
-    ctx.font = potHot ? "900 10.5px sans-serif" : "800 10px sans-serif";
+    ctx.font = potHot ? `900 ${z.narrow ? 9.5 : 10.5}px sans-serif` : `800 ${z.narrow ? 9 : 10}px sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const potLabel = this.alchemyPotHighlight
-      ? (hasPotItem ? "✨煉金!" : "🍲1/2")
+      ? (hasPotItem ? "✨煉金" : "🍲1/2")
       : (hasPotItem ? "🍲1/2" : "🍲煉金");
     ctx.fillText(potLabel, potX + potW * 0.5, potY + potH * 0.52);
 
-    // Floating badge showing what's simmering (1/2)
     if (hasPotItem) {
       ctx.fillStyle = "rgba(24, 86, 72, 0.92)";
       ctx.beginPath();
@@ -509,20 +539,24 @@ class GravityBagEngine {
     // Bottom-right Coin Sell Chute (drag-and-drop only!)
     const chuteHot = Boolean(this.sellChuteHighlight);
     ctx.save();
+    const cW = z.chuteW + (chuteHot ? 4 : 0);
+    const cH = (z.narrow ? 30 : 30) + (chuteHot ? 4 : 0);
+    const cX = z.chuteX - (chuteHot ? 2 : 0);
+    const cY = h - (chuteHot ? 40 : 36);
     ctx.fillStyle = chuteHot ? "rgba(255, 217, 90, 0.5)" : "rgba(122, 75, 6, 0.1)";
     ctx.strokeStyle = chuteHot ? "#e68a00" : "rgba(173, 114, 24, 0.55)";
     ctx.lineWidth = chuteHot ? 2.6 : 1.6;
     ctx.setLineDash(chuteHot ? [] : [4, 3]);
     ctx.beginPath();
-    ctx.roundRect(w - (chuteHot ? 58 : 52), h - (chuteHot ? 40 : 36), chuteHot ? 52 : 46, chuteHot ? 34 : 30, 9);
+    ctx.roundRect(cX, cY, cW, cH, 9);
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = chuteHot ? "#5c2e00" : "#7a4b06";
-    ctx.font = chuteHot ? "900 11px sans-serif" : "800 10px sans-serif";
+    ctx.font = chuteHot ? `900 ${z.narrow ? 9.5 : 11}px sans-serif` : `800 ${z.narrow ? 9 : 10}px sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(chuteHot ? "💰放手" : "💰回收", w - (chuteHot ? 32 : 29), h - (chuteHot ? 23 : 21));
+    ctx.fillText(chuteHot ? "💰放手" : "💰回收", cX + cW * 0.5, cY + cH * 0.52);
     ctx.restore();
 
     // Empty pouch subtle visual hint (vertical-friendly!)

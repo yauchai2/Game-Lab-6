@@ -1780,9 +1780,9 @@ class BoardEngine {
     return this.boardStats;
   }
 
-  startShopDrag(shopItem, shopIndex, clientX, clientY, bagBody = null, isTouch = false) {
+  startShopDrag(shopItem, shopIndex, clientX, clientY, bagBody = null, isTouch = false, pointerId = null) {
     const rect = this.canvas.getBoundingClientRect();
-    const yOff = isTouch ? -52 : 0;
+    const yOff = isTouch ? -36 : 0;
     const mx = clientX - rect.left, my = clientY - rect.top + yOff;
     const isBag = shopItem.category === "bag";
     const isTool = shopItem.category === "tool";
@@ -1802,7 +1802,7 @@ class BoardEngine {
         });
 
     this.dragging = {
-      item: tempItem, isFromShop: true, shopIndex, bagBody, isBag, isTool, isTouch, squishVariant: 0,
+      item: tempItem, isFromShop: true, shopIndex, bagBody, isBag, isTool, isTouch, pointerId, squishVariant: 0,
       origGx: -1, origGy: -1, origRelCells: null, mouseX: mx, mouseY: my, rawMouseY: clientY - rect.top,
       lastMouseX: mx, lastMouseY: my, vx: 0, vy: 0
     };
@@ -1810,13 +1810,13 @@ class BoardEngine {
     SFX.playPickup();
   }
 
-  // Rotate a placed slime 90° clockwise in place (does NOT change its looted shape family!)
+  // Rotate any placed 2+ cell slime or equipment 90° clockwise in place!
   morphSelectedInPlace() {
     if (this.selectedUid == null || (this.callbacks.isLocked && this.callbacks.isLocked())) return false;
     const idx = this.items.findIndex(i => i.uid === this.selectedUid);
     if (idx === -1) return false;
     const item = this.items[idx];
-    if (!item.def.isSlime || (item.volume || item.relCells.length) < 2) return false;
+    if ((item.relCells?.length || item.volume || 1) < 2) return false;
     const nextCells = this.rotateCells90(item.relCells);
     this.items.splice(idx, 1);
     let applied = false;
@@ -1903,11 +1903,19 @@ class BoardEngine {
       }
     });
 
+    // v12.9 Mobile iOS Safari / Android Chrome non-passive touch guard: never hijack board drags for scroll!
+    this.canvas.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    this.canvas.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    window.addEventListener("touchmove", (e) => {
+      if (this.dragging && e.cancelable) e.preventDefault();
+    }, { passive: false });
+
     this.canvas.addEventListener("pointerdown", (e) => {
       if (e.button === 2) return;
-      const rect = this.canvas.getBoundingClientRect();
       const isTouch = e.pointerType === "touch";
-      const yOff = isTouch ? -52 : 0;
+      if (isTouch && e.cancelable) e.preventDefault();
+      const rect = this.canvas.getBoundingClientRect();
+      const yOff = isTouch ? -36 : 0;
       const mx = e.clientX - rect.left, my = e.clientY - rect.top;
       this.mouseX = mx; this.mouseY = my;
 
@@ -1918,7 +1926,17 @@ class BoardEngine {
 
       const cx = Math.floor((mx - this.originX) / this.cellSize);
       const cy = Math.floor((my - this.originY) / this.cellSize);
-      const hit = this.getItemAtCell(cx, cy);
+      let hit = this.getItemAtCell(cx, cy);
+      // Generous edge-forgiveness on touch so small 1x1 gems on compact phones grab effortlessly!
+      if (!hit && isTouch) {
+        const probes = [[8, 0], [-8, 0], [0, 8], [0, -8]];
+        for (const [px, py] of probes) {
+          const pcx = Math.floor((mx + px - this.originX) / this.cellSize);
+          const pcy = Math.floor((my + py - this.originY) / this.cellSize);
+          const cand = this.getItemAtCell(pcx, pcy);
+          if (cand) { hit = cand; break; }
+        }
+      }
       if (hit) {
         const now = performance.now();
         const isDoubleTap = this._lastTapUid === hit.uid && (now - (this._lastTapTime || 0)) < 320;
@@ -1926,20 +1944,22 @@ class BoardEngine {
         this._lastTapTime = now;
 
         this.selectedUid = hit.uid;
-        if (this.callbacks.onSelect) this.callbacks.onSelect(hit);
-        if (this.callbacks.isLocked && this.callbacks.isLocked()) {
+        const boardLocked = Boolean(this.callbacks.isLocked && this.callbacks.isLocked());
+        if ((!isTouch || boardLocked) && this.callbacks.onSelect) this.callbacks.onSelect(hit);
+        if (boardLocked) {
           this.squishItem(hit, 1.28, 0.74); SFX.playBoing(0); return;
         }
-        if (isDoubleTap && hit.def.isSlime && (hit.volume || hit.relCells.length) >= 2) {
+        if (isDoubleTap && (hit.relCells?.length || hit.volume || 1) >= 2) {
           this._lastTapUid = null;
           this.morphSelectedInPlace();
           return;
         }
         this.items = this.items.filter(i => i.uid !== hit.uid);
         this.dragging = {
-          item: hit, isFromShop: false, isBag: false, isTool: false, isTouch, squishVariant: 0,
+          item: hit, isFromShop: false, isBag: false, isTool: false, isTouch, pointerId: e.pointerId, squishVariant: 0,
           origGx: hit.gx, origGy: hit.gy, origRelCells: hit.relCells.map(p => [...p]),
-          mouseX: mx, mouseY: my + yOff, rawMouseY: my, lastMouseX: mx, lastMouseY: my + yOff, vx: 0, vy: 0
+          startRawX: mx, startRawY: my, hasMoved: !isTouch,
+          mouseX: mx, mouseY: isTouch ? my : my + yOff, rawMouseY: my, lastMouseX: mx, lastMouseY: isTouch ? my : my + yOff, vx: 0, vy: 0
         };
         hit.sx = 0.82; hit.sy = 1.25;
         if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(this.dragging);
@@ -1956,7 +1976,13 @@ class BoardEngine {
       this.mouseX = mx; this.mouseY = my;
 
       if (this.dragging) {
-        const yOff = this.dragging.isTouch ? -52 : 0;
+        if (this.dragging.pointerId != null && e.pointerId != null && e.pointerId !== this.dragging.pointerId) return;
+        if (!this.dragging.hasMoved && this.dragging.startRawX !== undefined) {
+          if (Math.hypot(mx - this.dragging.startRawX, my - this.dragging.startRawY) >= 10) {
+            this.dragging.hasMoved = true;
+          }
+        }
+        const yOff = (this.dragging.isTouch && this.dragging.hasMoved !== false) ? -36 : 0;
         const adjY = my + yOff;
         this.dragging.vx = mx - this.dragging.lastMouseX;
         this.dragging.vy = adjY - this.dragging.lastMouseY;
@@ -1966,6 +1992,8 @@ class BoardEngine {
         if (this.callbacks.onDragMove) this.callbacks.onDragMove(e.clientX, e.clientY, this.dragging);
         return;
       }
+
+      if (e.pointerType === "touch") return;
 
       if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
         // v12.5 3-Tier Hover Priority: 1. Seam/Link -> 2. Belly Mini-Bubble -> 3. Item Body
@@ -2055,13 +2083,48 @@ class BoardEngine {
 
     window.addEventListener("pointerup", (e) => {
       if (!this.dragging) return;
+      if (this.dragging.pointerId != null && e.pointerId != null && e.pointerId !== this.dragging.pointerId) return;
       // If item was just swapped/extracted into hand, keep it following cursor until next click!
       if (this.dragging.stickToCursor && (performance.now() - (this.dragging.startedAt || 0)) < 220) return;
+      // v12.9 Touch quick-tap on board item: snap straight back to original cell & open mobile mini-sheet (no accidental -36px teleport!)
+      if (this.dragging.isTouch && !this.dragging.isFromShop && this.dragging.origGx >= 0 && this.dragging.hasMoved === false) {
+        const d = this.dragging;
+        this.dragging = null;
+        d.item.gx = d.origGx; d.item.gy = d.origGy; d.item.relCells = d.origRelCells;
+        this.squishItem(d.item, 1.18, 0.84);
+        this.items.push(d.item);
+        this.selectedUid = d.item.uid;
+        this.evaluateBoard();
+        if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(null);
+        if (this.callbacks.onSelect) this.callbacks.onSelect(d.item);
+        SFX.playBoing(0);
+        return;
+      }
       const rect = this.canvas.getBoundingClientRect();
-      const yOff = this.dragging.isTouch ? -52 : 0;
+      const yOff = this.dragging.isTouch ? -36 : 0;
       const mx = e.clientX - rect.left, my = e.clientY - rect.top + yOff;
       if (this.dragging.isFromShop && !this.dragging.bagBody && (mx < 0 || my < 0 || mx > rect.width || my > rect.height)) return;
       this.finishDrop(mx, my, e.clientX, e.clientY);
+    });
+
+    // v12.9 Safe recovery on iOS/Android system pointercancel — never freeze or lose dragged items!
+    window.addEventListener("pointercancel", (e) => {
+      if (!this.dragging) return;
+      if (this.dragging.pointerId != null && e.pointerId != null && e.pointerId !== this.dragging.pointerId) return;
+      const d = this.dragging;
+      this.dragging = null;
+      if (!d.isFromShop) {
+        if (d.origGx >= 0 && this.canPlaceCells(d.origGx, d.origGy, d.origRelCells)) {
+          d.item.gx = d.origGx; d.item.gy = d.origGy; d.item.relCells = d.origRelCells;
+          this.items.push(d.item);
+          this.evaluateBoard();
+        } else if (this.callbacks.onDropToGravityBag) {
+          this.callbacks.onDropToGravityBag(d.item);
+        }
+      } else if (d.bagBody && this.callbacks.onCancelGravityDrag) {
+        this.callbacks.onCancelGravityDrag(d.bagBody);
+      }
+      if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(null);
     });
   }
 
@@ -2298,17 +2361,21 @@ class BoardEngine {
         if (this.callbacks.onSelect) this.callbacks.onSelect(d.item);
         if (this.callbacks.onBoardChanged) this.callbacks.onBoardChanged();
 
-        // Pick up victim into hand seamlessly!
-        victim.sx = 0.84; victim.sy = 1.22;
-        this.dragging = {
-          item: victim, isFromShop: false, isBag: false, isTool: false, isTouch: Boolean(d.isTouch),
-          stickToCursor: true, startedAt: performance.now(), squishVariant: 0,
-          origGx: -1, origGy: -1, origRelCells: victim.relCells.map(p => [...p]),
-          mouseX: mx, mouseY: my, rawMouseY: my, lastMouseX: mx, lastMouseY: my, vx: 0, vy: 0
-        };
-        if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(this.dragging);
-        SFX.playPickup();
-        return;
+        // Pick up victim into hand seamlessly on desktop; drop smoothly into Gravity Bag on touch (no awkward floating cursor!)
+        if (!d.isTouch) {
+          victim.sx = 0.84; victim.sy = 1.22;
+          this.dragging = {
+            item: victim, isFromShop: false, isBag: false, isTool: false, isTouch: false,
+            stickToCursor: true, startedAt: performance.now(), squishVariant: 0,
+            origGx: -1, origGy: -1, origRelCells: victim.relCells.map(p => [...p]),
+            mouseX: mx, mouseY: my, rawMouseY: my, lastMouseX: mx, lastMouseY: my, vx: 0, vy: 0
+          };
+          if (this.callbacks.onDragStateChange) this.callbacks.onDragStateChange(this.dragging);
+          SFX.playPickup();
+          return;
+        } else if (this.callbacks.onDropToGravityBag) {
+          this.callbacks.onDropToGravityBag(victim);
+        }
       } else if (plan.mode === "place") {
         d.item.gx = plan.gx; d.item.gy = plan.gy; d.item.relCells = plan.relCells;
         this.squishItem(d.item, 1.34, 0.68);
@@ -2334,7 +2401,9 @@ class BoardEngine {
           d.item.gx = d.origGx; d.item.gy = d.origGy; d.item.relCells = d.origRelCells;
           this.squishItem(d.item, 1.2, 0.82);
           this.items.push(d.item);
+          this.selectedUid = d.item.uid;
           this.evaluateBoard();
+          if (this.callbacks.onSelect) this.callbacks.onSelect(d.item);
           SFX.playDrop(false, false);
         }
       } else {

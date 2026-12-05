@@ -3133,3 +3133,173 @@ body.in-camp #btn-toggle-sandbox { grid-column: 1 / -1; }
   font-weight: 700;
   margin: 0;
 }
+
+/* ================================================================
+   v12.9 Mobile Touch Drag Fix (explicit non-inherited touch-action: none)
+   & Mobile Portrait UI/UX Overhaul (Rich Mini-Sheet, Thumb Targets, Compact Modals)
+   ================================================================ */
+#battle-canvas,
+#board-canvas,
+#gravity-bag-canvas,
+.sb-stage,
+.sb-board-box,
+.sb-gravity-wrap,
+.sb-prep-dock {
+  touch-action: none !important;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mobile-mini-sheet {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  z-index: 88;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  max-height: 54dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  background: var(--cream-bright);
+  border: 3px solid var(--wood-dark);
+  border-radius: 18px;
+  padding: 10px 12px;
+  box-shadow: 0 12px 30px rgba(34, 20, 10, 0.45);
+}
+.mini-close-x {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 4px 8px !important;
+  flex-shrink: 0;
+}
+.mini-sheet-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #5a3e25;
+  font-weight: 700;
+}
+.mini-sheet-mods {
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(242, 226, 194, 0.55);
+  border: 1.5px solid #dec79e;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4a3019;
+}
+.mini-belly-pills {
+  gap: 6px !important;
+}
+.mini-belly-pills .belly-extract-btn {
+  padding: 5px 10px !important;
+  font-size: 11.5px !important;
+}
+.mobile-mini-sheet .mini-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mobile-mini-sheet .mini-sheet-actions .btn-mini {
+  min-height: 36px;
+  padding: 6px 11px;
+  font-size: 12px;
+  border-radius: 11px;
+  flex: 1 1 auto;
+}
+.mini-sheet-recipes {
+  background: rgba(50, 33, 20, 0.94);
+  color: #fff6e2;
+  border: 2px solid #e8c36b;
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+.mini-sheet-recipes .tt-recipe-pane {
+  border-left: none;
+  padding-left: 0;
+  max-height: 220px;
+}
+.mini-sheet-demo {
+  max-width: 240px;
+  height: 78px !important;
+}
+
+.touch-morph-fab {
+  width: 48px !important;
+  height: 48px !important;
+  font-size: 22px !important;
+  touch-action: none !important;
+}
+
+@media (max-width: 640px) {
+  .sb-prep-dock {
+    flex: 0 0 132px;
+    grid-template-columns: 1fr 94px;
+    gap: 6px;
+  }
+  .sb-prep-controls {
+    gap: 5px;
+  }
+  .sb-reroll-wide {
+    min-height: 44px;
+    padding: 4px 6px;
+  }
+  .sb-place-cta {
+    min-height: 48px;
+    font-size: 14px;
+  }
+  .sb-board-footer {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .sb-board-caps {
+    flex-shrink: 0;
+  }
+  /* On portrait mobile, hide desktop inline board-context-actions so #mobile-mini-sheet handles all item actions without squeezing the board! */
+  #board-context-actions {
+    display: none !important;
+  }
+  .alchemy-choices-grid {
+    grid-template-columns: 1fr !important;
+    gap: 7px !important;
+  }
+  .alchemy-choice-card {
+    flex-direction: row !important;
+    text-align: left !important;
+    padding: 9px 10px !important;
+    gap: 10px !important;
+    align-items: center !important;
+  }
+  .alchemy-choice-svg {
+    width: 44px !important;
+    height: 44px !important;
+    flex-shrink: 0;
+  }
+  .alchemy-choice-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .alchemy-choice-tags {
+    justify-content: flex-start !important;
+  }
+  .alchemy-choice-desc {
+    font-size: 10.5px !important;
+    line-height: 1.3 !important;
+  }
+  .modal-card {
+    max-height: 88dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    padding: 14px 12px;
+  }
+}
