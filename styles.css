@@ -2624,6 +2624,17 @@ body.in-camp #btn-toggle-sandbox { grid-column: 1 / -1; }
   border-color: #d6f6ff !important;
   color: #ffffff !important;
 }
+#board-context-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#board-context-bar .sb-mini-chip {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 
 .codex-sec-heading {
   font-size: 12.5px;
@@ -2670,4 +2681,197 @@ body.in-camp #btn-toggle-sandbox { grid-column: 1 / -1; }
 .evo-arrow { font-size: 13px; font-weight: 900; color: #b57d2c; }
 @media (min-width: 1100px) {
   .codex-evo-tree-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* ================================================================
+   v12.5 Dual-Focus Tooltips, Concise Modifier Breakdown,
+   Equipment Crafting Table, Safe Sell Confirm & Cap-Safe UX
+   ================================================================ */
+.tt-host-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #fff2cc, #ffe7a8);
+  border: 1.5px solid #e0a742;
+  color: #543414;
+  font-size: 11px;
+  font-weight: 800;
+}
+.tt-host-bar small {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #8a4b14;
+  white-space: nowrap;
+}
+.tt-host-bar.tt-seam-bar {
+  background: linear-gradient(135deg, #efe7ff, #ffe9d6);
+  border-color: #b48be8;
+  color: #4a2a6b;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.tt-host-bar.tt-seam-bar strong {
+  font-size: 11.5px;
+  color: #3d2412;
+}
+.tt-mod-list {
+  margin-top: 7px;
+  padding: 7px 8px;
+  border-radius: 11px;
+  background: rgba(255, 248, 232, 0.85);
+  border: 1.5px solid #e2cfa8;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tt-mod-title {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #855220;
+  letter-spacing: 0.02em;
+  margin-bottom: 1px;
+}
+.tt-mod-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.32;
+  color: #462e1a;
+  font-weight: 700;
+}
+.tt-belly-tip {
+  margin-top: 6px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: rgba(224, 247, 255, 0.72);
+  border: 1px solid #96d8ee;
+  color: #215e78;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+/* 2-Tap Sell Arming State (glow only — no transform scale for UI stability) */
+.sb-mini-chip.confirm-arm,
+#mini-btn-sell.confirm-arm {
+  background: linear-gradient(180deg, #e85d4a, #c73c2a) !important;
+  color: #fff9f2 !important;
+  border-color: #ffe08a !important;
+  box-shadow: 0 0 0 3px rgba(232, 93, 74, 0.34), 0 3px 10px rgba(199, 60, 42, 0.35) !important;
+}
+
+/* Safe Recycle Confirm Modal */
+.modal-sell-card {
+  max-width: 360px !important;
+  text-align: center;
+}
+.sell-confirm-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin: 8px 0 10px;
+  border-radius: 14px;
+  background: var(--cream-bright);
+  border: 2px solid #e3cea6;
+}
+.sell-preview-svg {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.sell-preview-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.sell-preview-meta strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+.sell-refund-pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fff1bf;
+  border: 1.5px solid #e0a426;
+  color: #7d4908;
+  font-size: 12px;
+  font-weight: 900;
+}
+.sell-confirm-desc {
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  margin-bottom: 12px !important;
+}
+
+/* Codex 12-Recipe Equipment Crafting Table */
+.codex-gear-recipe-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.gear-recipe-card {
+  background: linear-gradient(180deg, #fffcf3, #f8eed9);
+  border: 2px solid #d9be8b;
+  border-radius: 15px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gear-recipe-formula {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1.2fr;
+  align-items: center;
+  gap: 5px;
+}
+.gear-r-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.gear-r-node small {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  line-height: 1.2;
+}
+.gear-r-node.gear-r-result strong {
+  font-size: 11.5px;
+  color: #783e0c;
+  line-height: 1.2;
+}
+.gear-recipe-desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.38;
+  color: #5a3e25;
+  font-weight: 700;
+  padding-top: 4px;
+  border-top: 1px dashed #dec89c;
+}
+@media (min-width: 960px) {
+  .codex-gear-recipe-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Slot Cap MAX Badge */
+#slots-counter.at-cap {
+  background: linear-gradient(180deg, #fff1c2, #f5d687) !important;
+  border-color: #d69824 !important;
+  color: #6b3d08 !important;
+  font-weight: 900;
 }
