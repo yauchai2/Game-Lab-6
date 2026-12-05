@@ -344,11 +344,16 @@
     },
     onCancelGravityDrag: (bagBody) => {
       if (typeof gravityBag !== "undefined" && bagBody && bagBody.def) {
-        gravityBag.spawnBody(bagBody.def, bagBody.free, null, null, Boolean(bagBody.stashed), bagBody.shapeCells || null, Boolean(bagBody.isShiny), bagBody.tier || 1, Boolean(bagBody.earned), {
+        const respawned = gravityBag.spawnBody(bagBody.def, bagBody.free, bagBody.x ?? null, bagBody.y ?? null, Boolean(bagBody.stashed), bagBody.shapeCells || null, Boolean(bagBody.isShiny), bagBody.tier || 1, Boolean(bagBody.earned), {
           swallowed: bagBody.swallowed, isHybrid: bagBody.isHybrid,
           evolvedRecipeId: bagBody.evolvedRecipeId, evolvedName: bagBody.evolvedName, evolvedIcon: bagBody.evolvedIcon,
           secondColor: bagBody.secondColor, secondElement: bagBody.secondElement
         });
+        if (respawned) {
+          respawned.locked = Boolean(bagBody.locked);
+          respawned.vx *= 0.25;
+          respawned.vy = Math.min(respawned.vy, 18);
+        }
       }
     },
     onDropToGravityBag: (boardItem) => {
@@ -366,9 +371,15 @@
       if (def) recordDiscoveredShape(def, null, shapeType);
     },
     onDragStateChange: (dragging) => {
+      if (dragging) {
+        if (elMiniSheet) elMiniSheet.classList.add("hidden");
+        hideTooltip();
+      }
       const fab = document.getElementById("btn-touch-morph");
       if (fab) {
-        const show = Boolean(dragging && dragging.item?.def?.isSlime && (dragging.isTouch || window.innerWidth <= 768));
+        const dragCells = dragging?.item?.relCells || dragging?.item?.def?.cells;
+        const canDragRotate = Boolean(dragCells && dragCells.length >= 2 && !(dragCells.length === 4 && Math.max(...dragCells.map(p => p[0])) === 1 && Math.max(...dragCells.map(p => p[1])) === 1));
+        const show = Boolean(dragging && (dragging.item?.def?.isSlime || canDragRotate) && (dragging.isTouch || window.innerWidth <= 768));
         fab.classList.toggle("hidden", !show);
       }
       const ghost = document.getElementById("mobile-drag-ghost");
@@ -390,11 +401,11 @@
       }
     },
     onDragMove: (clientX, clientY, dragging) => {
-      // Show floating cross-canvas ghost whenever finger is outside #board-canvas (e.g. crossing from Gravity Bag!)
+      // Show floating cross-canvas ghost whenever pointer is outside #board-canvas (e.g. crossing from Gravity Bag!)
       const ghost = document.getElementById("mobile-drag-ghost");
+      const yOff = dragging?.isTouch ? -36 : 0;
       if (ghost && dragging) {
         const bRect = board.canvas.getBoundingClientRect();
-        const yOff = dragging.isTouch ? -52 : 0;
         const gx = clientX;
         const gy = clientY + yOff;
         const insideBoard = gx >= bRect.left && gx <= bRect.right && gy >= bRect.top && gy <= bRect.bottom;
@@ -409,10 +420,13 @@
       if (typeof gravityBag === "undefined" || !gravityBag.canvas) return;
       const rect = gravityBag.canvas.getBoundingClientRect();
       const px = clientX - rect.left;
-      const py = clientY - rect.top;
-      const inBounds = px >= 0 && px <= rect.width && py >= 0 && py <= rect.height;
-      gravityBag.sellChuteHighlight = inBounds && gravityBag.isInSellChute(px, py);
-      gravityBag.alchemyPotHighlight = inBounds && gravityBag.isInAlchemyPot(px, py);
+      const pyRaw = clientY - rect.top;
+      const pyGhost = clientY + yOff - rect.top;
+      const hitZone = (fn) =>
+        (px >= 0 && px <= rect.width && pyRaw >= 0 && pyRaw <= rect.height && fn(px, pyRaw)) ||
+        (dragging?.isTouch && px >= 0 && px <= rect.width && pyGhost >= 0 && pyGhost <= rect.height && fn(px, pyGhost));
+      gravityBag.sellChuteHighlight = hitZone((x, y) => gravityBag.isInSellChute(x, y));
+      gravityBag.alchemyPotHighlight = hitZone((x, y) => gravityBag.isInAlchemyPot(x, y));
       if (gravityBag.updateDragHover) {
         gravityBag.updateDragHover(dragging?.item || null, clientX, clientY);
       }
@@ -498,8 +512,12 @@
       if (typeof gravityBag === "undefined" || !gravityBag.canvas) return false;
       const rect = gravityBag.canvas.getBoundingClientRect();
       const px = clientX - rect.left;
-      const py = clientY - rect.top;
-      if (!(px >= 0 && px <= rect.width && py >= 0 && py <= rect.height && gravityBag.isInAlchemyPot(px, py))) {
+      const pyRaw = clientY - rect.top;
+      const pyGhost = clientY + (dragObj.isTouch ? -36 : 0) - rect.top;
+      const inPot =
+        (px >= 0 && px <= rect.width && pyRaw >= 0 && pyRaw <= rect.height && gravityBag.isInAlchemyPot(px, pyRaw)) ||
+        (dragObj.isTouch && px >= 0 && px <= rect.width && pyGhost >= 0 && pyGhost <= rect.height && gravityBag.isInAlchemyPot(px, pyGhost));
+      if (!inPot) {
         return false;
       }
       gravityBag.alchemyPotHighlight = false;
@@ -550,8 +568,12 @@
       if (typeof gravityBag === "undefined" || !gravityBag.canvas) return false;
       const rect = gravityBag.canvas.getBoundingClientRect();
       const px = clientX - rect.left;
-      const py = clientY - rect.top;
-      if (px >= 0 && px <= rect.width && py >= 0 && py <= rect.height && gravityBag.isInSellChute(px, py)) {
+      const pyRaw = clientY - rect.top;
+      const pyGhost = clientY + (dragObj.isTouch ? -36 : 0) - rect.top;
+      const inChute =
+        (px >= 0 && px <= rect.width && pyRaw >= 0 && pyRaw <= rect.height && gravityBag.isInSellChute(px, pyRaw)) ||
+        (dragObj.isTouch && px >= 0 && px <= rect.width && pyGhost >= 0 && pyGhost <= rect.height && gravityBag.isInSellChute(px, pyGhost));
+      if (inChute) {
         gravityBag.sellChuteHighlight = false;
         const def = dragObj.item.def;
         const isAtSlotCap = board.getUnlockedCount() >= board.getMaxUnlockedSlots();
@@ -757,17 +779,26 @@
         showWaveBanner("棋盤暫無足夠空位，請調整擺位或拖曳重疊換位／合成！", "normal");
       }
     },
-    onGrab: (body, clientX, clientY, isTouch = false) => {
+    onGrab: (body, clientX, clientY, isTouch = false, pointerId = null) => {
       if (battle.inBattle) { showWaveBanner("戰鬥中無法更動行囊，請等待本波結束！", "normal"); return; }
       const effPrice = gravityBag.getEffectivePrice(body);
-      if (state.gold < effPrice) { SFX.playShiver(); showWaveBanner(`金幣不足（需要 ${effPrice}💰，可拖進右下 💰回收）！`, "normal"); return; }
+      if (state.gold < effPrice) {
+        SFX.playShiver();
+        if (isTouch || window.innerWidth <= 768) {
+          openBagMiniSheet(body);
+        } else {
+          showWaveBanner(`金幣不足（需要 ${effPrice}💰，可右鍵 🔒 鎖定留到下次重抽）！`, "normal");
+        }
+        return;
+      }
       hideTooltip();
+      if (elMiniSheet) elMiniSheet.classList.add("hidden");
       gravityBag.removeBody(body.uid);
-      board.startShopDrag(body.def, -1, clientX, clientY, body, isTouch);
+      board.startShopDrag(body.def, -1, clientX, clientY, body, isTouch, pointerId);
       const ghost = document.getElementById("mobile-drag-ghost");
       if (ghost) {
         ghost.style.left = `${clientX}px`;
-        ghost.style.top = `${clientY + (isTouch ? -52 : 0)}px`;
+        ghost.style.top = `${clientY + (isTouch ? -36 : 0)}px`;
         ghost.classList.remove("hidden");
       }
     },
@@ -1166,8 +1197,8 @@
         });
       }
 
-      card.addEventListener("pointerenter", (e) => showTooltip(def, null, e.clientX, e.clientY));
-      card.addEventListener("pointermove", (e) => showTooltip(def, null, e.clientX, e.clientY));
+      card.addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch") showTooltip(def, null, e.clientX, e.clientY); });
+      card.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") showTooltip(def, null, e.clientX, e.clientY); });
       card.addEventListener("pointerleave", () => hideTooltip());
 
       card.addEventListener("pointerdown", (e) => {
@@ -1422,14 +1453,14 @@
     if (!el) return;
     el.removeAttribute("title");
     el.addEventListener("pointerenter", (e) => {
-      if (e.pointerType === "touch") return;
+      if (e.pointerType === "touch" || (window.innerWidth <= 768 && window.matchMedia?.("(pointer: coarse)").matches)) return;
       const def = typeof getDef === "function" ? getDef() : getDef;
       if (!def) return;
       const inst = typeof getInst === "function" ? getInst() : getInst;
       showTooltip(def, inst, e.clientX, e.clientY);
     });
     el.addEventListener("pointermove", (e) => {
-      if (e.pointerType === "touch") return;
+      if (e.pointerType === "touch" || (window.innerWidth <= 768 && window.matchMedia?.("(pointer: coarse)").matches)) return;
       const def = typeof getDef === "function" ? getDef() : getDef;
       if (!def) return;
       const inst = typeof getInst === "function" ? getInst() : getInst;
@@ -1453,8 +1484,8 @@
   function disarmSellConfirm() {
     sellArmTarget = null;
     if (sellArmTimer) { clearTimeout(sellArmTimer); sellArmTimer = null; }
-    if (btnSell) { btnSell.classList.remove("confirm-arm"); btnSell.textContent = "💰 出售"; }
-    if (btnMiniSell) { btnMiniSell.classList.remove("confirm-arm"); btnMiniSell.textContent = "💰 賣出"; }
+    if (btnSell) { btnSell.classList.remove("confirm-arm"); btnSell.textContent = "💰 回收"; }
+    if (btnMiniSell) { btnMiniSell.classList.remove("confirm-arm"); btnMiniSell.textContent = "💰 回收"; }
   }
 
   function closeSellConfirmModal(cancelled = true) {
@@ -1723,9 +1754,11 @@
       const tierPrefix = ch.tier >= 3 ? "👑 " : ch.tier === 2 ? "★ " : "";
       card.innerHTML = `
         <div class="alchemy-choice-svg">${renderMiniPolyominoSVG(ch.def)}</div>
-        <div class="alchemy-choice-title">${tierPrefix}${ch.def.name}</div>
-        <div class="alchemy-choice-tags">${recBadge}${tierBadge}${shinyBadge}${volBadge}</div>
-        <p class="alchemy-choice-desc">${ch.def.desc || ""}</p>
+        <div class="alchemy-choice-body">
+          <div class="alchemy-choice-title">${tierPrefix}${ch.def.name}</div>
+          <div class="alchemy-choice-tags">${recBadge}${tierBadge}${shinyBadge}${volBadge}</div>
+          <p class="alchemy-choice-desc">${ch.def.desc || ""}</p>
+        </div>
       `;
       card.addEventListener("pointerenter", (e) => {
         if (e.pointerType !== "touch") showTooltip(ch.def, { def: ch.def, tier: ch.tier, isShiny: ch.isShiny }, e.clientX, e.clientY);
@@ -1812,6 +1845,7 @@
 
   function showTooltip(def, instance, cx, cy) {
     if (!def || !elTooltip) { hideTooltip(); return; }
+    if (window.innerWidth <= 768 && window.matchMedia?.("(pointer: coarse)").matches) { hideTooltip(); return; }
     lastHoverArgs = { def, instance, cx, cy };
     const chips = Array.isArray(def.customChips) ? [...def.customChips] : [];
     const tier = instance?.tier || 1;
@@ -1908,6 +1942,13 @@
   const elMiniSheet = document.getElementById("mobile-mini-sheet");
   const elMiniName = document.getElementById("mini-sheet-name");
   const elMiniChips = document.getElementById("mini-sheet-chips");
+  const elMiniDesc = document.getElementById("mini-sheet-desc");
+  const elMiniMods = document.getElementById("mini-sheet-mods");
+  const elMiniBellyPills = document.getElementById("mini-belly-pills");
+  const elMiniRecipes = document.getElementById("mini-sheet-recipes");
+  const btnMiniRecipes = document.getElementById("mini-btn-recipes");
+  const btnMiniLock = document.getElementById("mini-btn-lock");
+  const btnMiniQuickPlace = document.getElementById("mini-btn-quickplace");
   const btnMiniPump = document.getElementById("mini-btn-pump");
   const btnMiniMorph = document.getElementById("mini-btn-morph");
   const btnMiniSpit = document.getElementById("mini-btn-spit");
@@ -1915,6 +1956,94 @@
   const btnMiniClose = document.getElementById("mini-btn-close");
   const elMiniDemo = document.getElementById("mini-sheet-demo");
   let selectedBagBodyUid = null;
+  let activeMiniDef = null;
+
+  function syncMiniRecipesToggle(def) {
+    activeMiniDef = def || null;
+    if (elMiniRecipes) { elMiniRecipes.classList.add("hidden"); elMiniRecipes.innerHTML = ""; }
+    if (!btnMiniRecipes) return;
+    const recData = def ? getRecipesForItem(def) : { total: 0 };
+    btnMiniRecipes.classList.toggle("hidden", recData.total === 0);
+    btnMiniRecipes.textContent = `📖 合成表 (${recData.total})`;
+  }
+
+  if (btnMiniRecipes) {
+    btnMiniRecipes.addEventListener("click", () => {
+      if (!activeMiniDef || !elMiniRecipes) return;
+      const willOpen = elMiniRecipes.classList.contains("hidden");
+      if (willOpen) {
+        const recData = getRecipesForItem(activeMiniDef);
+        elMiniRecipes.innerHTML = renderRecipeSidePaneHtml(activeMiniDef, recData);
+        elMiniRecipes.classList.remove("hidden");
+        btnMiniRecipes.textContent = "📖 收合合成表";
+      } else {
+        elMiniRecipes.classList.add("hidden");
+        const recData = getRecipesForItem(activeMiniDef);
+        btnMiniRecipes.textContent = `📖 合成表 (${recData.total})`;
+      }
+      SFX.playRotate();
+    });
+  }
+
+  if (btnMiniLock) {
+    btnMiniLock.addEventListener("click", () => {
+      if (battle.inBattle || selectedBagBodyUid === null) return;
+      const body = gravityBag.bodies.find(b => b.uid === selectedBagBodyUid);
+      if (!body) return;
+      body.locked = !body.locked;
+      SFX.playRotate();
+      showWaveBanner(
+        body.locked ? `🔒 已鎖定「${body.def.name}」，重抽不會消失！` : `🔓 已解除鎖定「${body.def.name}」`,
+        "normal"
+      );
+      openBagMiniSheet(body);
+    });
+  }
+
+  if (btnMiniQuickPlace) {
+    btnMiniQuickPlace.addEventListener("click", () => {
+      if (battle.inBattle || selectedBagBodyUid === null) return;
+      const body = gravityBag.bodies.find(b => b.uid === selectedBagBodyUid);
+      if (!body) return;
+      const effPrice = gravityBag.getEffectivePrice(body);
+      if (state.gold < effPrice) {
+        SFX.playShiver();
+        showWaveBanner(`💰 金幣不足（需 ${effPrice}💰）！`, "normal");
+        return;
+      }
+      if (body.def.category === "active" && !board.canAddActiveSlime(body.def)) {
+        SFX.playShiver();
+        showWaveBanner("🫧 場上史萊姆已達上限！請直接拖曳到同種身上合成升階！", "trial");
+        return;
+      }
+      const placed = board.tryAutoPlace(body.def.id, {
+        relCells: body.shapeCells,
+        isShiny: Boolean(body.isShiny),
+        tier: body.tier || 1,
+        swallowed: body.swallowed || [],
+        evolvedRecipeId: body.evolvedRecipeId || null,
+        evolvedName: body.evolvedName || null,
+        evolvedIcon: body.evolvedIcon || null,
+        isHybrid: Boolean(body.isHybrid),
+        secondColor: body.secondColor || null,
+        secondElement: body.secondElement || null
+      });
+      if (placed) {
+        if (effPrice > 0) state.gold -= effPrice;
+        else if (!body.stashed && body.free && state.freeBagPicksLeft > 0) state.freeBagPicksLeft--;
+        gravityBag.removeBody(body.uid);
+        selectedBagBodyUid = null;
+        if (sheetDemo) sheetDemo.stop();
+        if (elMiniSheet) elMiniSheet.classList.add("hidden");
+        SFX.playDrop(false, false);
+        battle.syncCompanionsFromBoard();
+        refreshUI();
+      } else {
+        SFX.playShiver();
+        showWaveBanner("棋盤暫無足夠空位，請調整擺位或拖曳換位／合成！", "normal");
+      }
+    });
+  }
 
   function openBagMiniSheet(body) {
     if (!body || !elMiniSheet || battle.inBattle) return;
@@ -1922,9 +2051,12 @@
     board.selectedUid = null;
     const def = body.def;
     const effPrice = gravityBag.getEffectivePrice(body);
-    const refund = Math.max(1, Math.floor((def.price || 4) * 0.40));
-    const canRecycle = Boolean(body.stashed || body.earned);
-    elMiniName.textContent = `${body.isShiny ? "✨ " : ""}${def.name}`;
+    const isAtCapBag = def.category === "bag" && board.getUnlockedCount() >= board.getMaxUnlockedSlots();
+    const refund = isAtCapBag ? 3 : Math.max(1, Math.floor((def.price || 4) * 0.40) + (body.swallowed || []).length);
+    const canRecycle = Boolean(body.stashed || body.earned || isAtCapBag);
+    const isUnboughtOffer = Boolean(!body.stashed && !body.earned && effPrice > 0 && def.category !== "bag");
+    const canQuickPlace = def.category !== "bag" && def.category !== "tool";
+    elMiniName.textContent = `${body.locked ? "🔒 " : ""}${body.isShiny ? "✨ " : ""}${def.name}`;
     const chips = [];
     if (def.isSlime && body.shapeCells) {
       const sh = board.classifyShape(body.shapeCells);
@@ -1933,16 +2065,32 @@
       if (body.isShiny) chips.push("✨ 閃光");
     } else if (def.isMorphGem) {
       chips.push("💎 質變寶石");
+    } else if (def.heroGear) {
+      chips.push(def.gearSlot === "weapon" ? "⚔️ 主角武器" : "🛡️ 主角防具");
     } else if (def.swallowable) {
       chips.push("🫧 可吞噬");
     }
     chips.push(effPrice > 0 ? `購買 ${effPrice}💰` : "🎁 戰利品");
     if (canRecycle) chips.push(`回收 +${refund}💰`);
     elMiniChips.innerHTML = chips.map(t => `<span>${t}</span>`).join("");
+    if (elMiniDesc) elMiniDesc.textContent = def.desc || "";
+    if (elMiniMods) elMiniMods.classList.add("hidden");
+    if (elMiniBellyPills) elMiniBellyPills.classList.add("hidden");
+    if (btnMiniLock) {
+      btnMiniLock.classList.toggle("hidden", !isUnboughtOffer);
+      btnMiniLock.textContent = body.locked ? "🔓 解鎖" : "🔒 鎖定";
+    }
+    if (btnMiniQuickPlace) {
+      btnMiniQuickPlace.classList.toggle("hidden", !canQuickPlace);
+      btnMiniQuickPlace.disabled = state.gold < effPrice;
+      btnMiniQuickPlace.textContent = effPrice > 0 ? `📥 買並上場 (${effPrice}💰)` : "📥 一鍵上場";
+    }
+    if (btnMiniUpgradeGear) btnMiniUpgradeGear.classList.add("hidden");
     if (btnMiniPump) btnMiniPump.classList.add("hidden");
     if (btnMiniMorph) btnMiniMorph.classList.add("hidden");
     if (btnMiniSpit) btnMiniSpit.classList.add("hidden");
     if (btnMiniSell) btnMiniSell.classList.toggle("hidden", !canRecycle);
+    syncMiniRecipesToggle(def);
     if (elMiniDemo && sheetDemo) {
       elMiniDemo.classList.remove("hidden");
       sheetDemo.attach(elMiniDemo, def, body.shapeCells ? { def, shapeInfo: board.classifyShape(body.shapeCells) } : null);
@@ -2168,7 +2316,7 @@
     }
     if (btnSell) btnSell.disabled = false;
 
-    // Compact Tap Mini-Sheet for Mobile / Touch Viewports (replaces hover tooltip!)
+    // Compact Tap Mini-Sheet for Mobile / Touch Viewports (full feature parity without hover/right-click/Alt!)
     if (elMiniSheet && window.innerWidth <= 768) {
       const c = item.computed;
       const tierPrefix = (item.tier || 1) >= 3 ? "👑 " : (item.tier || 1) === 2 ? "★ " : "";
@@ -2176,21 +2324,56 @@
       const chips = [];
       if ((item.tier || 1) >= 2) chips.push(item.tier >= 3 ? "👑3階" : "★2階");
       if (c && item.def.isSlime) {
-        chips.push(`${c.shapeGlyph || "●"} ${c.shapeLabel || ""}`);
-        if (item.def.category === "active") chips.push(`⚔ ${c.finalDamage}`);
+        chips.push(`${item.shapeInfo?.glyph || "●"} ${item.shapeInfo?.label || ""}`);
+        if (item.def.category === "active") chips.push(`⚔ ${c.finalDamage} · ❤ ${c.maxHp}`);
         chips.push(`⚡${item.pressure}%`);
         if (item.lastWaveDmgShare > 0) chips.push(`${board.mvpUid === item.uid ? "👑" : "📊"}${item.lastWaveDmgShare}%`);
       } else {
-        chips.push(item.def.swallowable ? "🫧 可吞噬" : "道具");
+        chips.push(item.def.heroGear ? (item.def.gearSlot === "weapon" ? "⚔️ 主角武器" : "🛡️ 主角防具") : (item.def.swallowable ? "🫧 可吞噬" : "道具"));
       }
       elMiniChips.innerHTML = chips.map(t => `<span>${t}</span>`).join("");
+      if (elMiniDesc) elMiniDesc.textContent = item.computed?.evoStage?.desc || item.def.desc || "";
+      if (elMiniMods) {
+        const notes = c?.modifierNotes || [];
+        if (notes.length > 0) {
+          elMiniMods.innerHTML = notes.map(m => `<div>${m.icon} ${m.text}</div>`).join("");
+          elMiniMods.classList.remove("hidden");
+        } else {
+          elMiniMods.classList.add("hidden");
+        }
+      }
+      if (elMiniBellyPills) {
+        elMiniBellyPills.innerHTML = "";
+        if (canSpit) {
+          elMiniBellyPills.classList.remove("hidden");
+          item.swallowed.forEach((swId, swIdx) => {
+            const swDef = GAME_DATA.ITEMS[swId];
+            if (!swDef) return;
+            const pb = document.createElement("button");
+            pb.type = "button";
+            pb.className = "sb-mini-chip belly-extract-btn";
+            pb.textContent = `🫧 取出 ${swDef.name.replace(/輔助|寶石/g, "")} ↗`;
+            pb.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              if (battle.inBattle) return;
+              board.extractSwallowedItem(item.uid, swIdx, false);
+              refreshUI();
+            });
+            elMiniBellyPills.appendChild(pb);
+          });
+        } else {
+          elMiniBellyPills.classList.add("hidden");
+        }
+      }
+      if (btnMiniLock) btnMiniLock.classList.add("hidden");
+      if (btnMiniQuickPlace) btnMiniQuickPlace.classList.add("hidden");
       if (btnMiniUpgradeGear) {
         btnMiniUpgradeGear.classList.toggle("hidden", battle.inBattle || !isEquipUpgradeable);
         if (isEquipUpgradeable) {
           const curT = item.tier || 1;
           const cost = board.getEquipmentUpgradeCost(item);
           btnMiniUpgradeGear.disabled = curT >= 3 || state.gold < cost;
-          btnMiniUpgradeGear.textContent = curT >= 3 ? "👑MAX" : `⚒️${cost}💰`;
+          btnMiniUpgradeGear.textContent = curT >= 3 ? "👑 3階 MAX" : `⚒️ 升${curT === 1 ? "★2" : "👑3"} ${cost}💰`;
         }
       }
       if (btnMiniPump) {
@@ -2200,12 +2383,13 @@
           const pLv = item.pumpLevel || 0;
           const cost = pCfg.getCost(pLv);
           btnMiniPump.disabled = pLv >= pCfg.maxLevel || state.gold < cost;
-          btnMiniPump.textContent = pLv >= pCfg.maxLevel ? "🎈MAX" : `🎈${cost}💰`;
+          btnMiniPump.textContent = pLv >= pCfg.maxLevel ? "🎈 MAX" : `🎈 打氣 ${cost}💰`;
         }
       }
-      if (btnMiniMorph) btnMiniMorph.classList.toggle("hidden", battle.inBattle || !item.def.isSlime || (item.volume || item.relCells.length) < 2);
-      if (btnMiniSpit) btnMiniSpit.classList.toggle("hidden", battle.inBattle || !(item.swallowed && item.swallowed.length > 0));
+      if (btnMiniMorph) btnMiniMorph.classList.toggle("hidden", battle.inBattle || !canRot);
+      if (btnMiniSpit) btnMiniSpit.classList.add("hidden");
       if (btnMiniSell) btnMiniSell.classList.toggle("hidden", battle.inBattle);
+      syncMiniRecipesToggle(item.def);
       if (elMiniDemo && sheetDemo) {
         elMiniDemo.classList.remove("hidden");
         sheetDemo.attach(elMiniDemo, item.def, item);

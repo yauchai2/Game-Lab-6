@@ -128,21 +128,27 @@ class BattleEngine {
       return { mx: e.clientX - rect.left, my: e.clientY - rect.top };
     };
 
-    // v12.0 Slotbound Direct Drag-and-Drop Formation Positioning (Zero Rally Flag!)
+    // v12.9 Mobile non-passive touch guard on Battle Arena so dragging Hero/Slimes never scrolls page!
+    this.canvas.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    this.canvas.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+
+    // v12.0 + v12.9 Direct Drag-and-Drop Formation Positioning (generous touch pickup radii!)
     this.canvas.addEventListener("pointerdown", (e) => {
       if (this.paused) return;
+      const isTouch = e.pointerType === "touch";
+      if (isTouch && e.cancelable) e.preventDefault();
       const { mx, my } = getCanvasPos(e);
 
       // 1. Check Companion Slimes first (so overlapping slimes are easy to grab)
       let picked = null;
-      let bestD = 26;
+      let bestD = isTouch ? 42 : 26;
       for (const c of this.companions) {
         if (!c || c.dead) continue;
         const d = Math.hypot(mx - c.x, my - c.y);
         if (d < bestD) { bestD = d; picked = { kind: "companion", ref: c }; }
       }
       // 2. Check Hero
-      if (!picked && this.hero && Math.hypot(mx - this.hero.x, my - this.hero.y) <= 30) {
+      if (!picked && this.hero && Math.hypot(mx - this.hero.x, my - this.hero.y) <= (isTouch ? 46 : 30)) {
         picked = { kind: "hero", ref: this.hero };
       }
 
@@ -150,8 +156,10 @@ class BattleEngine {
         this.draggingUnit = {
           kind: picked.kind,
           ref: picked.ref,
+          isTouch,
+          pointerId: e.pointerId,
           offsetX: picked.ref.x - mx,
-          offsetY: picked.ref.y - my
+          offsetY: picked.ref.y - my - (isTouch ? 18 : 0)
         };
         this.canvas.style.cursor = "grabbing";
         this.hoveredEntity = null;
@@ -168,6 +176,7 @@ class BattleEngine {
 
       // Active Dragging of Hero or Slime into Frontline / Midline / Backline!
       if (this.draggingUnit) {
+        if (this.draggingUnit.pointerId != null && e.pointerId != null && e.pointerId !== this.draggingUnit.pointerId) return;
         const fb = this.getFormationBounds();
         const nx = Math.max(fb.minX, Math.min(fb.maxX, mx + this.draggingUnit.offsetX));
         const ny = Math.max(fb.minY, Math.min(fb.maxY, my + this.draggingUnit.offsetY));
@@ -241,8 +250,8 @@ class BattleEngine {
     this.canvas.addEventListener("pointerup", endUnitDrag);
     this.canvas.addEventListener("pointercancel", endUnitDrag);
 
-    this.canvas.addEventListener("pointerleave", () => {
-      if (this.draggingUnit) endUnitDrag();
+    this.canvas.addEventListener("pointerleave", (e) => {
+      if (this.draggingUnit && !this.draggingUnit.isTouch) endUnitDrag();
       if (this.hoveredEntity) {
         this.hoveredEntity = null;
         if (this.callbacks.onHoverEntity) this.callbacks.onHoverEntity(null);
