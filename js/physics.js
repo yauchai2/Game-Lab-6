@@ -25,12 +25,12 @@
       return `${cx},${cy}`;
     }
 
-    insert(body, radius = 16) {
+    insert(body, radius = 16, bx = body.x, by = body.y) {
       const cs = this.cellSize;
-      const minX = Math.floor((body.x - radius) / cs);
-      const maxX = Math.floor((body.x + radius) / cs);
-      const minY = Math.floor((body.y - radius) / cs);
-      const maxY = Math.floor((body.y + radius) / cs);
+      const minX = Math.floor((bx - radius) / cs);
+      const maxX = Math.floor((bx + radius) / cs);
+      const minY = Math.floor((by - radius) / cs);
+      const maxY = Math.floor((by + radius) / cs);
       for (let cy = minY; cy <= maxY; cy++) {
         for (let cx = minX; cx <= maxX; cx++) {
           const k = this._key(cx, cy);
@@ -75,22 +75,55 @@
     }
 
     initBody(e) {
-      if (e.mass !== undefined) return e;
+      if (e.mass !== undefined && e.physRadius !== undefined) return e;
       const def = e.def || {};
       const r = def.radius || 16;
-      e.mass = def.mass || (def.isBoss ? 14.0 : def.elite ? 3.6 : Math.max(0.85, (r / 15) * (r / 15) * 1.15));
+      e.physRadius = r;
+      e.mass = def.mass || (def.isBoss ? 14.0 : def.elite ? 3.8 : Math.max(0.85, (r / 15) * (r / 15) * 1.15));
       e.restitution = def.restitution ?? (def.isBoss ? 0.22 : def.elite ? 0.35 : 0.62);
       e.baseDrag = def.drag ?? 4.6;
-      e.kbx = 0;
-      e.kby = 0;
-      e.stunTimer = 0;
-      e.wallSlamCd = 0;
-      e.dominoCd = 0;
-      e.kbRecentHits = 0;
-      e.kbWindowTimer = 0;
-      e.poiseTimer = 0;
+      e.kbx = e.kbx || 0;
+      e.kby = e.kby || 0;
+      e.stunTimer = e.stunTimer || 0;
+      e.wallSlamCd = e.wallSlamCd || 0;
+      e.dominoCd = e.dominoCd || 0;
+      e.kbRecentHits = e.kbRecentHits || 0;
+      e.kbWindowTimer = e.kbWindowTimer || 0;
+      e.poiseTimer = e.poiseTimer || 0;
+      e.physSquish = e.physSquish || 0;
       e.onIce = false;
       return e;
+    }
+
+    initAllyBody(u, defaults = {}) {
+      if (!u) return u;
+      if (defaults.physRadius !== undefined) u.physRadius = defaults.physRadius;
+      else if (u.physRadius === undefined) u.physRadius = 18;
+      if (defaults.mass !== undefined) u.mass = defaults.mass;
+      else if (u.mass === undefined) u.mass = 3.0;
+      if (defaults.restitution !== undefined) u.restitution = defaults.restitution;
+      else if (u.restitution === undefined) u.restitution = 0.55;
+      if (u.baseDrag === undefined) u.baseDrag = defaults.drag ?? 7.2;
+      if (u.kbx === undefined) u.kbx = 0;
+      if (u.kby === undefined) u.kby = 0;
+      if (u.physSquish === undefined) u.physSquish = 0;
+      if (u.bumpCd === undefined) u.bumpCd = 0;
+      return u;
+    }
+
+    applyAllyImpulse(u, ix, iy) {
+      if (!u) return;
+      this.initAllyBody(u);
+      const invMass = 1.0 / Math.max(1.2, u.mass || 2.5);
+      u.kbx += ix * invMass;
+      u.kby += iy * invMass;
+      const maxSpd = 320;
+      const spd = Math.hypot(u.kbx, u.kby);
+      if (spd > maxSpd) {
+        u.kbx = (u.kbx / spd) * maxSpd;
+        u.kby = (u.kby / spd) * maxSpd;
+      }
+      u.physSquish = Math.min(1.0, Math.max(u.physSquish || 0, Math.min(0.95, Math.hypot(ix, iy) / 220)));
     }
 
     applyImpulse(body, ix, iy) {
@@ -112,6 +145,7 @@
       const invMass = resist / Math.max(0.5, body.mass);
       body.kbx += ix * invMass;
       body.kby += iy * invMass;
+      body.physSquish = Math.min(1.0, Math.max(body.physSquish || 0, Math.min(0.95, mag / 240)));
       const spd = Math.hypot(body.kbx, body.kby);
       if (spd > MAX_KB_SPEED) {
         body.kbx = (body.kbx / spd) * MAX_KB_SPEED;
@@ -125,7 +159,7 @@
         const dx = b.x - x;
         const dy = b.y - y;
         const dist = Math.hypot(dx, dy);
-        if (dist > radius + (b.def?.radius || 16)) continue;
+        if (dist > radius + (b.physRadius || b.def?.radius || 16)) continue;
         const falloff = Math.max(0.28, 1 - dist / (radius + 24));
         const nx = dist > 0.01 ? dx / dist : Math.cos(i * 1.7);
         const ny = dist > 0.01 ? dy / dist : Math.sin(i * 1.7);
@@ -134,26 +168,127 @@
     }
 
     step(dt, enemies, fields, bumpers, bounds, callbacks = {}) {
+      this.stepAll(dt, { enemies, fields, bumpers, bounds, callbacks });
+    }
+
+    // v12.8 Unified Full-Entity 2D Rigid/Soft-Body Collision Solver (Hero + Slime Companions + Enemies + Obstacles + Bumpers)
+    stepAll(dt, world = {}) {
       this.accum = Math.min(FIXED_DT * 4, this.accum + dt);
       while (this.accum >= FIXED_DT) {
-        this._substep(FIXED_DT, enemies, fields, bumpers, bounds, callbacks);
+        this._substepAll(FIXED_DT, world);
         this.accum -= FIXED_DT;
       }
     }
 
-    _substep(dt, enemies, fields, bumpers, bounds, cb) {
-      const n = enemies.length;
-      if (n === 0) return;
+    _substepAll(dt, world) {
+      const hero = world.hero || null;
+      const companions = world.companions || [];
+      const enemies = world.enemies || [];
+      const obstacles = world.obstacles || [];
+      const fields = world.fields || [];
+      const bumpers = world.bumpers || [];
+      const bounds = world.bounds || { minX: 20, maxX: 600, minY: 40, maxY: 400 };
+      const leashX = world.leashX || bounds.maxX;
+      const draggingUnit = world.draggingUnit || null;
+      const cb = world.callbacks || {};
 
       const pendingWallSlams = [];
       const pendingBumperHits = [];
       const pendingDominoHits = [];
+      const pendingBodyBumps = [];
 
-      this.hash.clear();
-      for (let i = 0; i < n; i++) {
+      // Collect all active physical entities into one unified list
+      const allBodies = [];
+      let nextIdx = 0;
+
+      // 1. Hero body integration
+      if (hero && hero.hp > 0) {
+        this.initAllyBody(hero);
+        hero.physSquish = Math.max(0, (hero.physSquish || 0) - dt * 5.2);
+        if (hero.bumpCd > 0) hero.bumpCd = Math.max(0, hero.bumpCd - dt);
+        const isDragged = Boolean(draggingUnit && draggingUnit.kind === "hero");
+        if (!isDragged) {
+          const kbSpd = Math.hypot(hero.kbx, hero.kby);
+          if (kbSpd > 1.2) {
+            hero.x += hero.kbx * dt;
+            hero.y += hero.kby * dt;
+            const damp = Math.exp(-(hero.baseDrag || 7.2) * dt);
+            hero.kbx *= damp;
+            hero.kby *= damp;
+          } else {
+            hero.kbx = 0; hero.kby = 0;
+          }
+        } else {
+          hero.kbx = 0; hero.kby = 0;
+        }
+        allBodies.push({
+          idx: nextIdx++,
+          kind: "hero",
+          ref: hero,
+          r: hero.physRadius || 19,
+          invM: isDragged ? 0 : (1 / Math.max(1.2, hero.mass || 3.4)),
+          restitution: hero.restitution ?? 0.38,
+          layer: "ground",
+          isDragged
+        });
+      }
+
+      // 2. Slime Companion bodies integration
+      for (let i = 0; i < companions.length; i++) {
+        const c = companions[i];
+        if (!c || c.dead) continue;
+        this.initAllyBody(c);
+        c.physSquish = Math.max(0, (c.physSquish || 0) - dt * 5.2);
+        if (c.bumpCd > 0) c.bumpCd = Math.max(0, c.bumpCd - dt);
+        const isDragged = Boolean(draggingUnit && draggingUnit.kind === "companion" && draggingUnit.ref === c);
+        if (!isDragged) {
+          const kbSpd = Math.hypot(c.kbx, c.kby);
+          if (kbSpd > 1.2) {
+            c.x += c.kbx * dt;
+            c.y += c.kby * dt;
+            const damp = Math.exp(-(c.baseDrag || 6.6) * dt);
+            c.kbx *= damp;
+            c.kby *= damp;
+          } else {
+            c.kbx = 0; c.kby = 0;
+          }
+        } else {
+          c.kbx = 0; c.kby = 0;
+        }
+        allBodies.push({
+          idx: nextIdx++,
+          kind: "companion",
+          ref: c,
+          r: c.physRadius || 16,
+          invM: isDragged ? 0 : (1 / Math.max(1.0, c.mass || 2.0)),
+          restitution: c.restitution ?? 0.68,
+          layer: "ground",
+          isDragged
+        });
+      }
+
+      // 3. Static Obstacles (Defense Sacred Tree Base, Jelly Turrets)
+      for (let i = 0; i < obstacles.length; i++) {
+        const ob = obstacles[i];
+        if (!ob || ob.radius <= 0) continue;
+        allBodies.push({
+          idx: nextIdx++,
+          kind: "obstacle",
+          ref: ob,
+          r: ob.radius,
+          invM: 0,
+          restitution: 0.35,
+          layer: "ground",
+          isStatic: true
+        });
+      }
+
+      // 4. Enemy bodies integration + elemental fields + wall-slam + bumpers
+      for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
         if (!e || e.hp <= 0) continue;
         this.initBody(e);
+        e.physSquish = Math.max(0, (e.physSquish || 0) - dt * 5.2);
         if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
         if (e.wallSlamCd > 0) e.wallSlamCd = Math.max(0, e.wallSlamCd - dt);
         if (e.dominoCd > 0) e.dominoCd = Math.max(0, e.dominoCd - dt);
@@ -166,12 +301,13 @@
 
         // Elemental Physics Fields (ice / vortex / steam_push / caramel)
         let drag = e.baseDrag;
+        const r = e.physRadius || e.def?.radius || 16;
         for (let f = 0; f < fields.length; f++) {
           const fld = fields[f];
           const dx = fld.x - e.x;
           const dy = fld.y - e.y;
           const d = Math.hypot(dx, dy);
-          if (d > fld.radius + (e.def?.radius || 16)) continue;
+          if (d > fld.radius + r) continue;
 
           if (fld.kind === "ice") {
             drag = Math.min(drag, 1.25);
@@ -205,7 +341,6 @@
         }
 
         // Wall-Slam Boundary Resolution
-        const r = e.def?.radius || 16;
         const minX = bounds.minX + r * 0.4;
         const maxX = bounds.maxX - r * 0.4;
         const minY = bounds.minY + r * 0.4;
@@ -231,93 +366,172 @@
 
         if (wallHit && impactSpeed >= 155 && e.wallSlamCd <= 0) {
           e.wallSlamCd = 0.45;
+          e.physSquish = 0.95;
           if (!e.def?.isBoss && !e.def?.elite && e.affix !== "armored") e.stunTimer = Math.max(e.stunTimer, 0.36);
           pendingWallSlams.push([e, impactSpeed, nx, ny]);
         }
 
-        // Arena Bouncy Mushroom Bumpers
-        for (let b = 0; b < bumpers.length; b++) {
-          const bmp = bumpers[b];
-          const dx = e.x - bmp.x;
-          const dy = e.y - bmp.y;
+        const isAir = (e.airZ || 0) >= 14;
+        allBodies.push({
+          idx: nextIdx++,
+          kind: "enemy",
+          ref: e,
+          r,
+          invM: 1 / Math.max(0.5, e.mass),
+          restitution: e.restitution,
+          layer: isAir ? "air" : "ground"
+        });
+      }
+
+      // 5. Arena Bouncy Mushroom Bumpers (bounce ALL ground units: Hero, Companions & Enemies!)
+      for (let bi = 0; bi < bumpers.length; bi++) {
+        const bmp = bumpers[bi];
+        for (let i = 0; i < allBodies.length; i++) {
+          const b = allBodies[i];
+          if (b.isStatic || b.isDragged || b.layer === "air") continue;
+          const u = b.ref;
+          const dx = u.x - bmp.x;
+          const dy = u.y - bmp.y;
           const dist = Math.hypot(dx, dy) || 0.01;
-          const minDist = r + bmp.radius;
+          const minDist = b.r + bmp.radius;
           if (dist < minDist) {
             const bnx = dx / dist;
             const bny = dy / dist;
-            e.x = bmp.x + bnx * minDist;
-            e.y = bmp.y + bny * minDist;
-            const relV = e.kbx * bnx + e.kby * bny;
-            const totalSpd = Math.hypot(e.kbx, e.kby);
-            if (relV < 0 || totalSpd >= 90) {
-              const boost = Math.max(210, Math.min(440, totalSpd * (bmp.restitution || 1.25)));
-              e.kbx = bnx * boost;
-              e.kby = bny * boost;
-              bmp.squish = 1.0;
-              if (e.wallSlamCd <= 0 && totalSpd >= 115) {
-                e.wallSlamCd = 0.35;
-                pendingBumperHits.push([e, bmp, boost]);
+            u.x = bmp.x + bnx * minDist;
+            u.y = bmp.y + bny * minDist;
+            if (b.kind === "enemy") {
+              const relV = u.kbx * bnx + u.kby * bny;
+              const totalSpd = Math.hypot(u.kbx, u.kby);
+              if (relV < 0 || totalSpd >= 90) {
+                const boost = Math.max(210, Math.min(440, totalSpd * (bmp.restitution || 1.25)));
+                u.kbx = bnx * boost;
+                u.kby = bny * boost;
+                u.physSquish = 0.85;
+                bmp.squish = 1.0;
+                if (u.wallSlamCd <= 0 && totalSpd >= 115) {
+                  u.wallSlamCd = 0.35;
+                  pendingBumperHits.push([u, bmp, boost]);
+                }
+              }
+            } else {
+              // Hero / Companion gentle elastic bounce off bumper
+              u.kbx += bnx * 85;
+              u.kby += bny * 85;
+              u.physSquish = Math.max(u.physSquish || 0, 0.55);
+              bmp.squish = Math.max(bmp.squish || 0, 0.7);
+            }
+          }
+        }
+      }
+
+      // 6. 2-Iteration Solid Circle-Circle Collision Solver (SpatialHash O(N))
+      const ITERATIONS = 2;
+      for (let iter = 0; iter < ITERATIONS; iter++) {
+        this.hash.clear();
+        for (let i = 0; i < allBodies.length; i++) {
+          const b = allBodies[i];
+          this.hash.insert(b, b.r, b.ref.x, b.ref.y);
+        }
+
+        for (let i = 0; i < allBodies.length; i++) {
+          const a = allBodies[i];
+          if (a.isStatic) continue;
+          const nearby = this.hash.query(a.ref.x, a.ref.y, a.r + 74);
+          for (let j = 0; j < nearby.length; j++) {
+            const b = nearby[j];
+            if (b === a || (!b.isStatic && b.idx <= a.idx)) continue;
+            if (a.layer !== b.layer) continue;
+
+            const ua = a.ref, ub = b.ref;
+            const dx = ub.x - ua.x;
+            const dy = ub.y - ua.y;
+            const dist = Math.hypot(dx, dy);
+            const snug = (a.kind === "enemy" && b.kind === "enemy") ? 0.94 : (a.kind !== "enemy" && b.kind !== "enemy" && !b.isStatic ? 0.96 : 1.0);
+            const minDist = (a.r + b.r) * snug;
+            if (dist >= minDist) continue;
+
+            const nx = dist > 0.001 ? dx / dist : Math.cos((a.idx + b.idx) * 1.618);
+            const ny = dist > 0.001 ? dy / dist : Math.sin((a.idx + b.idx) * 1.618);
+            const overlap = minDist - dist;
+            const invSum = a.invM + b.invM;
+            if (invSum <= 0) continue;
+
+            // Strong solid positional separation (2 iterations -> ~95% crisp non-overlapping volumes!)
+            const sep = overlap * (b.isStatic ? 0.95 : 0.78);
+            if (a.invM > 0) {
+              ua.x -= nx * sep * (a.invM / invSum);
+              ua.y -= ny * sep * (a.invM / invSum);
+            }
+            if (b.invM > 0) {
+              ub.x += nx * sep * (b.invM / invSum);
+              ub.y += ny * sep * (b.invM / invSum);
+            }
+
+            // First iteration: compute velocity & knockback impulse exchange + jelly squish!
+            if (iter === 0 && !b.isStatic) {
+              const vax = (ua.kbx || 0) + (ua.vx || 0) * 0.45;
+              const vay = (ua.kby || 0) + (ua.vy || 0) * 0.45;
+              const vbx = (ub.kbx || 0) + (ub.vx || 0) * 0.45;
+              const vby = (ub.kby || 0) + (ub.vy || 0) * 0.45;
+              const rvx = vbx - vax;
+              const rvy = vby - vay;
+              const velAlongNormal = rvx * nx + rvy * ny;
+
+              if (velAlongNormal < -14) {
+                const eRest = Math.min(a.restitution, b.restitution);
+                const jImp = Math.min(340, -(1 + eRest) * velAlongNormal / invSum);
+                const impScale = (a.kind === "enemy" && b.kind === "enemy") ? 1.0 : 0.55;
+                if (a.invM > 0) {
+                  ua.kbx = (ua.kbx || 0) - jImp * impScale * a.invM * nx;
+                  ua.kby = (ua.kby || 0) - jImp * impScale * a.invM * ny;
+                }
+                if (b.invM > 0) {
+                  ub.kbx = (ub.kbx || 0) + jImp * impScale * b.invM * nx;
+                  ub.kby = (ub.kby || 0) + jImp * impScale * b.invM * ny;
+                }
+
+                const impact = Math.abs(velAlongNormal);
+                const sq = Math.min(0.82, impact / 220);
+                if (sq > 0.16) {
+                  ua.physSquish = Math.max(ua.physSquish || 0, sq);
+                  ub.physSquish = Math.max(ub.physSquish || 0, sq);
+                }
+
+                // Enemy-Enemy Domino Collision Damage
+                if (a.kind === "enemy" && b.kind === "enemy") {
+                  const kbRel = Math.abs(((ub.kbx || 0) - (ua.kbx || 0)) * nx + ((ub.kby || 0) - (ua.kby || 0)) * ny);
+                  if (kbRel >= 165 && (ua.dominoCd <= 0 || ub.dominoCd <= 0)) {
+                    ua.dominoCd = 0.4;
+                    ub.dominoCd = 0.4;
+                    pendingDominoHits.push([ua, ub, kbRel]);
+                  }
+                } else if (impact >= 75 && ((ua.bumpCd || 0) <= 0 || (ub.bumpCd || 0) <= 0)) {
+                  ua.bumpCd = 0.25;
+                  ub.bumpCd = 0.25;
+                  pendingBodyBumps.push([a, b, impact]);
+                }
               }
             }
           }
         }
-
-        this.hash.insert(e, r);
       }
 
-      // Enemy-to-Enemy Soft Separation & Domino Knockback Transfer
-      for (let i = 0; i < n; i++) {
-        const a = enemies[i];
-        if (!a || a.hp <= 0) continue;
-        const ra = a.def?.radius || 16;
-        const nearby = this.hash.query(a.x, a.y, ra + 68);
-        for (let j = 0; j < nearby.length; j++) {
-          const b = nearby[j];
-          if (!b || b.hp <= 0 || b === a || b._physIdx <= a._physIdx) continue;
-          const rb = b.def?.radius || 16;
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const dist = Math.hypot(dx, dy) || 0.01;
-          const minDist = (ra + rb) * 0.88;
-          if (dist >= minDist) continue;
-
-          const nx = dx / dist;
-          const ny = dy / dist;
-          const overlap = minDist - dist;
-          const invMa = 1 / Math.max(0.5, a.mass);
-          const invMb = 1 / Math.max(0.5, b.mass);
-          const invSum = invMa + invMb;
-
-          // Gentle positional separation
-          const sep = overlap * 0.45;
-          a.x -= nx * sep * (invMa / invSum);
-          a.y -= ny * sep * (invMa / invSum);
-          b.x += nx * sep * (invMb / invSum);
-          b.y += ny * sep * (invMb / invSum);
-
-          // Relative knockback velocity along normal
-          const rvx = b.kbx - a.kbx;
-          const rvy = b.kby - a.kby;
-          const velAlongNormal = rvx * nx + rvy * ny;
-          if (velAlongNormal < 0) {
-            const eRest = Math.min(a.restitution, b.restitution);
-            const jImp = -(1 + eRest) * velAlongNormal / invSum;
-            a.kbx -= jImp * invMa * nx;
-            a.kby -= jImp * invMa * ny;
-            b.kbx += jImp * invMb * nx;
-            b.kby += jImp * invMb * ny;
-
-            const impact = Math.abs(velAlongNormal);
-            if (impact >= 165 && (a.dominoCd <= 0 || b.dominoCd <= 0)) {
-              a.dominoCd = 0.4;
-              b.dominoCd = 0.4;
-              pendingDominoHits.push([a, b, impact]);
-            }
-          }
+      // 7. Authoritative Post-Solver Bounds & Leash Clamp (nobody ever gets pushed off-arena or past Leash!)
+      for (let i = 0; i < allBodies.length; i++) {
+        const b = allBodies[i];
+        if (b.isStatic || b.isDragged) continue;
+        const u = b.ref;
+        const pad = b.r * 0.4;
+        if (b.kind === "hero" || b.kind === "companion") {
+          u.x = Math.max(bounds.minX + pad, Math.min(leashX - pad * 0.6, u.x));
+          u.y = Math.max(bounds.minY + pad, Math.min(bounds.maxY - pad, u.y));
+        } else if (b.kind === "enemy") {
+          u.x = Math.max(bounds.minX + pad, Math.min(bounds.maxX - pad, u.x));
+          u.y = Math.max(bounds.minY + pad, Math.min(bounds.maxY - pad, u.y));
         }
       }
 
-      // Dispatch deferred collision damage callbacks safely outside physics iteration
+      // 8. Dispatch deferred collision callbacks safely outside physics iteration
       if (cb.onWallSlam) {
         for (const [e, spd, nx, ny] of pendingWallSlams) {
           if (e.hp > 0) cb.onWallSlam(e, spd, nx, ny);
@@ -331,6 +545,11 @@
       if (cb.onDominoHit) {
         for (const [a, b, imp] of pendingDominoHits) {
           if (a.hp > 0 && b.hp > 0) cb.onDominoHit(a, b, imp);
+        }
+      }
+      if (cb.onBodyBump) {
+        for (const [a, b, imp] of pendingBodyBumps) {
+          cb.onBodyBump(a, b, imp);
         }
       }
     }
